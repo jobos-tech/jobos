@@ -107,7 +107,7 @@ def _name_a_stretch(parser: argparse.ArgumentParser, otherwise: str) -> None:
                          help="the stretch from this moment on, given as for "
                               "`jobos server frame --at`: in the job's time, or with an offset "
                               "as in 2026-03-14T10:17+00:00")
-    stretch.add_argument("--day", help="a day such as 2026-03-14")
+    stretch.add_argument("--day", help="a day such as 2026-03-14, today or yesterday")
     parser.add_argument("--to", dest="end", metavar="MOMENT",
                         help="with --from: where the stretch ends, in the job's time, or with an "
                              "offset as in 2026-03-14T10:17+00:00 (default: now)")

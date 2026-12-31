@@ -67,6 +67,15 @@ class Asked:
             with self.subTest(typed=typed):
                 self.refused(f"not a moment: {typed} (try 2026-03-14T10:17:30)", begin=typed)
 
+    def test_a_day_by_its_word(self):
+        begins = self.at(f"{TODAY}T00:00")
+        self.assertEqual(self.whole(day="yesterday"), (self.at(f"{YESTERDAY}T00:00"), begins))
+        self.assertEqual(self.whole(day="today"), self.whole(day=TODAY))
+        self.assertEqual(self.whole(day="today")[0], begins)
+        for typed in ("tomorrow", "Today", "yesterday ", "noon", ""):
+            with self.subTest(typed=typed):
+                self.refused(f"not a day: {typed} (try {YESTERDAY})", day=typed)
+
 
 class OnTheServer(Asked, unittest.TestCase):
     """By the clock of the job."""
@@ -107,6 +116,24 @@ class TheCommands(TimesCase):
                     self.assertEqual(self.command(*words), (
                         1, "", f"jobos: {later} is still to come today. For yesterday type "
                                f"{words[2]} {before}T{later}\n"))
+
+    def test_a_day_by_its_word_is_one_of_the_jobs_calendar(self):
+        """Shortly after midnight there, while it is still the day before elsewhere."""
+        self.at((BACK.change // (24 * HOUR) + 3) * 24 * HOUR - 2 * HOUR)
+        today, yesterday = (BACK.written(self.now - ago)[:10] for ago in (0, 24 * HOUR))
+        with self.zone(BACK), this_computer():
+            for command, option in (("activity", "--day"), ("front", "--day"), ("work", "--day"),
+                                    ("work", "--week"), ("usage", "--day"), ("reads", "--day"),
+                                    ("reads", "--of"), ("calendar", "--week")):
+                for word, day in (("today", today), ("yesterday", yesterday)):
+                    with self.subTest(command=command, option=option, word=word):
+                        said = self.command(command, "acme", option, word)
+                        self.assertEqual(said, self.command(command, "acme", option, day))
+                        self.assertNotIn("not a day", said[2])
+            self.assertEqual(self.command("search", "acme", "lamp", "--day", "yesterday"),
+                             self.command("search", "acme", "lamp", "--day", yesterday))
+            _, out, _ = self.deletes("--day", "yesterday", keyboard=Keyboard("n"))
+            self.assertIn(f" acme from {yesterday} 00:00:00 ", out)
 
     def test_the_picture_of_a_time_of_today(self):
         """The same as with its day, which nothing is recorded of here."""

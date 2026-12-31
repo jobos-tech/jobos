@@ -39,7 +39,8 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
 def _calendar(args: argparse.Namespace) -> int:
     with tasks_cli._records(args.job) as store:
         by = clock.of(store, args.job)
-        week = store.calendar.week(args.job, _day(args.week) if args.week is not None else
+        week = store.calendar.week(args.job, clock.typed_day(args.week, by.date(time.time()))
+                                   if args.week is not None else
                                    store.calendar.current(args.job, time.time()))
         names = text_cli._names(store, args.job)
     if args.json:
@@ -48,13 +49,6 @@ def _calendar(args: argparse.Namespace) -> int:
         tasks_cli._say(line)
     tasks_cli._say_whose(by)
     return 0
-
-
-def _day(text: str) -> date:
-    try:
-        return date.fromisoformat(text)
-    except ValueError:
-        raise ValueError(f"not a day: {text} (try 2026-03-14)") from None
 
 
 def lines(week: dict, by: clock.Clock, computer: str) -> list[str]:

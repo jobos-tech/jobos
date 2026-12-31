@@ -219,7 +219,7 @@ class WhoRead(Command):
                                '("Acme Ltd") and globex.'),
                 (("acme", "--days", "0"), "--days is a whole number from 1 to 366"),
                 (("acme", "--days", "367"), "--days is a whole number from 1 to 366"),
-                (("acme", "--day", "yesterday"), "not a day: yesterday (try 2026-03-13)"),
+                (("acme", "--day", "noon"), "not a day: noon (try 2026-03-13)"),
                 (("acme", "--of", "2026-3-1"), "not a day: 2026-3-1 (try 2026-03-13)"),
                 (("acme", "--day", "2026-03-15"), "2026-03-15 is still to come"),
                 (("acme", "--of", "2026-03-15"), "2026-03-15 is still to come")):

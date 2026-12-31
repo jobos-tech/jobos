@@ -426,7 +426,7 @@ class TheStretch(CommandCase):
         # is this computer's own for a job without a time zone.
         yesterday = datetime.fromtimestamp(NOW).date() - timedelta(days=1)
         for words, said in (
-                (["--day", "yesterday"], f"not a day: yesterday (try {yesterday})"),
+                (["--day", "noon"], f"not a day: noon (try {yesterday})"),
                 (["--day", at(NOW + 86400, "%Y-%m-%d")],
                  f"{at(NOW + 86400, '%Y-%m-%d')} is still to come"),
                 (["--from", "noon"], "not a moment: noon (try 2026-03-14T10:17:30)"),

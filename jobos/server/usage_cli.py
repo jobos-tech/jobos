@@ -112,10 +112,7 @@ def _stretch(by: clock.Clock, args: argparse.Namespace,
         return (f"{days[0]} to {today}" if len(days) > 1 else str(today),
                 [(f"{day}  {_WEEKDAYS[day.weekday()]}", first, last)
                  for day, first, last in found if first < last])
-    try:
-        day = date.fromisoformat(args.day)
-    except ValueError:
-        raise ValueError(f"not a day: {args.day} (try {today - timedelta(days=1)})") from None
+    day = clock.typed_day(args.day, today)
     if day > today:
         raise ValueError(f"{day} is still to come")
     hours = by.hours(day)

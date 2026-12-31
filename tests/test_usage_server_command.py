@@ -548,7 +548,7 @@ class ThePeriod(Command):
 
     def test_a_text_that_is_no_day_and_a_day_that_is_still_to_come_are_refused(self):
         self.took(small())
-        for wrong in ("14.03.2026", "2026-03", "2026-02-30", "today", ""):
+        for wrong in ("14.03.2026", "2026-03", "2026-02-30", "noon", ""):
             self.assertEqual(self.command("acme", "--day", wrong),
                              (1, "", f"jobos: not a day: {wrong} (try 2026-03-13)\n"))
         self.assertEqual(self.command("acme", "--day", "2026-03-15"),

@@ -131,10 +131,7 @@ def _asked(args: argparse.Namespace, by: clock.Clock,
     text = args.day or args.of
     if text is None:
         return [today - timedelta(days=back) for back in reversed(range(args.days))], None
-    try:
-        day = date.fromisoformat(text)
-    except ValueError:
-        raise ValueError(f"not a day: {text} (try {today - timedelta(days=1)})") from None
+    day = clock.typed_day(text, today)
     if day > today:
         raise ValueError(f"{day} is still to come")
     first, last = by.day(day)

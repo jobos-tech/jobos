@@ -58,8 +58,8 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     stretch.add_argument("--from", dest="begin", metavar="MOMENT",
                          help="the stretch from this moment on, such as 2026-03-14T10:17:30, or "
                               "10:17 for one of today")
-    stretch.add_argument("--day", help="a day such as 2026-03-14; of today, what was recorded "
-                                       "so far")
+    stretch.add_argument("--day", help="a day such as 2026-03-14, today or yesterday; of today, "
+                                       "what was recorded so far")
     delete.add_argument("--to", dest="end", metavar="MOMENT",
                         help="with --from: where the stretch ends (default: now)")
     delete.add_argument("--yes", action="store_true", help="delete without asking")
@@ -387,10 +387,7 @@ def _stretch(args: argparse.Namespace, now: int) -> tuple[int, int | None]:
     if args.last is not None:
         return max(0, now - _duration(args.last)), None
     if args.day is not None:
-        try:
-            day = date.fromisoformat(args.day)
-        except ValueError:
-            raise ValueError(f"not a day: {args.day} (try 2026-03-14)") from None
+        day = clock.typed_day(args.day, today)
         if day > today:
             raise ValueError(f"{day} is still to come")
         if day < today:

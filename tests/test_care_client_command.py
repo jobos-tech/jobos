@@ -909,7 +909,7 @@ class TheStretch(Deletes):
                 (("--from", str(T0), "--to", later),
                  f"{later} is still to come. Without --to the stretch reaches to now"),
                 (("--from", str(T0), "--to", str(T0)), "--to has to be later than --from"),
-                (("--day", "today"), "not a day: today (try 2026-03-14)"),
+                (("--day", "noon"), f"not a day: noon (try {today - timedelta(days=1)})"),
                 (("--day", (today + timedelta(days=1)).isoformat()),
                  f"{today + timedelta(days=1)} is still to come")):
             with self.subTest(words):

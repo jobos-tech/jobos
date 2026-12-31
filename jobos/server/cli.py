@@ -117,8 +117,8 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
                          help="the stretch from this moment on, given as for "
                               "`jobos server frame --at`: in the job's time, or with an offset "
                               "as in 2026-03-14T10:17+00:00")
-    stretch.add_argument("--day", help="a day such as 2026-03-14; of today, what was recorded "
-                                       "so far")
+    stretch.add_argument("--day", help="a day such as 2026-03-14, today or yesterday; of today, "
+                                       "what was recorded so far")
     delete.add_argument("--to", dest="end", metavar="MOMENT",
                         help="with --from: where the stretch ends, in the job's time, or with an "
                              "offset as in 2026-03-14T10:17+00:00 (default: now)")
@@ -670,10 +670,7 @@ def _asked_day(text: str | None, now: int, by: clock.Clock, sure: bool = False) 
     today = by.date(now)
     if text is None:
         return today
-    try:
-        day = date.fromisoformat(text)
-    except ValueError:
-        raise ValueError(f"not a day: {text} (try {today - timedelta(days=1)})") from None
+    day = clock.typed_day(text, today)
     if sure and by.name and not by.known:
         # Which refuses the day as it does a time without an offset. The text is written anew,
         # because a day such as 20260314 is a number of seconds there.

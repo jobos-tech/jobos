@@ -69,7 +69,7 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
                     f"{work_cut.NUMBERS.still} minutes or more is not counted.")
     which_job.may_be_left_out(show)
     when = show.add_mutually_exclusive_group()
-    when.add_argument("--day", help="a day such as 2026-03-14 (default: today)")
+    when.add_argument("--day", help="a day such as 2026-03-14 or yesterday (default: today)")
     when.add_argument("--week", nargs="?", const="", metavar="DAY",
                       help="the hours of the week of a day, from Monday on (default: this week)")
     when.add_argument("--from", dest="begin", metavar="DAY",

@@ -56,6 +56,16 @@ def on_day(text: str, day: date) -> str:
     return f"{day}T{'0' if text[1] == ':' else ''}{text}" if _ALONE.fullmatch(text) else text
 
 
+def typed_day(text: str, today: date) -> date:
+    """The day that somebody typed: its date, or `today` or `yesterday`. `today` is the day by the
+    clock that the answer goes by. Raises `ValueError` with a sentence for what is no day."""
+    yesterday = today - timedelta(days=1)
+    try:
+        return {"today": today, "yesterday": yesterday}.get(text) or date.fromisoformat(text)
+    except ValueError:
+        raise ValueError(f"not a day: {text} (try {yesterday})") from None
+
+
 def to_come(today: date, given: dict[str, str | None]) -> ValueError:
     """The refusal of a time that was typed without its day and is still to come today. `given` has
     the options of the command that take a moment, the one of that time first, each with what was
