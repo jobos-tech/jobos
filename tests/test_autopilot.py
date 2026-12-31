@@ -836,6 +836,36 @@ class Text(AutopilotCase):
         self.assertLess(lines.index(QUOTE + WORK), lines.index(autopilot.AROUND))
         self.assertGreater(lines.index(QUOTE + planted), lines.index(autopilot.AROUND))
 
+    def test_a_message_around_it_that_is_another_task_is_named_as_one(self):
+        """In trials a small model did what a neighbor asked for along with its own task."""
+        self.deliver(own(3, "I look at it."))
+        theirs, done = self.task("Can you call the movers?"), self.hand("Can you print it?")[0]
+        self.tasks.same("acme", self.task("And those of December?"), done)
+        self.agent.work()
+        gone = self.task("Is it raining?")
+        self.filed(self.numbers, "Can you send the plan?", chat=OTHER)
+        first, turn = self.hand("Can you count the boxes?")
+        mine, last = self.hand("Can you put the numbers in?")
+        self.tasks.close("acme", gone, "dismissed")
+        self.agent.work()
+        lines = self.agent.texts[last].split("\n")
+
+        def head(text):
+            return lines[lines.index(QUOTE + text) - 1].removeprefix(f"{QUOTE}'Ben Sample', ")
+        when = r"[A-Z][a-z]+ \d{4}-\d\d-\d\d \d\d:\d\d"
+        for text, task, says in (
+                ("Can you count the boxes?", first, autopilot.ITS_TURN),
+                ("Can you call the movers?", theirs, autopilot.THEIRS),
+                ("Can you print it?", done, autopilot.ITS_TURN),
+                ("And those of December?", done, autopilot.ITS_TURN), ("Is it raining?", gone, "")):
+            with self.subTest(text):
+                self.assertRegex(head(text),
+                                 f"^{when}{', ' + says.format(task=task) if says else ''}:$")
+        self.assertRegex(head("I look at it."), f"^{QUOTE}The person, {when}:$")
+        self.assertIn(f"Task {mine}, asked by", head("Can you put the numbers in?"))
+        self.assertIn(autopilot.ITS_TURN.format(task=mine), self.agent.texts[turn],
+                      "nor is one named that waits still")
+
     def test_where_nothing_was_said_around_it_nothing_is_said_of_that(self):
         lines, _ = self.given()
         self.assertNotIn(autopilot.AROUND, lines)
