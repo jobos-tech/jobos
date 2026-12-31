@@ -29,6 +29,8 @@ RUNS = "Hermes runs in the background now, and starts by itself after each login
 NOTICE = " macOS shows one notice about it, which names \"osascript\": that is Hermes."
 """What stands behind it on macOS."""
 
+WITH_THE_CHAT = ("Hermes runs in the background now for as long as a chat is open in it, and for "
+                 "good from your next login on.")
 FAILED = ("Hermes does not run in the background: its command did not end well, and what it said "
           "last stands above. What you chose stays, and the records come once it runs. This tries "
           "it again: hermes -p default gateway install")
@@ -289,6 +291,37 @@ class TheCommand(records.Direct):
 
 
 class OnWindows(records.Direct):
+    def test_a_gateway_of_a_chat_ends_with_it_where_no_job_is_scheduled(self):
+        """Hermes starts no other one beside it there. It goes on while a job is scheduled, and the
+        daily pass is one."""
+        chat = ["gateway", "run", "--idle-exit"]
+        for system, day, words, says in (
+                ("win32", "off", chat, WITH_THE_CHAT), ("win32", None, chat, RUNS),
+                ("win32", "off", ["gateway", "run"], RUNS), ("win32", "off", None, RUNS),
+                ("linux", "off", chat, RUNS)):
+            with self.subTest(system=system, day=day, words=words):
+                self.question("1", evening=day)
+                self.looks()
+                noted = {"pid": os.getpid(), "argv": words} if words else {}
+                (self.home / "gateway.pid").write_text(json.dumps(noted), encoding="utf-8")
+                with mock.patch.object(hermes, "in_terminal", lambda command: 0), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    self.made.start(["hermes"], self.home, system)
+                self.assertEqual(self.made.started, says)
+
+    def test_one_that_was_set_before_is_a_pass_as_well(self):
+        for day, option, says in (("18:30", None, RUNS), ("", None, WITH_THE_CHAT),
+                                  ("18:30", "off", WITH_THE_CHAT)):
+            with self.subTest(day=day, option=option):
+                self.question("1", had={"evening": day}, evening=option)
+                self.looks()
+                (self.home / "gateway.pid").write_text(json.dumps(
+                    {"pid": os.getpid(), "argv": ["gateway", "run", "--idle-exit"]}))
+                with mock.patch.object(hermes, "in_terminal", lambda command: 0), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    self.made.start(["hermes"], self.home, "win32")
+                self.assertEqual(self.made.started, says)
+
     def test_it_says_which_answer_hermes_needs(self):
         """There Hermes asks for the rights of an administrator, and goes on without them."""
         for system, there in (("win32", True), ("linux", False), ("darwin", False)):

@@ -6350,8 +6350,11 @@ Whether Hermes runs in the background before the question is another matter, sin
 For a chat Hermes starts a gateway where none runs, which writes the same file and ends by itself.
 The words with which it was started stand in `gateway.pid`, and `--idle-exit` among them tells it
 from one that stays. Hermes's desktop application looks at the jobs too, while it is open, and no
-gateway is noted then. Neither counts, and after a yes a gateway is started beside them. JobOS ends
-none when it is removed, because a messenger can hang on it, and names the two commands that do.
+gateway is noted then. Neither counts, and after a yes a gateway is started beside them. Only on
+Windows does Hermes start none beside that of a chat. That one goes on while a job is scheduled, as
+the daily pass is one, and without it the last line says that Hermes runs for good from the next
+login on. JobOS ends no gateway when it is removed, because a messenger can hang on it, and names
+the two commands that do.
 
 `jobos hermes status` says what an agent has and what stands in the way of what is switched on
 (`jobos/hermes_status.py`): no scheduler, a place that Hermes does not list, a last run that failed

@@ -375,7 +375,7 @@ class Meetings:
         The command can end well without anything having started, as in a container, where it only
         says what to do. So it is looked for what a gateway does as soon as it has started. A
         gateway that was started for a chat goes on, and the one that is installed waits for its
-        end."""
+        end, but not on Windows (`_ends_with_the_chat`)."""
         if not self.was_asked or self.records != "on" or self.runs:
             return
         words = hermes.brings_gateway(system)
@@ -398,6 +398,9 @@ class Meetings:
         elif hermes.looks_at_jobs(home):
             self.started = ("Hermes runs in the background now, and starts by itself after each "
                             "login.")
+            if system == "win32" and self._ends_with_the_chat(home):
+                self.started = ("Hermes runs in the background now for as long as a chat is open "
+                                "in it, and for good from your next login on.")
             if system == "darwin" and words.endswith("install"):
                 # Hermes's own entry starts through this program of Apple's.
                 self.started += (" macOS shows one notice about it, which names \"osascript\": "
@@ -405,6 +408,15 @@ class Meetings:
         else:
             self.started = ("Hermes does not run in the background yet, and the records come once "
                             f"it does. This starts it: {by_hand('default', 'gateway start')}")
+
+    def _ends_with_the_chat(self, home: Path) -> bool:
+        """Whether the gateway that runs was started for a chat and ends with it. On Windows Hermes
+        starts no other one beside it. It stays while a job is scheduled, as the daily pass is
+        one."""
+        day = self.day or (self.had.get("evening") if self.evening is None else self.evening)
+        agent = {"home": str(home), "profile": self.profile}
+        return (hermes_plugin.evening.schedule(day) is None and bool(hermes._gateways(agent))
+                and not hermes.runs_in_background(agent))
 
     def said(self, since: str, home: Path, replies: bool = False) -> list[str]:
         """What there is to say of the records once everything is written, as lines. `since` says
