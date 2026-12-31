@@ -4474,12 +4474,16 @@ Behind the words stands a second line, `outward.py` in the plugin. Hermes calls 
 `pre_tool_call` before each tool, and the tool does not run where that answers with a block. In a
 turn the plugin refuses what reaches somebody else or speaks for the person, unless a yes holds. A
 tool is judged by its name, and a command by the programs in it, also behind `sudo`, a pipe or
-`sh -c`. The server says whether a yes holds (`Autopilot.may_reach`): one that no step has used, or
-one that was used in this turn. It logs what was refused, and nobody compares the step with what is
-sent. A plugin that gets no answer refuses. It knows a turn by the text that begins it, which the
-hook `pre_llm_call` sees, and a helper by the chat that sent it off. Once the person writes in the
-chat themselves, it is no turn any more. None of this is a wall. A program that the agent writes can
-send, and so can a page that it operates.
+`sh -c`. The name of a program counts in any case of its letters, with either separator in front of
+it and without an ending of Windows. What a shell is given to run is read by the rules of that
+shell. A text for PowerShell has a reader of its own, `powershell.py`, and a test holds that against
+a real PowerShell where there is one. What a shell finds at its input is read where the line itself
+gives it, and refused where a file or another program does. The server says whether a yes holds
+(`Autopilot.may_reach`): one that no step has used, or one that was used in this turn. It logs what
+was refused, and nobody compares the step with what is sent. A plugin that gets no answer refuses.
+It knows a turn by the text that begins it, which the hook `pre_llm_call` sees, and a helper by the
+chat that sent it off. Once the person writes in the chat themselves, it is no turn any more. None
+of this is a wall. A program that the agent writes can send, and so can a page that it operates.
 
 A yes is said by the person and by no agent for them, and not in the person's own chats either,
 where the agent reads what colleagues wrote. So `jobos server autopilot` refuses each of its words

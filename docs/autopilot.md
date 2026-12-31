@@ -338,17 +338,35 @@ another computer:
 
 - the tools of Hermes that send, a job that Hermes is to run later, and a tool of a connected server
   whose name says that it sends, posts, replies, shares or the like;
-- in the terminal the programs for mail, `curl` and `wget` with something to send to another
-  computer, `ssh`, `git push` and what else publishes, and the commands of code hosts and clouds,
-  such as `gh` and `kubectl`, unless JobOS can tell that they only read;
+- in a terminal the programs for mail, `curl` and `wget` with something to send to another computer,
+  `ssh`, `git push` and what else publishes, and the commands of code hosts and clouds, such as `gh`
+  and `kubectl`, unless JobOS can tell that they only read;
+- on Windows also what PowerShell sends with: `Send-MailMessage`, `Invoke-RestMethod` and
+  `Invoke-WebRequest` with something to send, a session on another computer, and Outlook where the
+  text has it send. So it is with a copy to a folder of another computer, such as `\\shop\returns`;
+- on a Mac also `osascript` where its text has a program send or post something, and
+  `shortcuts run`, because a shortcut of yours can do anything;
+- on each of them an address with which a letter, a message or a call begins, such as `mailto:` or
+  `tel:`, for `start`, `open` or `xdg-open`;
+- a shell that gets its program from a file or from another program at its input, as in
+  `curl ... | sh`. Many programs are installed that way, and nobody can say beforehand what it does;
 - the commands `hermes` and `jobos`, with which the agent could write elsewhere or answer in your
   place.
 
-The agent is told to ask you instead. If JobOS's server does not answer, this is refused as well. It
-is a second line behind the text of a turn and no wall: it does not see what a program does that the
-agent writes itself, what the agent does on a web page, or files on this computer. And your yes
-opens the way for whatever the agent sends in that turn, because JobOS does not compare it with the
-step that you agreed to.
+The agent is told to ask you instead. If JobOS's server does not answer, this is refused as well.
+Your yes opens the way for whatever the agent sends in that turn, because JobOS does not compare it
+with the step that you agreed to.
+
+This is a second line behind the text of a turn and no wall. JobOS reads a command and not what a
+program does, so all of this goes through:
+
+| What goes through | Why |
+|---|---|
+| A program or a script in a file, which the agent can have written itself | JobOS reads the command that starts it, and not the file |
+| What the agent does on a web page | It clicks there as you would |
+| A task that it leaves with your system, for `cron` or the Task Scheduler of Windows | It runs later and outside of the chat |
+| Another agent that it starts in the terminal, such as `claude` or `codex` | JobOS does not see what that one does |
+| A file in a folder that goes elsewhere by itself, such as that of a cloud, or a folder of another computer that has a letter or a place on yours | For JobOS it is a folder of this computer |
 
 Nor is it a wall that no agent says yes for you. Hermes leaves two marks on what it starts,
 `HERMES_SESSION_ID` and `HERMES_TURN_LINEAGE`, and by them `jobos` knows that it is not you:
