@@ -160,10 +160,12 @@ BOT = ("The person asks in this chat in JobOS's bot in Telegram and reads your a
 """What the section says in a chat of the bot. Telegram is given an answer as plain text, so that a
 star in the words of a colleague stays one."""
 
-READERS = ("Whoever reads your answers in this chat may not see the tasks of this job, with the "
-           "messages of colleagues that they come from and the replies, and changes nothing in it: "
-           "`jobos_tasks`, `jobos_settle` and the tools that store something refuse here. Where "
-           "they ask for that, say that the owner and the admins of the bot have it.")
+READERS = ("Whoever asks in this chat is as a rule not the person whose work was recorded, so name "
+           "that person and say `you` only of who asks. Who asks may not see the tasks of this "
+           "job, with the messages of colleagues that they come from and the replies, and changes "
+           "nothing in it: `jobos_tasks`, `jobos_settle` and the tools that store something "
+           "refuse here. Where they ask for that, say that the owner and the admins of the bot "
+           "have it.")
 
 PLACES = {PLACE: PAGE, IN_BOT: BOT, FOR_READERS: f"{BOT} {READERS}"}
 """What a chat is told by the directory in which it works."""

@@ -95,6 +95,12 @@ class Told(Case):
                       "Where only a screen shows it as done, say that, and that nobody has said "
                       "so.", section.BOT)
 
+    def test_a_reader_is_not_taken_for_the_person_whose_work_it_is(self):
+        """A model told somebody who reads along what a colleague had written \"to you\"."""
+        self.assertTrue(section.READERS.startswith(
+            "Whoever asks in this chat is as a rule not the person whose work was recorded, so "
+            "name that person and say `you` only of who asks."))
+
     def test_a_model_sees_where_the_words_of_a_colleague_are_before_it_asks(self):
         """Of a tool that was not used yet, Hermes shows a model the first sentence alone."""
         first = schemas.TASKS["description"].partition(". ")[0]
