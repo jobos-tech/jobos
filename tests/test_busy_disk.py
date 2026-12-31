@@ -70,7 +70,8 @@ class BusyDisk:
 
     def opening(self, call):
         def opens(path, mode="r", *given, opener=None, **more):
-            if set(mode) <= set("rbt") and opener is not files.without_access_time:
+            if set(mode) <= set("rbt") and opener not in (files.without_access_time,
+                                                          files.removable):
                 self.is_read(path)
             return call(path, mode, *given, opener=opener, **more)
         return opens

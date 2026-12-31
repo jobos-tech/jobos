@@ -388,6 +388,34 @@ class Moved(unittest.TestCase):
         self.assertFalse(self.source.exists())
 
 
+class ReadForLong(unittest.TestCase):
+    """One program has a file open for long, and another one removes it or moves it."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "a.mkv"
+        self.path.write_bytes(b"its beginning")
+        self.held = open(self.path, "rb", buffering=0, opener=files.removable)
+        self.addCleanup(self.held.close)
+
+    def test_it_is_gone_at_once_and_can_be_read_on(self):
+        with open(self.path, "ab") as out:
+            out.write(b" and more")
+        os.unlink(self.path)
+        self.assertEqual(os.listdir(self.path.parent), [])
+        self.assertEqual(self.held.read(), b"its beginning and more")
+
+    def test_it_can_be_moved(self):
+        os.replace(self.path, self.path.with_name("b.mkv"))
+        self.assertEqual(os.listdir(self.path.parent), ["b.mkv"])
+        self.assertEqual(self.held.read(), b"its beginning")
+
+    def test_a_file_that_is_not_there_is_the_error_of_every_open(self):
+        with self.assertRaises(FileNotFoundError):
+            open(self.path.with_name("none.mkv"), "rb", opener=files.removable)
+
+
 @unittest.skipUnless(os.name == "nt", "only Windows refuses a file that is in use")
 class InUseOnWindows(unittest.TestCase):
     """The real thing: another reader holds the file for a moment."""

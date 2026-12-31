@@ -62,6 +62,28 @@ def without_access_time(path: str | os.PathLike, flags: int) -> int:
     return os.open(path, flags)
 
 
+def removable(path: str | os.PathLike, flags: int) -> int:
+    """The `opener` of an `open` that reads for long. Another program can remove the file meanwhile,
+    or move it, and whoever has it open reads on. Windows allows that only of a file that was opened
+    so, and `open` alone does not. Other systems allow it of every file, so there this one is opened
+    `without_access_time`."""
+    if os.name != "nt":
+        return without_access_time(path, flags)
+    import ctypes
+    import msvcrt
+    from ctypes import c_uint32, c_void_p, c_wchar_p
+
+    create = ctypes.WinDLL("kernel32", use_last_error=True).CreateFileW
+    create.restype = c_void_p
+    create.argtypes = c_wchar_p, c_uint32, c_uint32, c_void_p, c_uint32, c_uint32, c_void_p
+    # GENERIC_READ; FILE_SHARE_READ, FILE_SHARE_WRITE and FILE_SHARE_DELETE; OPEN_EXISTING;
+    # FILE_ATTRIBUTE_NORMAL.
+    held = create(os.fspath(path), 0x80000000, 7, None, 3, 0x80, None)
+    if held in (None, c_void_p(-1).value):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return msvcrt.open_osfhandle(held, flags)
+
+
 def read_text(path: Path | str, encoding: str = "utf-8", errors: str | None = None) -> str:
     """The text in a file, read `patiently` and `without_access_time`."""
     def read() -> str:

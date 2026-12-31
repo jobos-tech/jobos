@@ -163,7 +163,7 @@ class SoundFile:
         if self.lost:
             return []
         if self.held is None:
-            self.held = open(self.path, "rb", buffering=0, opener=files.without_access_time)
+            self.held = open(self.path, "rb", buffering=0, opener=files.removable)
         self.held.seek(self.at)
         data = self.held.read()
         found: list[tuple[int, int]] = []
@@ -242,8 +242,9 @@ class Listening:
 
     With `keeps` the file that is being written stays open from one call of `hear` to the next,
     until `close`. While other programs take every processor of a Windows computer, an open of such
-    a file took up to 23 seconds, and a read from one that was open already took no time. Whoever
-    keeps it says when to let go of it, because Windows removes no file that is open."""
+    a file took up to 23 seconds, and a read from one that was open already took no time. The
+    uploader can remove it all the same (`files.removable`). Whoever keeps it says when to let go of
+    it, because a removed file takes its room on the disk until then."""
 
     def __init__(self, period: int, keeps: bool = False) -> None:
         self.period, self.keeps = period, keeps

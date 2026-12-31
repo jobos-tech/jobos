@@ -17,7 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from jobos import ring
+from jobos import files, ring
 from jobos.client import uploader
 from jobos.client.recorder import listening
 from jobos.client.recorder import supervisor as S
@@ -618,6 +618,7 @@ class WhatTheRecorderDoes(recorders.Case):
         opened = []
 
         def opens(*given, **how):
+            self.assertIs(how["opener"], files.removable, "or Windows lets nobody remove it")
             opened.append(open(*given, **how))
             return opened[-1]
         self.enterContext(mock.patch.object(listening, "open", opens, create=True))
@@ -642,7 +643,7 @@ class WhatTheRecorderDoes(recorders.Case):
             *range(T0 + 100, T0 + 103), *range(T0 + 150, T0 + 153)], "and read as it grows")
 
     def test_it_is_closed_before_the_status_says_that_nothing_is_recorded(self):
-        """A deletion waits for that word, and Windows removes no file that a program has open."""
+        """A deletion waits for that word. A removed file takes its room until it is closed."""
         opened, closed, write = self.opens(), [], self.made.write_status
         self.made.write_status = lambda status: (
             closed.append([file.closed for file in opened]), write(status))
