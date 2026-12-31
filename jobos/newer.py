@@ -282,35 +282,9 @@ def command(dirs: paths.Dirs, switch: str | bool) -> int:
 # -- GitHub ----------------------------------------------------------------------------------
 
 def _connection() -> http.client.HTTPSConnection:
-    """The way to GitHub: through the proxy that is named for such an address, by the variables that
-    uv goes by or in the system's settings, and straight where there is none or where GitHub is an
-    exception from it.
-
-    The proxy is asked to pass the connection on. It is told the name of the host and, where its
-    address has them, the name and the password for itself. Behind it the connection is encrypted
-    as without one, so it can read nothing of the request, and GitHub is sent what it is always
-    sent. Python has no words for a proxy that speaks SOCKS or that wants to be spoken to over TLS
-    itself. There is no way where one of these is named, and none around it: whoever set it can want
-    that no site learns the address of this computer's network."""
-    import base64
-    from urllib import parse, request
-
-    named = request.getproxies()
-    # Where the settings of a computer name one of SOCKS alone, only the name of the entry says so:
-    # on a Mac Python gives it an address that begins with `http://`.
-    address = named.get("https") or named.get("all") or (named.get("socks") and "socks://")
-    checks = network.context()
-    if not address or request.proxy_bypass(HOST):
-        return http.client.HTTPSConnection(HOST, timeout=SECONDS, context=checks)
-    proxy = parse.urlsplit(address if "://" in address else f"http://{address}")
-    if proxy.scheme != "http" or not proxy.hostname:
-        raise ValueError("a proxy to which Python cannot speak")
-    connection = http.client.HTTPSConnection(proxy.hostname, proxy.port or 80, timeout=SECONDS,
-                                             context=checks)
-    word = ":".join(parse.unquote(part or "") for part in (proxy.username, proxy.password))
-    connection.set_tunnel(HOST, headers={} if word == ":" else {
-        "Proxy-Authorization": f"Basic {base64.b64encode(word.encode()).decode()}"})
-    return connection
+    """The way to GitHub (`network.connection`). A proxy on it can read nothing of the request, and
+    GitHub is sent what it is sent without one."""
+    return network.connection(HOST, SECONDS)
 
 
 def _newest() -> tuple[str, float] | None:

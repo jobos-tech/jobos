@@ -11,6 +11,9 @@ outside ASCII: no terminal finds the program then, however new it is. So `ffmpeg
 are looked for in their package as well. Whoever starts a program starts the path that `find`
 returns.
 
+On a Windows that has no `winget` JobOS fetches ffmpeg itself (`jobos.own_ffmpeg`), into a directory
+of its own that is on nobody's `PATH` (`fetched`). It is looked for there last.
+
 On a Mac a name that is not on the `PATH` is also looked for where Homebrew links its programs. The
 terminal in which Homebrew was installed does not have that directory on its `PATH`, launchd gives
 it to nothing that it starts, and a command that is given over SSH can lack it.
@@ -46,6 +49,8 @@ import shutil
 import sys
 from collections.abc import Mapping
 from pathlib import Path
+
+from jobos import paths
 
 FFMPEG = "Gyan.FFmpeg_*/*/bin"
 """Where the programs of ffmpeg lie below the directory in which winget unpacks its packages: in
@@ -146,14 +151,22 @@ def on_the_path(name: str, environment: Mapping[str, str]) -> str | None:
                  if os.path.isfile(at := os.path.join(place, one))), None)
 
 
+def fetched(platform: str | None = None) -> Path:
+    """The directory of the ffmpeg that JobOS has fetched itself. It is in the state directory, with
+    all else that can be brought again and that no recording is lost with: `jobos uninstall` removes
+    it with the first yes. A second copy of JobOS has one of its own, so neither takes it from the
+    other."""
+    return paths.dirs(platform=platform).state / "ffmpeg"
+
+
 def find(name: str, platform: str | None = None, path: str | None = None) -> str | None:
     """The path by which to start the program that `name` names; None when it is not here.
 
     `name` is a path, or a name to look up on the `PATH`: that of this process, unless the caller
     gives another one as `path`. What belongs to a Hermes agent is passed over there. On Windows a
-    name that is not found is looked for among the links of winget, and then in its package of
-    ffmpeg, and on a Mac where Homebrew links its programs. `platform` is this system, unless the
-    caller answers for another one.
+    name that is not found is looked for among the links of winget, then in its package of ffmpeg
+    and then in what JobOS has fetched, and on a Mac where Homebrew links its programs. `platform`
+    is this system, unless the caller answers for another one.
     """
     found, system = _which(name, path), platform or sys.platform
     if found or os.path.dirname(name):
@@ -162,14 +175,16 @@ def find(name: str, platform: str | None = None, path: str | None = None) -> str
         return _which(name, os.pathsep.join(HOMEBREW))
     if system != "win32":
         return None
-    local = os.environ.get("LOCALAPPDATA")
-    if not local:
-        return None
-    winget = Path(local, "Microsoft", "WinGet")
     # A link is named as its command is typed, with the suffix of a program.
     file = name if Path(name).suffix else name + ".exe"
-    link = winget / "Links" / file
-    return str(link) if link.is_file() else _unpacked(winget / "Packages", file)
+    if local := os.environ.get("LOCALAPPDATA"):
+        winget = Path(local, "Microsoft", "WinGet")
+        link = winget / "Links" / file
+        found = str(link) if link.is_file() else _unpacked(winget / "Packages", file)
+        if found:
+            return found
+    own = fetched(system) / file
+    return str(own) if own.is_file() else None
 
 
 def of_hermes(name: str) -> str | None:

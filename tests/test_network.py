@@ -3,6 +3,7 @@
 import json
 import os
 import ssl
+import subprocess
 import sys
 import tempfile
 import types
@@ -112,6 +113,71 @@ class Context(Case):
         for what in ("check_hostname", "verify_mode", "options", "minimum_version", "protocol"):
             self.assertEqual(getattr(ours, what), getattr(theirs, what), what)
         self.assertEqual((ours.check_hostname, ours.verify_mode), (True, ssl.CERT_REQUIRED))
+
+
+class Connection(Case):
+    """The way to a server, which `tests/test_newer_proxy.py` goes to its end."""
+
+    def test_the_exceptions_are_asked_for_the_server_that_is_meant(self):
+        os.environ.update(HTTPS_PROXY="http://192.0.2.20:3128", NO_PROXY="files.example.com")
+        through = network.connection("github.com", 7)
+        self.assertEqual((through.host, through.port, through._tunnel_host, through.timeout),
+                         ("192.0.2.20", 3128, "github.com", 7))
+        straight = network.connection("files.example.com", 7)
+        self.assertEqual((straight.host, straight.port, straight._tunnel_host, straight.timeout),
+                         ("files.example.com", 443, None, 7))
+
+    def test_a_proxy_that_python_cannot_speak_to_is_said(self):
+        for address in ("socks5://192.0.2.20:1080", "https://192.0.2.20", "http://"):
+            with self.subTest(address), self.assertRaises(OSError) as raised:
+                os.environ["ALL_PROXY"] = address
+                network.connection("github.com", 7)
+            self.assertEqual(raised.exception.strerror,
+                             "Python cannot speak to the proxy that is set here")
+
+
+class HavingWindowsAsk(Case):
+    """`curl` of Windows is had to connect, which has Windows check the certificate."""
+
+    def setUp(self):
+        super().setUp()
+        root = self.tmp / "Windows"
+        (root / "System32").mkdir(parents=True)
+        self.curl = root / "System32" / "curl.exe"
+        self.curl.write_bytes(b"")
+        os.environ["SystemRoot"] = str(root)
+        self.run = self.enterContext(mock.patch.object(network.subprocess, "run"))
+
+    def asks(self, system="win32"):
+        with mock.patch.object(network.sys, "platform", system):
+            return network.have_windows_ask("github.com", 7)
+
+    def test_it_is_the_one_of_windows_and_asks_for_nothing_but_the_connection(self):
+        self.assertTrue(self.asks())
+        [call] = self.run.call_args_list
+        self.assertEqual(call.args[0], [str(self.curl), "--silent", "--head", "--max-time", "7",
+                                        "https://github.com/"])
+        self.assertEqual(call.kwargs["creationflags"], 0x08000000, "no window opens for it")
+        self.assertNotIn("HTTPS_PROXY", call.kwargs["env"])
+
+    def test_it_takes_the_proxy_that_the_settings_of_windows_name(self):
+        """It knows the variables alone."""
+        with mock.patch("urllib.request.getproxies", lambda: {"https": "http://192.0.2.20:3128"}), \
+                mock.patch("urllib.request.proxy_bypass", lambda host: False):
+            self.asks()
+        self.assertEqual(self.run.call_args.kwargs["env"]["HTTPS_PROXY"], "http://192.0.2.20:3128")
+
+    def test_one_that_does_not_start_or_does_not_end_holds_nothing_up(self):
+        for error in (FileNotFoundError(2, "not there"), subprocess.TimeoutExpired("curl", 60)):
+            with self.subTest(error):
+                self.run.side_effect = error
+                self.assertTrue(self.asks())
+        self.assertLessEqual(self.run.call_args.kwargs["timeout"], 60)
+
+    def test_no_other_system_has_one(self):
+        for system in ("linux", "darwin"):
+            self.assertFalse(self.asks(system))
+        self.run.assert_not_called()
 
 
 class Requests(Case):

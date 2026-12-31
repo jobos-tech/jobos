@@ -80,6 +80,50 @@ class Find(Computer):
             del os.environ["LOCALAPPDATA"]
             self.assertIsNone(programs.find("ffmpeg", "win32"))
 
+    def test_what_jobos_has_fetched_is_looked_for_last(self):
+        """In every other place is one that somebody has installed, and has brought up to date."""
+        fetched = self.root / "Local" / "JobOS" / "state" / "ffmpeg"
+        package = self.root.joinpath("Local", "Microsoft", "WinGet", "Packages",
+                                     "Gyan.FFmpeg_Source", "ffmpeg-9.1-full_build", "bin")
+        for directory in (fetched, package):
+            directory.mkdir(parents=True)
+        for name in ("ffmpeg.exe", "ffprobe.exe"):
+            self.assertIsNone(programs.find(name, "win32"))
+            self.program(fetched, name)
+        for directory, name in ((fetched, "ffmpeg.exe"), (package, "ffmpeg.exe"),
+                                (self.links, "ffmpeg.exe"), (self.bin, "ffmpeg" + EXE)):
+            there = self.program(directory, name)
+            self.assertFound(programs.find("ffmpeg", "win32"), there)
+            for system in ("linux", "darwin"):
+                self.assertEqual(programs.find("ffmpeg", system) is not None,
+                                 directory == self.bin, "no other system looks there")
+        self.assertFound(programs.find("ffprobe", "win32"), fetched / "ffprobe.exe")
+        self.assertIsNone(programs.find(os.path.join("tools", "ffprobe.exe"), "win32"))
+
+    def test_a_winget_that_comes_later_changes_nothing(self):
+        """A new Windows can have it an hour after the first login, and by then JobOS has an ffmpeg
+        of its own. It goes on with that, until somebody installs one with winget."""
+        fetched = self.root / "Local" / "JobOS" / "state" / "ffmpeg"
+        fetched.mkdir(parents=True)
+        own = self.program(fetched, "ffmpeg.exe")
+        self.program(self.bin, "winget" + EXE)
+        self.program(self.links, "winget.exe")
+        self.assertEqual(programs.find("ffmpeg", "win32"), str(own))
+        link = self.program(self.links, "ffmpeg.exe")
+        self.assertEqual(programs.find("ffmpeg", "win32"), str(link))
+        link.unlink()                               # winget has removed it again
+        self.assertEqual(programs.find("ffmpeg", "win32"), str(own))
+
+    def test_a_second_copy_of_jobos_has_one_of_its_own(self):
+        for home in (self.root / "one", self.root / "other"):
+            with mock.patch.dict(os.environ, {"JOBOS_HOME": str(home)}):
+                del os.environ["LOCALAPPDATA"]
+                self.assertIsNone(programs.find("ffmpeg", "win32"))
+                programs.fetched("win32").mkdir(parents=True)
+                there = self.program(programs.fetched("win32"), "ffmpeg.exe")
+                self.assertTrue(there.is_relative_to(home))
+                self.assertEqual(programs.find("ffmpeg", "win32"), str(there))
+
     def test_on_a_mac_a_name_is_also_looked_for_where_homebrew_links_it(self):
         """A terminal that was open when Homebrew was installed lacks the directory on its `PATH`,
         and so can a command that is given over SSH."""

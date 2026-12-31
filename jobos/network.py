@@ -10,9 +10,13 @@ way around, and no check of a certificate is ever left out because one has faile
 from __future__ import annotations
 
 import contextlib
+import http.client
 import os
 import ssl
+import subprocess
 import sys
+
+from jobos import programs
 
 UV_STORE = ("UV_TLS_CA_STORE", "UV_SYSTEM_CERTS", "UV_NATIVE_TLS")
 """The variables that tell uv which authorities to trust. uv has changed the word twice: it knows
@@ -38,6 +42,74 @@ def context() -> ssl.SSLContext:
     made.verify_flags &= ~ssl.VERIFY_X509_STRICT
     made.set_alpn_protocols(["http/1.1"])       # as `http.client` has it in one that it makes
     return made
+
+
+def _proxy(host: str) -> str:
+    """The address of the proxy that is named for an encrypted connection to `host`, by the
+    variables that uv goes by or in the system's settings. Empty where there is none, and where the
+    host is an exception from it."""
+    from urllib import request
+
+    named = request.getproxies()
+    # Where the settings of a computer name one of SOCKS alone, only the name of the entry says so:
+    # on a Mac Python gives it an address that begins with `http://`.
+    address = named.get("https") or named.get("all") or (named.get("socks") and "socks://")
+    if not address or request.proxy_bypass(host):
+        return ""
+    return address if "://" in address else f"http://{address}"
+
+
+def connection(host: str, seconds: float) -> http.client.HTTPSConnection:
+    """The way to a server on the internet, not connected yet: through the proxy that is named for
+    it, and straight where there is none (`_proxy`). It is waited for `seconds` at each step.
+
+    The proxy is asked to pass the connection on. It is told the name of the host and, where its
+    address has them, the name and the password for itself. Behind it the connection is encrypted
+    as without one. Python has no words for a proxy that speaks SOCKS or that wants to be spoken to
+    over TLS itself. There is no way where one of these is named, and none around it: whoever set
+    it can want that no site learns the address of this computer's network. Raises `OSError`
+    then."""
+    import base64
+    from urllib import parse
+
+    address, checks = _proxy(host), context()
+    if not address:
+        return http.client.HTTPSConnection(host, timeout=seconds, context=checks)
+    proxy = parse.urlsplit(address)
+    if proxy.scheme != "http" or not proxy.hostname:
+        raise OSError(None, "Python cannot speak to the proxy that is set here")
+    made = http.client.HTTPSConnection(proxy.hostname, proxy.port or 80, timeout=seconds,
+                                       context=checks)
+    word = ":".join(parse.unquote(part or "") for part in (proxy.username, proxy.password))
+    made.set_tunnel(host, headers={} if word == ":" else {
+        "Proxy-Authorization": f"Basic {base64.b64encode(word.encode()).decode()}"})
+    return made
+
+
+ASK_SECONDS = 60
+"""How long Windows may take to check a certificate, which it may have to fetch another one for."""
+
+
+def have_windows_ask(host: str, seconds: float) -> bool:
+    """Have a program of Windows itself connect to `host`, once Python has refused the certificate
+    that it shows. Returns whether that was done, which it is on Windows alone. The caller connects
+    once more then.
+
+    Windows trusts more authorities than its store has. It fetches the certificate of one when
+    Windows itself has to check what that one has signed. Python reads the store as it is, so on a
+    new Windows it can refuse a server that every browser there takes. `curl` has Windows check.
+    What comes of that decides nothing here: Python checks the certificate again, by the store as
+    it is then."""
+    if sys.platform != "win32":
+        return False
+    address = _proxy(host)
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        subprocess.run([programs.of_windows("curl"), "--silent", "--head", "--max-time",
+                        str(seconds), f"https://{host}/"], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=ASK_SECONDS,
+                       env={**os.environ, **({"HTTPS_PROXY": address} if address else {})},
+                       **programs.quiet())
+    return True
 
 
 def for_models() -> None:

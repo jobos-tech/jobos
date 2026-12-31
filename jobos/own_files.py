@@ -170,6 +170,10 @@ TABLE: dict[str, tuple[Row, ...]] = {
         Row(r"(?:recorder|transcribe|words)\.log|words\.lock", Class.WORKING),
         # Where `jobos words install` lays packages out. One that was killed leaves it.
         _filled("words-[a-z0-9_]{8}", Class.WORKING),
+        # The ffmpeg that JobOS fetches where Windows has no `winget` (`jobos.own_ffmpeg`), with
+        # the archive and the program that is not whole yet, which a fetch that was killed leaves.
+        _directory("ffmpeg", Class.WORKING,
+                   Row(r"ffmpeg\.(?:exe|zip|part)|ffprobe\.exe|LICENSE", Class.WORKING)),
         # One for each recording that is heard. An older JobOS made one for a whole meeting.
         _directory("transcribe", Class.WORKING,
                    _filled(rf"{_CLIENT}-{_SEGMENT}|{_JOB}-{_MEETING}", Class.WORKING)),
