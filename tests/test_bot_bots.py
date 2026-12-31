@@ -168,6 +168,19 @@ class Messages(Case):
         self.assertIn("words and pictures", self.last(READER).text)
         self.assertEqual(self.part.got, [])
 
+    def test_nor_are_the_words_under_it_taken_for_all_of_it(self):
+        """They are about the file, and what comes of them would be about something else."""
+        self.part.takes_all = True
+        for kind, more in (("document", {"mime_type": "text/plain"}), ("document", {}),
+                           ("audio", {"mime_type": "audio/ogg"}), ("voice", {}),
+                           ("video", {"mime_type": "video/mp4"}), ("animation", {})):
+            with self.subTest(kind=kind, **more):
+                self.desk.ask(READER, "1", "What is it about?")
+                self.write(READER, None, caption="What is in this file?",
+                           **{kind: {"file_id": "x", **more}})
+                self.assertEqual(self.last(READER).text, bots.NO_WORDS.parts[0])
+        self.assertEqual(self.part.got, [])
+
     def test_a_picture_that_is_sent_as_a_file_is_one(self):
         self.part.takes_all = True
         self.there.files["page.png"] = b"png"

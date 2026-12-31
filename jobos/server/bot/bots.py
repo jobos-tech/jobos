@@ -352,8 +352,9 @@ class Reception:
             if self.people.wrote(self.job, number, name, at):
                 members.ask(Desk(self.line, members.NAME), number, name, at)
             return None
-        text = message.get("text") or message.get("caption") or ""
         picture = _picture(message)
+        # What stands under another file is about that file, which no part gets.
+        text = message.get("text") or picture is not None and message.get("caption") or ""
         asked = self.line.store.outbox.asked(self.job, who.number)
         if text.startswith("/") and picture is None:
             word = text[1:].split(maxsplit=1)[0] if text[1:].strip() else ""
