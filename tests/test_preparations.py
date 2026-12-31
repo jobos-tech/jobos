@@ -140,6 +140,14 @@ class WhichMeeting(PreparedCase):
         self.on("2026-12-29", "2027-01-01")         # the reading between had left it out
         self.assertEqual(self.of(), held)
 
+    def test_one_of_a_row_is_moved_while_the_others_stand(self):
+        self.on("2026-12-29", "2026-12-30", "2026-12-31")
+        held = self.keep()
+        self.on("2026-12-30", "2026-12-31", "2027-01-01")
+        self.assertEqual(self.of(start=FRIDAY)["note"], held["note"])
+        for day in ("2026-12-30", "2026-12-31"):
+            self.assertIsNone(self.of(start=at(f"{day}T09:00")))
+
     def test_where_two_came_nobody_can_tell_which(self):
         self.on("2026-12-29")
         held = self.keep()
