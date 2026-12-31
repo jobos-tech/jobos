@@ -168,7 +168,7 @@ class Case(unittest.TestCase):
         self.cfg.update(settings)
         made = S.Ring(self.cfg)
         self.addCleanup(made.logfh.close)
-        self.addCleanup(made.listening.close)
+        self.addCleanup(lambda: made.listening.close())     # the one that it has by then
         if made.lock:
             self.addCleanup(made.lock.close)
         return made

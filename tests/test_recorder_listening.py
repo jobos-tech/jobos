@@ -678,7 +678,8 @@ class WhatTheRecorderDoes(recorders.Case):
         heard = []
         self.made.listening = SimpleNamespace(
             hear=lambda paths: heard.append([os.path.basename(path) for path in paths]),
-            close_now=lambda t: t == T0 + 150, report=lambda t: {}, ended="", file=None)
+            close_now=lambda t: t == T0 + 150, report=lambda t: {}, ended="", file=None,
+            close=lambda: None)
         self.t += 45
         self.one_pass()
         self.assertIs(audio.proc, encoder)

@@ -285,7 +285,10 @@ class TheCommand(Computer):
             self.assertEqual(float(note.read_text("utf-8")), NOW + seconds)
 
     def test_a_home_whose_settings_cannot_be_used_keeps_nobody_from_resuming(self):
-        """Whoever ends a pause needs its flag alone, and none of the other directories."""
+        """Whoever ends a pause needs its flag alone, and none of the other directories. A recorder
+        runs, because Windows takes a file below a file for one that is not there: it tells what
+        stands beside such a fault, and without a recorder that is told."""
+        self.recorder("paused")
         self.command("pause")
         shutil.rmtree(self.dirs.config)
         self.dirs.config.write_text("", "utf-8")
