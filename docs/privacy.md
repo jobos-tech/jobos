@@ -109,6 +109,12 @@ first. To leave JobOS's folder out of the scan does not change that. This was tr
 machines for a minute at a time, with four busy programs on four processors, and on the Mac with
 twelve on six.
 
+**When the clock of the computer is set back** by some minutes or more, what is recorded in the time
+that comes again takes the place of what was recorded in it before. Recordings are named by the
+clock, and the server keeps one of each name. In a trial with one hour this took the sound of the
+first time, also what the server had already, and the pictures of both stayed. Summer time, winter
+time and another time zone change nothing here.
+
 **When the computer loses its power,** the last seconds are missing: [how
 many](capture.md#a-computer-that-loses-its-power).
 
