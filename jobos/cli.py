@@ -29,6 +29,25 @@ class _Version(argparse.Action):
         parser.exit()
 
 
+class _Home(argparse.Action):
+    """`--home DIR`: keep the files of this run, and of the programs that it starts, under DIR.
+
+    That holds from the option on. What is wrong with the words behind it is said with the help of
+    the records (`_Parser.error`), and these are to be the ones under DIR.
+    """
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if not values:
+            # A script gives this whose variable for the directory is not set. It means another
+            # JobOS than the ordinary one, so the command does not go on with that one.
+            parser.exit(2, "jobos: `--home` was given an empty name. Name the directory that holds "
+                           "the files of the run, or leave the option out for the ordinary JobOS "
+                           "of this account.\n")
+        # Through the environment, so that the programs this run starts use the same files.
+        # Absolute, because they need not start in this directory.
+        os.environ["JOBOS_HOME"] = str(Path(values).expanduser().absolute())
+
+
 class _Parser(argparse.ArgumentParser):
     """The parser of `jobos`, and of every command below it: an option is taken as it is written
     out, and in no shorter form.
@@ -38,8 +57,26 @@ class _Parser(argparse.ArgumentParser):
     a shorter form means could change with every option that is added.
     """
 
+    at_work = None      # the words that are being taken and what they gave so far, for `error`
+
     def __init__(self, **more):
         super().__init__(**{**more, "allow_abbrev": False})
+
+    def parse_known_args(self, args=None, namespace=None):
+        self.at_work = args, argparse.Namespace() if namespace is None else namespace
+        try:
+            return super().parse_known_args(*self.at_work)
+        finally:
+            self.at_work = None
+
+    def error(self, message):
+        """As argparse ends with a line that it does not take. Where that lacks nothing but the
+        job, the line that has it is named: argparse takes the first word for the job, and would
+        say of one that was typed that it is missing."""
+        if self.at_work:
+            from jobos.server import which_job
+            message = which_job.missing(self, *self.at_work) or message
+        super().error(message)
 
     def add_subparsers(self, **more):
         """As argparse adds them. The commands get parsers of this class. Where a part names a
@@ -57,7 +94,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action=_Version, nargs=0, default=argparse.SUPPRESS,
                         help="show program's version number and exit")
-    parser.add_argument("--home", metavar="DIR",
+    parser.add_argument("--home", metavar="DIR", action=_Home,
                         help="keep the files of this run under DIR, as the variable JOBOS_HOME "
                              "does: a second, separate copy of JobOS on one account")
     commands = parser.add_subparsers(dest="command", metavar="COMMAND")
@@ -213,17 +250,6 @@ def main(argv: list[str] | None = None) -> int:
 def _run(argv: list[str] | None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.home == "":
-        # A script gives this whose variable for the directory is not set. It means another
-        # JobOS than the ordinary one, so the command does not go on with that one.
-        print("jobos: `--home` was given an empty name. Name the directory that holds the files "
-              "of the run, or leave the option out for the ordinary JobOS of this account.",
-              file=sys.stderr)
-        return 2
-    if args.home:
-        # Through the environment, so that the programs this run starts use the same files.
-        # Absolute, because they need not start in this directory.
-        os.environ["JOBOS_HOME"] = str(Path(args.home).expanduser().absolute())
     if getattr(args, "json", False):
         rows.as_printed(sys.stdout)     # a line that is broken within a text is no JSON any more
     run = getattr(args, "run", None)

@@ -100,7 +100,8 @@ class _Parser(argparse.ArgumentParser):
         return namespace, left
 
     def error(self, message):
-        super().error(self.says)
+        # Not through the parser of `jobos`, whose answer can be the whole line that was typed.
+        argparse.ArgumentParser.error(self, self.says)
 
 
 def _name(typed: str) -> str:

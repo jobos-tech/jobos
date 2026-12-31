@@ -13,6 +13,9 @@ network are never told of another job. They ask `Store.job`, which takes the sho
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
+import sqlite3
 
 from jobos import paths
 from jobos.server import run
@@ -73,18 +76,55 @@ def _jobs() -> list[dict]:
 
 
 def meant(typed: str, jobs: list[dict]) -> str:
-    """The short name of the one of `jobs` that has `typed` for its short name or else, whatever its
-    capitals and the blanks around and between its words, for its name. Raises `StoreError` where
-    that is none of them, or more than one."""
-    if any(job["slug"] == typed for job in jobs):
-        return typed
-    of_that_name = [job for job in jobs if _plain(job["name"]) == _plain(typed)]
-    if len(of_that_name) > 1:
-        raise StoreError("no_job", f"more than one job is called {typed}: {_row(of_that_name)}. "
-                                   "Type the short name of the one that you mean.")
-    if not of_that_name:
+    """The short name of the one of `jobs` that `typed` means. Raises `StoreError` where that is
+    none of them, or more than one."""
+    found = _called_so(typed, jobs)
+    if len(found) > 1:
+        raise StoreError("no_job", f"more than one job is called {typed}: {_row(found)}. Type the "
+                                   "short name of the one that you mean.")
+    if not found:
         raise StoreError("no_job", f"there is no job called {typed}. {_there_are(jobs)}")
-    return of_that_name[0]["slug"]
+    return found[0]["slug"]
+
+
+def missing(command: argparse.ArgumentParser, typed: list[str],
+            taken: argparse.Namespace) -> str | None:
+    """What to say of a line that has all that a command needs but the job: the whole line, for the
+    person to type. None where it lacks something else, and where the records cannot say.
+
+    `typed` is what stands behind the words of the command. `taken` is what argparse has made of it,
+    which takes the first word for the job, whatever that is."""
+    if "job" not in taken:
+        return None
+    try:
+        jobs = _jobs()
+    except (StoreError, OSError, sqlite3.Error):
+        return None
+    if (not jobs or taken.job is not None and _called_so(taken.job, jobs)
+            or not _takes(command, [jobs[0]["slug"], *typed])):
+        return None
+    from jobos import uninstall         # which uses the commands of the server itself
+
+    said = ("the job is missing" if taken.job is None else
+            f"there is no job called {taken.job}. The job comes first")
+    one = len(jobs) == 1
+    line = uninstall._quoted(*command.prog.split(), jobs[0]["slug"] if one else "JOB", *typed)
+    return f"{said}: `{line}`." + ("" if one else f" {_there_are(jobs)}")
+
+
+def _takes(command: argparse.ArgumentParser, words: list[str]) -> bool:
+    with contextlib.redirect_stderr(io.StringIO()):
+        try:
+            return not command.parse_known_args(words)[1]
+        except SystemExit:
+            return False
+
+
+def _called_so(typed: str, jobs: list[dict]) -> list[dict]:
+    """The one of `jobs` that has `typed` for its short name, or else all that have it for their
+    name, whatever its capitals and the blanks around and between its words."""
+    return ([job for job in jobs if job["slug"] == typed]
+            or [job for job in jobs if _plain(job["name"]) == _plain(typed)])
 
 
 def _plain(name: str) -> str:

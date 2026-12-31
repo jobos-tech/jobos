@@ -9,6 +9,7 @@ import io
 import json
 import os
 import re
+import shlex
 import tempfile
 import threading
 import unittest
@@ -247,6 +248,113 @@ class LeftOut(JobsCase):
         self.has(BAKERY, ("globex", None))
         self.assertEqual(self.jobos("server", "changes"), (0, "Nothing was changed yet.\n", ""))
         self.assertEqual(self.jobos("server", "text")[::2], (0, ""))
+
+
+class OnlyTheJobIsMissing(JobsCase):
+    """argparse takes the first word for the job, and says of a later one that it is missing."""
+
+    def test_the_answer_is_the_whole_line(self):
+        self.has(BAKERY)
+        for typed, first, line in (
+                ("search lamp", "lamp", "search acme-bakery lamp"),
+                ("search --said lamp --limit 5", "lamp",
+                 "search acme-bakery --said lamp --limit 5"),
+                ("search 'red lamp'", "red lamp", "search acme-bakery 'red lamp'"),
+                ("transcript 20260314T1015-4998", "20260314T1015-4998",
+                 "transcript acme-bakery 20260314T1015-4998"),
+                ("task 12 --done", "12", "task acme-bakery 12 --done"),
+                ("piece join 3 4", "3", "piece join acme-bakery 3 4"),
+                ("autopilot answer 5 yes", "answer", "autopilot acme-bakery answer 5 yes")):
+            with self.subTest(typed=typed):
+                self.assertEqual(self.wrong("server", *shlex.split(typed)),
+                                 f"there is no job called {first}. The job comes first: `jobos "
+                                 f"server {line}`.")
+        for typed, line in (("server invite", "server invite acme-bakery"),
+                            ("server delete --last 1h", "server delete acme-bakery --last 1h"),
+                            ("server job set --zone UTC", "server job set acme-bakery --zone UTC"),
+                            ("hermes install", "hermes install acme-bakery"),
+                            ("mcp", "mcp acme-bakery")):
+            with self.subTest(typed=typed):
+                self.assertEqual(self.wrong(*typed.split()), f"the job is missing: `jobos {line}`.")
+
+    def test_every_command_takes_the_line_that_it_names(self):
+        """Held for each command that asks for a job, with a word for all else that it needs."""
+        self.has(BAKERY)
+        tried, whole = set(), cli.build_parser()
+        for command, parser in parsers(whole):
+            needs = [action for action in parser._actions if action.required]
+            if not takes_a_job(parser) or "job" not in [action.dest for action in needs] or \
+                    command.startswith("jobos server env "):
+                continue
+            needs += [group._group_actions[0] for group in parser._mutually_exclusive_groups
+                      if group.required]
+            words = [word for action in needs if action.dest != "job" and action.nargs != "*"
+                     for word in (*action.option_strings[:1],
+                                  *([] if action.nargs == 0 else [*(action.choices or "7")][:1]))]
+            with self.subTest(command=command):
+                [line] = re.findall("`(jobos [^`]+)`", self.wrong(*command.split()[1:], *words))
+                self.assertEqual(shlex.split(line), [*command.split(), "acme-bakery", *words])
+                self.assertEqual(whole.parse_args(shlex.split(line)[1:]).job, "acme-bakery")
+            tried.add(command)
+        self.assertGreater(len(tried), 30)
+
+    def test_with_several_jobs_it_names_them_and_where_one_goes(self):
+        self.has(BAKERY, ("globex", None))
+        jobs = 'Your jobs are acme-bakery ("Acme Bakery") and globex.'
+        self.assertEqual(self.wrong("server", "search", "lamp"),
+                         "there is no job called lamp. The job comes first: `jobos server search "
+                         f"JOB lamp`. {jobs}")
+        self.assertEqual(self.wrong("server", "invite"),
+                         f"the job is missing: `jobos server invite JOB`. {jobs}")
+
+    def test_a_line_that_lacks_something_else_is_answered_as_before(self):
+        self.has(BAKERY, ("globex", "Globex"), ("globex-2", "Globex"))
+        for typed, wants in (("search acme-bakery", "WORD"), ("search 'acme bakery'", "WORD"),
+                             ("search Globex", "WORD"), ("search", "job, WORD"),
+                             ("search lamp --nonsense", "WORD"), ("piece join 3", "PIECE, OTHER"),
+                             ("revoke", "client")):
+            with self.subTest(typed=typed):
+                self.assertEqual(self.wrong("server", *shlex.split(typed)),
+                                 f"the following arguments are required: {wants}")
+
+    def test_what_a_command_refuses_itself_stays_what_it_says(self):
+        """It goes through the same method of its parser, once the line has been taken."""
+        self.has(BAKERY)
+        for job in ((), ("acme-bakery",), ("Acme Bakery",)):
+            with self.subTest(job=job):
+                self.assertNotIn("the job", self.wrong(
+                    "server", "activity", *job, "--to", "2026-03-14T10:00"))
+
+    def test_where_the_records_cannot_say_it_is_answered_as_before(self):
+        records = run.store_path(paths.dirs())
+        wants = "the following arguments are required: WORD"
+        self.assertEqual(self.wrong("server", "search", "lamp"), wants)
+        self.assertFalse(records.exists())
+        self.has()
+        self.assertEqual(self.wrong("server", "search", "lamp"), wants)
+        records.write_bytes(b"The words of a person. " * 200)
+        self.assertEqual(self.wrong("server", "search", "lamp"), wants)
+
+    def test_the_jobs_are_those_of_the_home_that_is_named(self):
+        self.has(("globex", None))
+        with mock.patch.dict(os.environ, {"JOBOS_HOME": str(self.tmp / "second")}):
+            self.has(BAKERY)
+        for home in (["--home", str(self.tmp / "second")], [f"--home={self.tmp / 'second'}"]):
+            with self.subTest(home=home), mock.patch.dict(os.environ):
+                self.assertIn("`jobos server search acme-bakery lamp`",
+                              self.wrong(*home, "server", "search", "lamp"))
+        with self.subTest("an empty one"), mock.patch.dict(os.environ):
+            self.assertIn("`--home` was given an empty name",
+                          self.refused("--home", "", "server", "search", "lamp", status=2))
+
+    def test_a_command_for_variables_repeats_nothing_that_was_typed(self):
+        """Somebody can have typed a value there."""
+        self.has(BAKERY)
+        for words in (("get", "hidden"), ("set", "hidden"), ("set", "KEY", "hidden", "hidden")):
+            with self.subTest(words=words):
+                said = self.wrong("server", "env", *words)
+                self.assertTrue(said)
+                self.assertNotIn("hidden", said)
 
 
 class OverTheNetwork(JobsCase):

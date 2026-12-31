@@ -129,6 +129,7 @@ class Output(unittest.TestCase):
         self.assertEqual(out, lines)
 
     def test_an_error_that_names_such_a_character_is_one_line_and_status_1(self):
+        self.assertEqual(self.jobos("ascii", "server", "job", "add", "acme")[0], 0)
         code, out, err = self.jobos("ascii", "server", "brief", f"caf{ACCENT}{FACE}")
         self.assertEqual((code, out), (1, []), err)
         self.assertEqual(len(err), 1, err)
@@ -156,6 +157,7 @@ class Output(unittest.TestCase):
                                      ("backslashreplace", "ascii", True))
 
     def test_an_error_goes_to_such_a_stream_as_one_line_with_escapes(self):
+        self.assertEqual(self.jobos("ascii", "server", "job", "add", "acme")[0], 0)
         out, err = self.streams()
         with mock.patch.dict(os.environ, {"JOBOS_HOME": str(self.home)}), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):

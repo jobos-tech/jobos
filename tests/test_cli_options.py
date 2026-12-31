@@ -131,7 +131,10 @@ class Home(unittest.TestCase):
     def run_command(self, *words):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            status = cli.main(list(words))
+            try:
+                status = cli.main(list(words))
+            except SystemExit as ended:     # at the option, before a command is looked for
+                status = ended.code
         return status, out.getvalue(), err.getvalue()
 
     def test_an_empty_home_is_refused(self):
