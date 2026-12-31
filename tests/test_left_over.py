@@ -1,0 +1,269 @@
+"""What an agent left over of a task, as tasks (`jobos.server.left_over`): whose they are, where they
+are worked, how often the agent looks again by itself, and how the words go."""
+
+import unittest
+
+from jobos.server import autopilot, clock, forgetting, left_over
+from tests import rests_case
+from tests.autopilot_case import DONE, INSTRUCTIONS, Agent
+from tests.test_later import NOW, moment
+from tests.workstreams_case import ALONE, DAY, REPORT, WorkstreamsCase
+
+LINE = "Ask Ben for the numbers of December."
+
+
+class LeftCase(WorkstreamsCase):
+    def setUp(self):
+        super().setUp()
+        self.clock.now = NOW        # Thursday, 12:00 by UTC
+
+    def leaves(self, *lines, choice=REPORT, **more):
+        """A task that the agent does and of which it leaves these lines over. -> its number, and
+        the numbers of the tasks that were made of them."""
+        task, _ = self.given(choice, outcome={**DONE, "left": list(lines), **more})
+        before = self.newest()
+        self.agent.work()
+        return task, list(range(before + 1, self.newest() + 1))
+
+    def newest(self):
+        return self.store._one("SELECT MAX(id) FROM tasks")[0]
+
+    @staticmethod
+    def again(days, what="Look whether the sheet is there."):
+        """A line that the agent looks at again so many days after `NOW`."""
+        at = clock.by_zone("acme", "UTC").at(moment(2026, 12, 31, 9) + days * DAY)
+        return {"what": what, "at": f"{at:%Y-%m-%d %H:%M} UTC"}
+
+
+class Filed(LeftCase):
+    def test_each_line_is_a_task_of_the_person_in_the_same_workstream(self):
+        task, left = self.leaves(LINE, "Count the boxes.")
+        self.assertEqual(len(left), 2)
+        for number, words in zip(left, (LINE, "Count the boxes.")):
+            told = self.tasks.task("acme", number)
+            self.assertEqual((told["state"], told["author"], told["text"], told["asked"]["text"]),
+                             ("yours", f"Left over from task {task}", words, words))
+            self.assertEqual(self.place(number), (1, "past"))
+        self.assertEqual(self.agent.begin(), [], "they are the person's until they hand one over")
+        self.assertEqual(self.workstreams.asks("acme"), [])
+
+    def test_one_that_is_handed_over_is_worked_in_the_same_chat(self):
+        """Also where that is the chat of the one task alone."""
+        for choice in (REPORT, ALONE):
+            with self.subTest(choice=choice.kind):
+                task, [left] = self.leaves(LINE, choice=choice)
+                chat = self.agent.begun[-1].chat
+                turn = self.autopilot.hand_over("acme", left, "Now, please.", "page")
+                self.assertEqual(self.workstreams.asks("acme"), [])
+                [one] = self.agent.begin()
+                self.assertEqual((one.turn, one.chat), (turn, chat))
+                self.assertIn(f"> Task {left}, left over from task {task}, ",
+                              self.agent.texts[turn])
+                self.agent.end(one)
+
+    def test_what_has_no_words_is_no_task(self):
+        self.assertEqual(self.leaves("", " ")[1], [])
+        self.assertEqual(self.leaves()[1], [])
+
+    def test_an_outcome_that_is_refused_leaves_nothing(self):
+        task, turn = self.given(REPORT)
+        [one] = self.agent.begin()
+        for left in ([LINE] * 4, ["x" * 201], [{"what": LINE, "at": "2026-12-01 09:00 UTC"}]):
+            before = self.newest()
+            self.assertEqual(self.agent.store_it(one, outcome={**DONE, "left": left}).status, 400)
+            self.assertEqual(self.newest(), before)
+
+    def test_a_reply_goes_with_it(self):
+        task, [left] = self.leaves(LINE, reply={"text": "It is in the sheet."})
+        self.assertEqual((self.state(task), self.state(left)), ("ready", "yours"))
+
+    def test_the_log_says_it_without_a_word_of_the_agent(self):
+        task, [left] = self.leaves(LINE)
+        said = [line["says"] for line in self.autopilot.log("acme") if line["task"] == left]
+        self.assertCountEqual(said, [f"Has its place: it stays where task {task} was.",
+                                     f"Left over: your agent left it over from task {task}."])
+
+
+class Again(LeftCase):
+    """A line with a time."""
+
+    def test_the_agent_looks_again_at_that_time_without_being_asked(self):
+        task, [left] = self.leaves(self.again(7))
+        self.assertEqual((self.state(left), self.agent.begin()), ("working", []))
+        [later] = self.store.later.told("acme")
+        self.assertEqual((later["task"], later["at"], later["who"]),
+                         (left, moment(2027, 1, 7, 9), "agent"))
+        [waits] = self.autopilot.told("acme")["working"]
+        self.assertEqual(waits["held"],
+                         "your agent looks again on Thursday 2027-01-07 09:00 UTC")
+        self.clock.now = later["at"]
+        [one] = self.agent.begin()
+        self.assertEqual((one.task, one.chat), (left, self.chat(1)))
+        self.assertIn("> Look whether the sheet is there.", self.agent.texts[one.turn])
+        self.assertIn(autopilot.AGAIN, self.agent.texts[one.turn])
+        self.assertNotIn(autopilot.BEFORE, self.agent.texts[one.turn])
+
+    def test_the_time_stands_with_the_line_and_not_in_the_task(self):
+        task, [left] = self.leaves(self.again(7))
+        self.assertEqual(self.tasks.task("acme", left)["text"], "Look whether the sheet is there.")
+        [came] = self.autopilot.told("acme")["came"]
+        self.assertEqual((came["task"], came["left"]), (
+            task, ["Look whether the sheet is there. (Thursday 2027-01-07 09:00 UTC)"]))
+
+    def runs(self, outcome):
+        """Every task that the agent works from now on, day after day, where each ends like this.
+        -> their numbers."""
+        found = []
+        for day in range(1, 12):
+            self.clock.now = NOW + day * DAY
+            for task in range(1, self.newest() + 2):
+                self.agent.will(task, outcome(day))
+            found += [one.task for one in self.agent.work()]
+        return found
+
+    def test_it_does_so_three_times_in_a_row_and_then_asks(self):
+        task, [first] = self.leaves(self.again(1))
+        done = self.runs(lambda day: {**DONE, "left": [self.again(day + 1)]})
+        self.assertEqual(done, [first, first + 1, first + 2])
+        asks = self.tasks.task("acme", first + 3)
+        self.assertEqual((asks["state"], asks["to_do"]), (
+            "yours", "Say whether your agent is to look again on Monday 2027-01-04 09:00 UTC. It "
+                     "has done so 3 times by itself."))
+        # With the word of the person it goes on, as often as before.
+        self.store.later.hand_over("acme", first + 3, None, "2027-01-20 09:00", "page")
+        self.clock.now = moment(2027, 1, 20, 9)
+        self.agent.will(first + 3, {**DONE, "left": [self.again(21)]})
+        self.agent.work()
+        self.assertEqual(self.state(first + 4), "working")
+
+    def test_several_lines_of_one_task_count_together(self):
+        """Each could leave over three more otherwise. One without a time is none that it looks
+        at."""
+        _, [*left] = self.leaves(LINE, self.again(1), self.again(1))
+        self.assertEqual([self.state(task) for task in left], ["yours", "working", "working"])
+        self.agent.will(left[1], {**DONE, "left": [self.again(2), self.again(2)]})
+        self.clock.now = NOW + DAY
+        self.agent.work()
+        self.assertEqual([self.state(left[2] + more) for more in (1, 2)], ["working", "yours"])
+        self.clock.now = NOW
+        lines = [self.again(1, f"Look at sheet {number}.") for number in range(3)]
+        _, left = self.leaves(*lines, choice=self.there(1))
+        self.assertEqual([self.state(task) for task in left], ["working"] * 3)
+        for task in range(1, left[0]):
+            if self.state(task) != "closed":
+                self.tasks.close("acme", task, "dismissed")
+        done = self.runs(lambda day: {**DONE, "left": [self.again(day + 1)]})
+        self.assertEqual(done, left)
+        self.assertEqual([self.state(task + 3) for task in left], ["yours"] * 3)
+
+    def test_an_answer_of_the_person_begins_the_count_anew(self):
+        _, [first] = self.leaves(self.again(1))
+        for day in (1, 2):
+            self.clock.now = NOW + day * DAY
+            self.agent.will(self.newest(), {**DONE, "left": [self.again(day + 1)]})
+            self.agent.work()
+        third = self.newest()
+        self.clock.now = NOW + 3 * DAY
+        self.agent.will(third, {"outcome": "needs", "question": "Is it the one of December?"})
+        [asked] = self.agent.work()
+        self.agent.will(third, {**DONE, "left": [self.again(4)]})
+        self.autopilot.answer("acme", asked.turn, "It is.", "page")
+        self.agent.work()
+        self.assertEqual(self.state(self.newest()), "working")
+        self.assertEqual(self.tasks.task("acme", self.newest())["to_do"], "")
+
+    def test_one_that_is_not_needed_is_closed_and_worked_by_nobody(self):
+        _, [left] = self.leaves(self.again(1))
+        self.tasks.close("acme", left, "dismissed", way="command")
+        self.clock.now = NOW + 2 * DAY
+        self.assertEqual((self.agent.begin(), self.state(left)), ([], "closed"))
+
+    def test_the_person_can_take_it_or_have_it_at_once(self):
+        _, [left] = self.leaves(self.again(7))
+        self.store.later.now("acme", left, "page")
+        self.assertEqual([one.task for one in self.agent.work()], [left])
+        _, [left] = self.leaves(self.again(7), choice=self.there(1))
+        self.tasks.mine("acme", left, "page")
+        self.clock.now = NOW + 8 * DAY
+        self.assertEqual((self.agent.begin(), self.state(left)), ([], "yours"))
+
+
+class Forgotten(LeftCase):
+    """The words are the agent's, made of what the task had."""
+
+    def words(self, task):
+        return self.tasks.task("acme", task)["text"]
+
+    def test_they_go_at_the_persons_word_and_with_the_age_of_the_task_itself(self):
+        task, [left] = self.leaves(LINE)
+        forgetting.forget_words(self.store, "acme", task, NOW, "page")
+        self.assertEqual(self.words(left), LINE, "it is a task of its own")
+        self.tasks.close("acme", task, "done")
+        forgetting.age(self.store, NOW + 91 * DAY)
+        self.assertEqual(self.words(left), LINE, "it is open still")
+        self.assertEqual(forgetting.forget_words(self.store, "acme", left, NOW, "page")["tasks"],
+                         [left])
+        self.assertEqual(self.words(left), "")
+        task, [left] = self.leaves(LINE, choice=self.there(1) if self.streams("open") else REPORT)
+        self.tasks.close("acme", left, "done")
+        self.clock.now = NOW + 91 * DAY
+        forgetting.age(self.store, self.clock.now)
+        self.assertEqual(self.words(left), "")
+
+    def test_the_words_of_somebodys_message_and_of_what_repeats_stay(self):
+        task, _ = self.leaves(LINE)
+        said = self.words(task)
+        run = self.store.series.add("acme", "Count.", "day", "08:00", None, "command")["task"]
+        forgetting.forget_words(self.store, "acme", None, NOW, "page")
+        self.assertEqual((self.words(task), self.words(run)), (said, "Count."))
+
+
+    def test_they_are_found_through_every_task_between(self):
+        first, [second] = self.leaves(LINE)
+        self.agent.will(second, {**DONE, "left": ["Say it to Ben."]})
+        self.autopilot.hand_over("acme", second, None, "page")
+        self.agent.work()
+        third = self.newest()
+        with self.store.transaction() as db:
+            for tasks, found in (([first], {second, third}), ([second], {third}), ([third], set()),
+                                 ([first, third], {second})):
+                self.assertEqual(left_over.made_of(db, "acme", tasks), found)
+            self.assertEqual(left_over.made_of(db, "globex", [first]), set())
+
+
+class Deleted(rests_case.Case):
+    """What was left over can repeat what the outcome rests on."""
+
+    def test_a_deletion_that_takes_the_outcome_takes_all_that_was_made_of_it(self):
+        """Through every task that was left over of another one, and no other task."""
+        folder = self.data / "work"
+        folder.mkdir()
+        pilot, tasks = self.store.autopilot, self.store.tasks
+        pilot.set("acme", on=True, instructions=INSTRUCTIONS, folder=str(folder))
+        self.store.workstreams.serve(pilot)
+        agent, note = Agent(self.store, self.data), self.note("The numbers of May are late.")
+        first = self.asked()["id"]
+        agent.will(first, {**DONE, "left": ["Ask why those of May are late."], "rests_on": [
+            {"from": "note", "id": note, "quote": "numbers of May are late"}]})
+
+        def works(task):
+            pilot.hand_over("acme", task, None, "page")
+            self.store.workstreams.placed("acme", task, ALONE)
+            agent.work()
+        works(first)
+        second = first + 1
+        agent.will(second, {**DONE, "left": ["Say it to Ben.", "Say it to Ada."]})
+        works(second)
+        third, fourth = second + 1, second + 2
+        pilot.hand_over("acme", fourth, None, "page")
+        said = tasks.task("acme", first)["text"]
+        self.store.notes.remove("acme", note)
+        self.assertEqual([tasks.task("acme", task)["text"] for task in
+                          (first, second, third, fourth)], [said, "", "", ""])
+        self.assertEqual(tasks.task("acme", fourth)["state"], "yours")
+        self.assertIsNotNone(tasks.task("acme", fourth)["lost"])
+        self.assertEqual(agent.begin(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -89,6 +89,9 @@ SEVERAL = {"see": 5, "left": 3}
 """How many entries a list of an outcome may have. One of `left` can be an object, with `what` is
 left over and `at` which time it is to be looked at again."""
 
+ITSELF = "itself"
+"""By which way a turn came about that an agent wanted itself (`jobos.server.left_over`)."""
+
 TITLE = 100
 """How many characters the name of a chat has at the most in Hermes."""
 
@@ -155,6 +158,7 @@ LOG = {
     "put_off": "Put off: {why}.",
     "goes_on": "Goes on: {why}.",
     "series": "Repeats: {why}.",
+    "left_over": "Left over: {why}.",
     "given": "Given to a chat: {why}.",
     "held": "Held back: {why}.",
     "again": "Asked once more: {why}.",
@@ -270,6 +274,10 @@ ANSWERED = ("JobOS brings you the person's answer to the question that you asked
 """What a turn begins with. Hermes takes a text that begins with `/` for one of its commands, so
 nothing that somebody else wrote stands there."""
 
+AGAIN = ("You wanted to look at this again, and it is time now. The person you work for is not at "
+         "this chat now, and reads it later.")
+"""What a turn begins with that the agent wanted itself (`ITSELF`)."""
+
 BEFORE_THIS = ("You were at this task before in another chat, the last time on {at}, and cannot "
                "see that one here. So look first at what is there already, and do nothing twice.")
 """What is said where the last turn of a task was in another chat, or in one that the person has
@@ -325,8 +333,9 @@ ENDS = "\n".join((
     f"not there, in {MOST['what']} characters at the most; in `see` where the person can look at "
     "it, up to five whole paths or addresses; in `reply` a reply to whoever asked, where they want "
     "to hear of it; and in `left` what is left over, up to three things, each as `what` in "
-    f"{MOST['left']} characters at the most. Where you are to look at one again by yourself, `at` "
-    "has the time, with its offset or its time zone behind it: `2027-01-07 09:00 Europe/Berlin`.",
+    f"{MOST['left']} characters at the most. Each becomes a task of the person. Where you are to "
+    "look at one again by yourself, `at` has the time, with its offset or its time zone behind it: "
+    "`2027-01-07 09:00 Europe/Berlin`.",
     "- `needs`: you cannot go on without the person. Ask one `question` that they can answer in a "
     f"line without this chat, in {MOST['question']} characters at the most, and say in `hangs` "
     f"what depends on the answer, in {MOST['hangs']}. Where you ask for a yes to a step that "
@@ -386,6 +395,11 @@ def own_chat(autopilot: Autopilot, db: sqlite3.Connection, job: str, task: int
     return autopilot.new_chat(db, job, f"task {task}")
 
 
+def files_nothing(pilot: Autopilot, db: sqlite3.Connection, turn: sqlite3.Row,
+                  lines: list[tuple[str, Any]], now: float) -> None:
+    """`leaves` of a server that was given no other one."""
+
+
 def nothing_beside(job: str, turn: sqlite3.Row, by: clock.Clock) -> list[str]:
     """`beside` of a server that was given no other one."""
     return []
@@ -422,18 +436,20 @@ class Autopilot:
     `NotYet`. `db` is the connection within the transaction that begins the turn. Both are asked by
     the server alone, and each may be replaced before it runs.
 
-    So may two others. `beside(job, turn, by)` gives what the text of a turn has beside its task, a
-    list of parts. Words of others stand in it as a `quotation` alone. `asked_in(asked)` gives the
-    number of the chat in which the answer to the question of a turn goes on, or None where
-    `chat_of` is to say it.
+    So may three others. `leaves(autopilot, db, turn, lines, now)` is given what a turn left over:
+    each line, with the time at which the agent looks again or None. `beside(job, turn, by)` gives
+    what the text of a turn has beside its task, a list of parts. Words of others stand in it as a
+    `quotation` alone. `asked_in(asked)` gives the number of the chat in which the answer to the
+    question of a turn goes on, or None where `chat_of` is to say it.
 
     What takes `db` is a part of the transaction of its caller."""
 
     def __init__(self, store, ready: Callable = first_come, chat_of: Callable = own_chat,
-                 beside: Callable = nothing_beside, asked_in: Callable = where_it_was_asked):
+                 beside: Callable = nothing_beside, asked_in: Callable = where_it_was_asked,
+                 leaves: Callable = files_nothing):
         self.store = store
         self.ready, self.chat_of = ready, chat_of
-        self.beside, self.asked_in = beside, asked_in
+        self.beside, self.asked_in, self.leaves = beside, asked_in, leaves
         self._moving = False    # while this moves a task itself, which stops no turn
 
     # The switch, the instructions and the folder
@@ -870,6 +886,7 @@ class Autopilot:
                    (json.dumps(said["see"], ensure_ascii=False),
                     json.dumps(said["left"], ensure_ascii=False), row["id"]))
         self._over(db, row, kind, now, settled=kind in ("done", "draft"))
+        self.leaves(self, db, row, said["lines"], now)
         if row["left_at"] is not None:      # no server sees its program end
             db.execute("UPDATE autopilot_turns SET ended = ? WHERE id = ?", (now, row["id"]))
             db.execute("UPDATE autopilot_chats SET left_at = NULL WHERE id = ?", (row["chat"],))
@@ -889,7 +906,7 @@ class Autopilot:
     def not_begun(self, db, turn: sqlite3.Row, reason: str, now: float) -> None:
         """Give the task of a turn that waits back to the person, because an agent said before it
         began that this is their own, for this `reason`."""
-        said = {"see": [], "left": [], "reason": reason,
+        said = {"see": [], "left": [], "lines": [], "reason": reason,
                 **dict.fromkeys(("what", "question", "hangs", "step"), "")}
         self._came(db, turn, "not_mine", said, now, False)
         db.execute("UPDATE autopilot_turns SET ended = ? WHERE id = ?", (now, turn["id"]))
@@ -958,7 +975,8 @@ class Autopilot:
                               "ORDER BY began DESC, id DESC LIMIT 1",
                               (row["task"], turn)).fetchone()
         asked = self._turn(job, row["answers"]) if row["answers"] is not None else None
-        parts = [BEFORE if asked is None else ANSWERED.format(turn=asked["id"])]
+        parts = [ANSWERED.format(turn=asked["id"]) if asked is not None else
+                 AGAIN if row["way"] == ITSELF else BEFORE]
         if asked is not None:
             parts.append(_answer(asked, row))
         if last is not None and (last["chat"] != row["chat"] or not row["session"]):
@@ -1378,9 +1396,9 @@ def _yes(one: sqlite3.Row, turn: int, by) -> str:
 def _form(body: Any, by: clock.Clock, now: float) -> dict:
     """What an agent stores of a turn, held to every rule that needs no look at the records: each of
     `what`, `question`, `hangs`, `step` and `reason`, or empty; `see`, `left` and `rests_on` as
-    lists; `times`, for each line of `left` the time that the agent gave to it, or None; the `reply`
-    as `drafts.settle` takes it, or None; the number of a `yes`, or None; and `texts`, every text of
-    it. `by` is the clock of the job."""
+    lists; `lines`, each line of `left` with the time that the agent gave to it, or None; the
+    `reply` as `drafts.settle` takes it, or None; the number of a `yes`, or None; and `texts`, every
+    text of it. `by` is the clock of the job."""
     from jobos.server import drafts, later      # which rest on the records
 
     if not isinstance(body, dict):
@@ -1397,11 +1415,12 @@ def _form(body: Any, by: clock.Clock, now: float) -> dict:
     for name in said:
         text = drafts._text(given, name) if name == "what" else drafts._line(given, name)
         said[name] = _measured(name, text or "")
-    given["left"], said["times"] = _timed(given.get("left", []), by, now)
+    given["left"], times = _timed(given.get("left", []), by, now)
     for name, most in SEVERAL.items():
         said[name] = [_measured(name, one) for one in _listed(given, name, most)]
+    said["lines"] = list(zip(said["left"], times))
     said["left"] = [line if at is None else f"{line} ({later.said(at, by.job)})"
-                    for line, at in zip(said["left"], said["times"])]
+                    for line, at in said["lines"]]
     needs, says = _HAS_TO.get(kind, (None, ""))
     if needs and not said[needs]:
         raise _bad(f"{says}, and this has none")

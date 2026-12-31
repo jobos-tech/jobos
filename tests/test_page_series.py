@@ -1,5 +1,6 @@
 """A task that nobody wrote in a chat on the page's view of tasks, as a headless Chrome shows it: a
-run of what the person has repeated (`jobos.server.series`), alone and as a part of another task.
+run of what the person has repeated (`jobos.server.series`), alone and as a part of another task,
+and what an agent left over (`jobos.server.left_over`).
 
 The server, the Chrome and the lines of the test's own are those of `tests/page_replies_case.py`.
 Every message, name and title here is made up.
@@ -34,6 +35,12 @@ class Runs(Replied):
     await open(<leads>);
     seen.leads = view(<leads>);
     seen.part = item(<leads>).querySelector(".rests a.place").textContent;
+    await open(<left>);
+    seen.left = view(<left>);
+    await press(button(<left>, "Not needed"));
+    seen.asks = sent.length;
+    await press(button(<left>, "Not needed"));
+    seen.sent = sent.splice(0);
     """
 
     @classmethod
@@ -45,6 +52,12 @@ class Runs(Replied):
                                                       "command")["task"]
                                  for text in (TEXT, "Count the boxes."))
         cls.leads = cls.ask(5, "Can you count the boxes?", chat=NORTH, title="Ben Sample")
+        done = cls.ask(6, "Can you put the numbers in?", chat=NORTH, title="Ben Sample")
+        pilot, turn = cls.store.autopilot, cls.store.autopilot.hand_over("acme", done, None, "page")
+        with cls.store.transaction() as db:
+            cls.store.left_over.file(pilot, db, pilot._turn("acme", turn),
+                                     [("Ask Ben for those of December.", None)], cls.clock.now)
+            cls.left = db.execute("SELECT MAX(id) FROM tasks").fetchone()[0]
         cls.tasks.same("acme", cls.leads, cls.part)
 
     def test_its_line_says_what_it_comes_from(self):
@@ -60,7 +73,15 @@ class Runs(Replied):
         for of_a_chat in ("The message", "Nothing was said after it.", "It has no draft yet."):
             self.assertNotIn(of_a_chat, says)
         self.assertNotIn("No reply needed", buttons)
-        self.assertIn("Done", buttons)
+        self.assertIn("Not needed", buttons)
+
+    def test_what_was_left_over_can_be_called_not_needed(self):
+        """Pressed twice, as every button that takes a task off the list."""
+        left = self.seen["left"]
+        self.assertIn("Ask Ben for those of December.", left["says"])
+        self.assertLess(left["buttons"].index("Done"), left["buttons"].index("Not needed"))
+        self.assertEqual((self.seen["asks"], self.seen["sent"]),
+                         (0, [[f"tasks/{self.left}/close", {"why": "dismissed"}]]))
 
     def test_a_message_that_it_is_part_of_has_both(self):
         self.assertIn("The message", self.seen["leads"]["says"])

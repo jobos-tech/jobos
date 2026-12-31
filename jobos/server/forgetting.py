@@ -14,6 +14,7 @@ it back, what was said of its task, what the turns of an agent that worked the t
 (`jobos.server.autopilot`), and what its workstream is called, with the last task of that
 (`jobos.server.workstreams`). A later round of the drafts of a task goes with an earlier
 one, because it was written from that one and can hold its words without naming what they rest on.
+So do the tasks that an agent made of what was left over of one (`jobos.server.left_over`).
 That there was a reply stays, with how and when it was sent. The task stays, and so does the
 message of the colleague. A task whose reply awaited the person is the person's then.
 
@@ -37,7 +38,8 @@ from operator import itemgetter
 from typing import Any, Callable, Iterable
 
 from jobos import ring
-from jobos.server import autopilot, changes, promises, statements, workstreams
+from jobos.server import (autopilot, changes, left_over, promises, statements,
+                          workstreams)
 from jobos.server.refused import Refused
 
 # Times are seconds since 1970. `at` and `until` are those of the words in a meeting
@@ -80,7 +82,8 @@ _TURNS = f"EXISTS (SELECT 1 FROM autopilot_turns u WHERE u.task = t.id AND ({aut
 """Whether a turn of an agent at the task `t` has words of it."""
 
 _WORKED = f"{_TURNS} OR {workstreams.HELD}"
-"""The same, or whether it has a place that was given to it with words."""
+"""The same, or whether it has a place that was given to it with words. What an agent left over of
+another task has one from the beginning."""
 
 _SAID = f"what || missing || to_do || note != '' OR {_WORKED}"
 """Whether something was said of a task in words. An agent alone fills the first three
@@ -182,6 +185,7 @@ def gone_with(db: sqlite3.Connection, job: str, rows: list[dict], stated: Iterab
     first |= _leading(db, job, first)
     lines = promises.lines_of(db, job, removed["statement"])
     first |= {task: 0 for task in (*lines, *_leading(db, job, lines)) if _has_words(db, task)}
+    first |= dict.fromkeys(left_over.made_of(db, job, first), 0)
     found = _counted(db, job, first)
     return {**found, "tasks": [task for task in found["tasks"] if task not in lines],
             "lines": list(lines), "promises": promises.on_the_list(db, lines)}
@@ -254,6 +258,7 @@ def take_out(store: Any, db: sqlite3.Connection, gone: dict, at: float, lost: bo
             store.tasks.put(db, task, "yours", at)
         store.autopilot.forget(db, task, at)
         store.workstreams.forget(db, task, at)
+        store.left_over.forget(db, task)
         # A task that was off the list can come back to where it stood (`was`), and there is no
         # reply any more that could await the person there.
         db.execute("UPDATE tasks SET what = '', missing = '', to_do = '', deadline = NULL, "

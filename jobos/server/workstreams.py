@@ -149,8 +149,10 @@ class Workstreams:
         self.store = store
 
     def serve(self, pilot: autopilot.Autopilot) -> None:
-        """Have a server give the turns their chats by this, before it begins one."""
+        """Have a server give the turns their chats by this, before it begins one, and file what
+        they leave over."""
         pilot.chat_of, pilot.beside, pilot.asked_in = self.chat_of, self.beside, self.asked_in
+        pilot.leaves = self.store.left_over.file
 
     # What the person does
 

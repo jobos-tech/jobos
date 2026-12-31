@@ -1766,8 +1766,9 @@ function told(row, task) {
   view.task = textOf(task);
   offers(row, view.open, !gone);
   offers(row, view.none, isWritten(task));
-  if (promise && view.done && !view.other) {
-    view.other = disowned(view, String(task.id));
+  if (!isWritten(task) && view.done && !view.other) {
+    view.other = promise ? disowned(view, String(task.id))
+      : closer(view, String(task.id), "Not needed", "dismissed");
     view.done.after(" ", view.other);
   }
   offers(row, view.same, !gone && task.part_of === null && othersOf(String(task.id)).length > 0);
