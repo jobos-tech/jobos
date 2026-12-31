@@ -687,8 +687,18 @@ class InSettings(Settled):
         clock: byId("clock").textContent, title: byId("title").textContent, fields: fields,
         heads: texts(inner("h2")), buttons: texts(inner("button").filter(visible)),
         trouble: texts(inner(".trouble").filter(visible)), changed: texts(inner(".events li")),
-        aloud: byId("copied").textContent, said: byId("said").textContent
+        aloud: byId("copied").textContent, said: byId("said").textContent,
+        unsaved: texts(inner("[role=status]").filter(visible)).join("")
       };
+    }
+    /* What Enter does in a field of one line: the form is sent by its first button that sends. */
+    async function enter(label) {
+      const form = field(label).form;
+      const sends = Array.from(form.elements).filter(function (one) {
+        return one.type === "submit";
+      })[0];
+      await after(function () { form.requestSubmit(sends); });
+      return settings();
     }
     function types(label, text) {
       const one = field(label);
@@ -990,6 +1000,104 @@ class SettingsSaved(InSettings):
                          ([], None, WITHOUT.format("acme")))
         self.assertEqual(view["buttons"], ["Use this browser's zone, UTC", "Saved"])
         self.assertTrue(view["changed"][0].endswith(", page: cleared the time zone"))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class SettingsNotSavedYet(InSettings, Sized):
+    """What was typed and not saved is said to be, there where the person looks: Save is far below
+    the first field, and who does not see it takes what they typed for kept."""
+
+    SET = {"person": "Sam Example"}
+    WINDOW = (1280, 700)
+
+    STEPS = """
+    /* Whether all of an element is within the window, and nothing lies over its middle. */
+    function inSight(element) {
+      const box = element.getBoundingClientRect();
+      const there = document.elementFromPoint((box.left + box.right) / 2,
+                                              (box.top + box.bottom) / 2);
+      return box.top >= 0 && box.bottom <= window.innerHeight && element.contains(there);
+    }
+    function row() {
+      return { unsaved: settings().unsaved, buttons: settings().buttons,
+               button: inSight(button("Save")), top: button("Save").getBoundingClientRect().top };
+    }
+    seen.high = byId("view-settings").getBoundingClientRect().height > window.innerHeight;
+    seen.first = row();
+    types("Your name", "Sam");
+    seen.typed = row();
+    types("Your name", "Sam Example");
+    seen.back = row();
+    const box = field(/*SHOWN*/);
+    box.click();
+    seen.ticked = row();
+    box.click();
+
+    types("Your name", "Sam Sample");
+    seen.entered = await enter("Your name");
+    seen["entered row"] = row();
+    seen.sent = sent.splice(0);
+    seen.kept = (await owner("acme/settings")).settings.person;
+
+    types("Time zone", "Nowhere/Town");
+    seen.refused = await enter("Time zone");
+    seen["trouble there"] = inSight(inner(".trouble").filter(visible)[0]);
+    types("Time zone", "");
+
+    /* The keyboard goes through the fields. The first line of each is what is typed in. */
+    seen.covered = inner("input, textarea").filter(function (one) {
+      window.scrollTo(0, 0);
+      document.activeElement.blur();
+      one.focus();
+      return one.getBoundingClientRect().top + 30 > inner(".saves")[0].getBoundingClientRect().top;
+    }).map(function (one) { return one.id; });
+    seen.room = [getComputedStyle(document.documentElement).scrollPaddingBottom];
+    await chosen("Timeline");
+    seen.room.push(getComputedStyle(document.documentElement).scrollPaddingBottom);
+    await chosen("Settings");
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    seen.end = row();
+    window.scrollTo(0, 0);
+
+    button("Use this").click();
+    seen.offered = row();
+    """
+
+    @classmethod
+    def given(cls):
+        return {"SHOWN": SHOWN}
+
+    NOT_YET = "What you changed is not saved yet."
+
+    def test_it_is_said_while_something_is_not_saved_and_no_longer(self):
+        for name, says in (("first", ""), ("typed", self.NOT_YET), ("back", ""),
+                           ("ticked", self.NOT_YET), ("entered", ""), ("refused", self.NOT_YET),
+                           ("offered", self.NOT_YET)):
+            with self.subTest(step=name):
+                self.assertEqual(self.seen[name]["unsaved"], says)
+
+    def test_the_button_is_in_sight_from_the_first_field_on(self):
+        """The form is higher than the window. At its end the button has its place in it."""
+        self.assertTrue(self.seen["high"])
+        for name in ("first", "typed", "back", "ticked", "entered row", "end", "offered"):
+            with self.subTest(step=name):
+                self.assertTrue(self.seen[name]["button"])
+        self.assertLess(self.seen["end"]["top"], self.seen["first"]["top"])
+
+    def test_enter_in_a_field_saves(self):
+        self.assertEqual([one["settings"] for one in self.seen["sent"]], [{"person": "Sam Sample"}])
+        self.assertEqual((self.seen["kept"], self.seen["entered"]["buttons"][-1]),
+                         ("Sam Sample", "Saved"))
+        self.assertEqual(self.seen["entered row"]["buttons"][-1], "Saved")
+
+    def test_why_it_was_not_saved_stands_in_sight_too(self):
+        self.assertEqual(len(self.seen["refused"]["trouble"]), 1)
+        self.assertTrue(self.seen["trouble there"])
+
+    def test_the_row_covers_no_field_to_which_the_keyboard_goes(self):
+        """The room that the browser keeps for it is that of this view alone."""
+        self.assertEqual(self.seen["covered"], [])
+        self.assertEqual(self.seen["room"], ["144px", "auto"])
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")

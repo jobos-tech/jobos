@@ -112,7 +112,8 @@ let had = null;
 let fields = {};
 
 /* The elements that change after the view was made: what holds the texts, the sentence about what
-   the server lacks, what went wrong with a save, and the list of what was changed. */
+   the server lacks, the one that something is not saved, what went wrong with a save, and the list
+   of what was changed. */
 let parts = null;
 
 /* Whether an agent of the job has ever asked for work. */
@@ -221,6 +222,14 @@ function typed(values) {
   return found;
 }
 
+/* Say beside the button whether something that was typed is not saved. */
+function marked() {
+  if (parts.unsaved) {
+    parts.unsaved.textContent = Object.keys(typed(had.values)).length
+      ? "What you changed is not saved yet." : "";
+  }
+}
+
 /* The server has these settings now. The fields say so, but for those of `kept`, by their names.
    The one that is a number is typed as a text, and the server takes it as one. */
 function took(found, kept) {
@@ -239,6 +248,7 @@ function took(found, kept) {
   if ("lacking" in found) {
     parts.lacks.textContent = found.lacking || "";
   }
+  marked();
 }
 
 /* Save what is typed. Where the settings were changed since the page read them, nothing is saved:
@@ -296,43 +306,55 @@ function listed(changes) {
 
 /* Making the view */
 
-/* Make what the view holds, once the server has named the switches that it has. */
+/* Make what the view holds, once the server has named the switches that it has. What can be changed
+   is a form, so Enter in a field of one line saves as the button does. */
 function made(switches) {
   const changes = page.changes();
   const section = byId("view-settings");
+  const holder = changes ? section.appendChild(make("form", "settings")) : section;
   const kind = changes ? "div" : "dl";
   parts = { lacks: make(changes ? "p" : "dd", "trouble"), changed: make("ul", "events") };
-  const texts = parts.texts = section.appendChild(make(kind));
+  const texts = parts.texts = holder.appendChild(make(kind));
   TEXTS.forEach(function (one) {
     texts.appendChild(changes ? field(one) : text(one.name, one.label, one.about));
   });
   texts.firstChild.appendChild(parts.lacks);
   if (switches.length) {
-    const boxes = part("What your agents may do").appendChild(make(kind));
+    const boxes = part("What your agents may do", holder).appendChild(make(kind));
     switches.forEach(function (one) {
       boxes.appendChild(changes ? box(one) : text(one.name, capital(one.words), one.about));
     });
   }
   if (changes) {
-    const button = make("button", "button", "Save");
-    const told = teller(button, "Saved", "The settings are saved.", page.aloud);
-    button.type = "button";
-    button.addEventListener("click", function () {
-      return save(told);
-    });
-    section.appendChild(make("p", "controls")).appendChild(button);
-    parts.trouble = section.appendChild(make("p", "trouble"));
-    parts.trouble.setAttribute("role", "alert");
+    saves(holder);
   }
-  const record = part("What was changed");
+  const record = part("What was changed", section);
   record.appendChild(parts.changed);
   record.appendChild(make("p", "hint", "All of them: ")).appendChild(
     make("code", "", "jobos server changes " + page.job().slug));
 }
 
+/* The end of the form: the button that saves it, whether something is not saved yet, and why it was
+   not. This row stays in sight while a field above it is typed in. */
+function saves(form) {
+  const row = form.appendChild(make("div", "saves"));
+  const button = make("button", "button", "Save");
+  const told = teller(button, "Saved", "The settings are saved.", page.aloud);
+  parts.unsaved = make("span");
+  parts.unsaved.setAttribute("role", "status");
+  joined(row.appendChild(make("p", "controls")), [button, parts.unsaved]);
+  parts.trouble = row.appendChild(make("p", "trouble"));
+  parts.trouble.setAttribute("role", "alert");
+  form.addEventListener("input", marked);
+  form.addEventListener("submit", function (event) {
+    event.preventDefault();
+    save(told);
+  });
+}
+
 /* A part of the view under a heading of its own. */
-function part(heading) {
-  const holder = byId("view-settings").appendChild(make("div", "part"));
+function part(heading, within) {
+  const holder = within.appendChild(make("div", "part"));
   holder.appendChild(make("h2", "", heading));
   return holder;
 }
@@ -400,6 +422,7 @@ function zoned(holder, input) {
   offer.type = "button";
   offer.addEventListener("click", function () {
     fields.zone.write(own);
+    marked();
     page.focus(input);
   });
   input.addEventListener("input", offered);

@@ -408,7 +408,8 @@ Settings has a field for each thing that can be set for the job, and under them 
 changes of the job. The field of the time zone offers the names that your browser lists. While it is
 empty, a button writes the browser's own zone into it. What you put into How you write goes to your
 agent with each message that it drafts a reply to. Looks a day has its field there once an agent has
-looked by itself. Nothing is changed before you press Save. What you typed and did not save stays
+looked by itself. Nothing is changed before you press Save, or Enter in a field of one line, and
+beside Save the page says while something is not saved yet. What you typed and did not save stays
 while you look at another view, and is gone when you choose another job or load the page again.
 Where the settings were changed since the page read them, by a command or in another tab, Save
 changes nothing at first: the page shows what is set now, keeps what you typed, and saves it when

@@ -1403,6 +1403,32 @@ h2 + * > .field:first-child {
   margin-top: 0.5rem;
 }
 
+/* The end of a long form. It stands below the last field, and at the lower edge of the window as
+   long as that field is further down. */
+.saves {
+  position: sticky;
+  bottom: 0;
+  margin-top: 1rem;
+  padding-block: 0.125rem 0.25rem;
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.saves .controls {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.saves .trouble {
+  margin-block: 0 0.5rem;
+}
+
+/* The browser brings the field into sight to which the keyboard goes, and not under that row. */
+:root:has(.view:not([hidden]) > .settings) {
+  scroll-padding-bottom: 9rem;
+}
+
 .field .value {
   overflow-wrap: anywhere;
   white-space: pre-line;
