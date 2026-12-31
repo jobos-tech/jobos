@@ -11,7 +11,8 @@ from tests.care_records_case import P, T0, Case
 
 OF_A_DELETION = {"deletions", "deletion_work", "deleted"}
 
-WORDS = {"tasks": "what", "drafts": "text", "autopilot_turns": "what || said"}
+WORDS = {"tasks": "what", "drafts": "text", "autopilot_turns": "what || said",
+         "workstreams": "title || covers", "workstream_moves": "reason"}
 """The tables whose rows stay and lose words, each with a column that has some."""
 
 
@@ -104,6 +105,11 @@ class Tables(Case):
             db.execute("INSERT INTO autopilot_turns (id, job, task, way, state, asked_at, how, "
                        "what, said) VALUES (1, 'acme', 1, 'page', 'over', 0, 'done', 'Counted "
                        "it.', 'It is counted.')")
+            db.execute("INSERT INTO workstreams (id, job, title, covers, opened_by, opened_at, "
+                       "open_since) VALUES (1, 'acme', 'The plan', 'When it starts.', 'agent', 0, "
+                       "0)")
+            db.execute("INSERT INTO workstream_moves (job, task, workstream, who, at, reason) "
+                       "VALUES ('acme', 1, 1, 'agent', 0, 'It is about the plan.')")
         self.store.front.take(self.client.id, [Stretch(
             T0, T0 + P, [(T0, "app", "App", "Title")], [(T0 + 60, T0 + P)])])
         days = [f"2026-03-{day:02}" for day in range(9, 16)]

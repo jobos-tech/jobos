@@ -148,6 +148,10 @@ REMOVED = {
              "words it has nowhere else",
     "autopilot_turns": "what an agent and the person said in the turns at a task goes with what "
                        "was said of the task; that there were turns stays",
+    "workstreams": "the title and the sentence of a workstream go with the words of the last task "
+                   "that was ever in it, because they were made from those; its chat stays",
+    "workstream_moves": "why a task belongs where it is goes with what was said of the task; where "
+                        "it is stays",
     "front": "which windows were in front in the time of the removed recordings goes with them",
     "touches": "when nobody touched the computer goes with the windows of that time",
     "calendar_weeks": "the week that was read from a picture of that time goes, with its meetings",
@@ -173,7 +177,7 @@ KEPT = {
     "reader_since": "as `readers`",
     "looks": "when an agent looked at a chat and what came of it, in numbers and times",
     "autopilot_chats": "in which folder an agent works its tasks, and by which name Hermes keeps "
-                       "the chat",
+                       "the chat; the title of a workstream goes out of that name with its words",
     "autopilot_log": "when a task was given to an agent and why, in words of JobOS alone",
     "changes": "what was changed on the page or by a command, by its name; it holds nothing of a "
                "recording",

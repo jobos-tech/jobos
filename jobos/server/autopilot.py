@@ -5,7 +5,8 @@ person hands it over (`Autopilot.hand_over`), and their Hermes agent works it in
 its own, with all of its tools. JobOS calls no model for that. This module has the records of it and
 the rules. The program that runs the agent is started by `jobos.server.waking`, and the server says
 which of its modules decides what runs next (`Autopilot.ready`) and in which chat
-(`Autopilot.chat_of`).
+(`Autopilot.chat_of`), what the text of a turn has beside its task (`Autopilot.beside`) and in which
+chat an answer goes on (`Autopilot.asked_in`).
 
 **A chat** is one of the agent, which Hermes keeps by the identifier that it says at the end of a
 turn. The person reads it, writes into it and can delete it. **A turn** is one go of the agent at
@@ -163,6 +164,10 @@ LOG = {
     "late": "Over its time: {why}.",
     "failed": "Could not be asked: {why}.",
     "unknown": "Not known: {why}.",
+    "placed": "Has its place: {why}.",
+    "moved": "Moved: {why}.",
+    "finished": "Finished a workstream: {why}.",
+    "reopened": "Opened a workstream again: {why}.",
 }
 """The words for what the server decided, each with the sentence that shows it. `{why}` is the
 reason, which has neither a capital at its beginning nor a period at its end. Whoever decides
@@ -261,8 +266,10 @@ ANSWERED = ("JobOS brings you the person's answer to the question that you asked
 """What a turn begins with. Hermes takes a text that begins with `/` for one of its commands, so
 nothing that somebody else wrote stands there."""
 
-BEFORE_THIS = ("You were at this task before in another chat, the last time on {at}, and this chat "
-               "shows nothing of it. So look first at what is there already, and do nothing twice.")
+BEFORE_THIS = ("You were at this task before in another chat, the last time on {at}, and cannot "
+               "see that one here. So look first at what is there already, and do nothing twice.")
+"""What is said where the last turn of a task was in another chat, or in one that the person has
+deleted since."""
 
 NO_MORE = ("The person said yes to a step in an earlier turn of this task. That yes holds no more. "
            "Where the step is still to be taken, ask them again.")
@@ -374,6 +381,16 @@ def own_chat(autopilot: Autopilot, db: sqlite3.Connection, job: str, task: int
     return autopilot.new_chat(db, job, f"task {task}")
 
 
+def nothing_beside(job: str, turn: sqlite3.Row, by: clock.Clock) -> list[str]:
+    """`beside` of a server that was given no other one."""
+    return []
+
+
+def where_it_was_asked(asked: sqlite3.Row) -> int | None:
+    """`asked_in` of a server that was given no other one: the chat of the question."""
+    return asked["chat"]
+
+
 # What a request holds.
 
 def _bad(sentence: str) -> Refused:
@@ -400,11 +417,18 @@ class Autopilot:
     `NotYet`. `db` is the connection within the transaction that begins the turn. Both are asked by
     the server alone, and each may be replaced before it runs.
 
+    So may two others. `beside(job, turn, by)` gives what the text of a turn has beside its task, a
+    list of parts. Words of others stand in it as a `quotation` alone. `asked_in(asked)` gives the
+    number of the chat in which the answer to the question of a turn goes on, or None where
+    `chat_of` is to say it.
+
     What takes `db` is a part of the transaction of its caller."""
 
-    def __init__(self, store, ready: Callable = first_come, chat_of: Callable = own_chat):
+    def __init__(self, store, ready: Callable = first_come, chat_of: Callable = own_chat,
+                 beside: Callable = nothing_beside, asked_in: Callable = where_it_was_asked):
         self.store = store
         self.ready, self.chat_of = ready, chat_of
+        self.beside, self.asked_in = beside, asked_in
         self._moving = False    # while this moves a task itself, which stops no turn
 
     # The switch, the instructions and the folder
@@ -537,7 +561,7 @@ class Autopilot:
             yes = bool(asked["step"]) and _is_yes(words)
             self._settle(db, asked, now)
             made = self._made(db, job, asked["task"], way, words, now, answers=asked["id"],
-                              chat=asked["chat"], yes=yes)
+                              chat=self.asked_in(asked), yes=yes)
             self._rest(db, job, None)
             if yes:
                 self.say(job, now, "yes", asked["task"], "you said yes to the step it asked for",
@@ -914,15 +938,18 @@ class Autopilot:
             db.execute("UPDATE autopilot_turns SET seen = ? WHERE id = ?",
                        (given["seen"] or "", turn))
             yeses = self._yeses(db, row["task"])
-            last, yes = db.execute("SELECT MAX(began), MAX(yes) FROM autopilot_turns "
-                                   "WHERE task = ? AND id < ?", (row["task"], turn)).fetchone()
+            last = db.execute("SELECT began, chat, (SELECT MAX(yes) FROM autopilot_turns "
+                              "WHERE task = ?1 AND id < ?2) AS yes FROM autopilot_turns "
+                              "WHERE task = ?1 AND id < ?2 AND began IS NOT NULL "
+                              "ORDER BY began DESC, id DESC LIMIT 1",
+                              (row["task"], turn)).fetchone()
         asked = self._turn(job, row["answers"]) if row["answers"] is not None else None
         parts = [BEFORE if asked is None else ANSWERED.format(turn=asked["id"])]
         if asked is not None:
             parts.append(_answer(asked, row))
-        if last is not None and not row["session"]:     # Hermes has no such chat, or none any more
-            parts.append(BEFORE_THIS.format(at=by.written(last, _TIME)))
-        if yes and asked is None:
+        if last is not None and (last["chat"] != row["chat"] or not row["session"]):
+            parts.append(BEFORE_THIS.format(at=by.written(last["began"], _TIME)))
+        if last is not None and last["yes"] and asked is None:
             parts.append(NO_MORE)
         parts += [THEIR_OWN, self.settings(job)["instructions"]]
         parts += [f"The task has the number {row['task']}, in the job {job}. {given['clock']}"]
@@ -931,7 +958,8 @@ class Autopilot:
         parts += [JUDGE, _quoted(given)]
         if around := _around(given):
             parts += [AROUND, around]
-        parts += [*([_yes(one, row["id"], by) for one in yeses] or [NO_YES]), RULES,
+        parts += [*self.beside(job, row, by),
+                  *([_yes(one, row["id"], by) for one in yeses] or [NO_YES]), RULES,
                   ENDS.format(turn=row["id"])]
         return marks.inert("\n\n".join(parts))
 
@@ -1265,7 +1293,7 @@ def _quoted(given: dict) -> str:
                   *_beside(one)]
     if given["stands"]["what"]:
         lines += [f"An agent noted what is asked: {_one_line(given['stands']['what'])}"]
-    return _marked(lines)
+    return quotation(lines)
 
 
 def _around(given: dict) -> str:
@@ -1275,14 +1303,14 @@ def _around(given: dict) -> str:
         if one.get("text") or _beside(one):
             who = "The person" if one["own"] else _who(one)
             lines += ["", f"{who}, {one['at']}:", *_lines(one.get("text")), *_beside(one)]
-    return _marked(lines[1:])
+    return quotation(lines[1:])
 
 
 def _who(one: dict) -> str:
     return repr(name) if (name := _one_line(one.get("author"))) else "somebody"
 
 
-def _marked(lines: list[str]) -> str:
+def quotation(lines: list[str]) -> str:
     """A quotation, each line behind `QUOTE`. Signs that nobody sees are left out: whole sentences
     can be spelled with them, and the person who handed the task over has not read those."""
     return "\n".join(QUOTE + marks.UNSEEN.sub("", line) for line in lines)
