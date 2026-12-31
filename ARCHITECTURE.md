@@ -1163,6 +1163,25 @@ the first answer that is missing. Where logind is late before it has told of any
 beside a compositor on Wayland is not recorded in its place. That is the one which the compositor
 runs for X programs, and it shows nothing else.
 
+Between two passes the supervisor asks the capture module four times a second whether something has
+happened for which the next pass is to come at once (`changed`). A lock and an unlock are such a
+thing. Windows and macOS tell them to the recorder in one call. On X11 the feeder tells of the lock:
+it asks before each picture whether one of the programs that lock the screen has its window on the
+display (`front_x11.LOCKERS`), and ends with `shared.LOCKED`. logind has word of the lock of
+light-locker one to two seconds later, and of that of xfce4-screensaver never. Until the lock is
+over the program `locked` asks the display twice a second, because the recorder itself waits for no
+X server. GNOME ends the share at a lock, and on Plasma the holder does.
+
+A pass goes on for a while once it has asked for the lock. It can wait for seconds until a program
+has begun or closed its file, on a busy computer above all, and the computer can go to sleep in the
+middle of it. So the module is asked again, for the lock alone (`is_locked`): before each writer has
+its turn, twice a second while the pass waits, and at the end of each wait between two passes
+(`supervisor.Lookout`). At a yes the programs of the sound are told to end, no other feeder of it
+begins in that pass, and the next pass comes at once. The age of the last answer goes by the wall
+clock, because the other clocks stand still on Linux and on macOS while the computer sleeps. No
+feeder writes a picture that is taken behind a lock, because the page of a day opens at the last one
+of a film.
+
 A portal deletes a saved permission as soon as it is given it for a new session, and gives the next
 one with the answer that opens the session. Whoever ends the request in between has lost the
 permission. A busy computer can take many seconds for that answer, as at an unlock while a call is
