@@ -76,6 +76,8 @@ none."""
 
 THREADS = 4
 
+DAY = 86400
+
 ROOM = "live"
 """The name of this process in `memory.Room`."""
 
@@ -186,6 +188,7 @@ class Listener:
         self._sounding: Sounding | None = None  # until it has begun
         self._turns: list[dict] = []            # what was said in it
         self._upto: float | None = None         # up to when that was heard
+        self._missed = 0.0                      # seconds of talk that were passed over
         self._child: subprocess.Popen | None = None
         self._lacks = ""                        # why nothing is heard, in a sentence
         self._caught_up = 0.0                   # the last answer to the file `now`
@@ -211,6 +214,20 @@ class Listener:
         self._throw_away()
         with self._told:
             return list(self._turns) if self.last(job) else []
+
+    def words(self, job: str) -> list[dict]:
+        """All that was said in that call, in the order of time: what the records have of it by now,
+        and what was heard since."""
+        live = self.turns(job)                  # first, or a recording could come in between
+        call = self.last(job)
+        return sorted([*kept(self._store, call), *live], key=lambda turn: turn["start"]) \
+            if call else []
+
+    def missed(self, job: str) -> float:
+        """How many seconds of talk in that call nobody heard, because this computer is too slow to
+        hear everything as it comes. The recordings of it are heard whole later."""
+        with self._told:
+            return self._missed if self.last(job) else 0.0
 
     def upto(self, job: str) -> float | None:
         """Up to when that call was heard, None where nothing of it was."""
@@ -329,7 +346,7 @@ class Listener:
         self._end_child()
         with self._told:
             self._call, self._goes_on = call, not call.is_over
-            self._turns, self._upto, self._lacks = [], None, ""
+            self._turns, self._upto, self._missed, self._lacks = [], None, 0.0, ""
             self._sounding = None if call.is_over else Sounding(self._ring(), call.since)
             self._not_before, self._tries = 0.0, 0
 
@@ -456,6 +473,8 @@ class Listener:
                 self._upto = max(self._upto or 0, turn["end"])
             elif "upto" in said:
                 self._upto = max(self._upto or 0, said["upto"])
+            elif "passed" in said:
+                self._missed += said["passed"][1] - said["passed"][0]
             elif "now" in said:
                 self._caught_up = said["now"]
             elif "ready" in said:
@@ -489,6 +508,18 @@ class Listener:
                     if not any(first <= turn["start"] < last for first, last in kept)
                     and not any(turn["start"] < last and turn["end"] > first
                                 for first, last in deleted)]
+
+
+def kept(store, call: Call) -> list[dict]:
+    """What the records have of the words of a call, as turns in the order of time. It is a part of
+    a meeting there, or of several (`jobos.server.meetings`)."""
+    turns = []
+    for meeting in store.meetings(call.job, call.since - DAY, open=True):
+        if meeting["client"] == call.client and meeting["end"] >= call.since:
+            found = transcribe.published(store, store.path.parent, meeting, open=True)
+            turns += found["turns"] if found else []
+    return [turn for turn in turns if turn["end"] > call.since
+            and (call.ended is None or turn["start"] < call.ended)]
 
 
 def start(listener: Listener, stop: threading.Event) -> threading.Thread:

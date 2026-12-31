@@ -1,4 +1,5 @@
-"""What a phone hears of the call that goes on at a recorded computer.
+"""What a phone hears of the call that goes on at a recorded computer: that it began and that it is
+over, that somebody said the person's name, and its last words.
 
 A meeting has begun once a program holds the microphone and the others were heard, and it is over
 when the recorder says that the call is (`jobos.client.recorder.calls`). A video that plays while a
@@ -20,9 +21,9 @@ import time
 import zlib
 from typing import NamedTuple
 
-from jobos.server import addressing, clock, live, timeline
+from jobos.server import addressing, clock, live, meetings, timeline, transcribe
 from jobos.server.bot import desk, times
-from jobos.server.bot.feature import MENU, Bold, Button, Feature, Press, Screen
+from jobos.server.bot.feature import MENU, Bold, Button, Feature, Press, Screen, size
 from jobos.server.live import Call
 from jobos.server.store import Client
 
@@ -50,6 +51,19 @@ WHO = {"them": "Them", "me": "You"}
 """How a side of a call is called, by the word that a turn has for it."""
 
 IS_OVER = "This call is over."
+
+LINES, ROOM = 60, 3600
+"""How many lines a transcript has here at the most, and how many characters, so that it is one
+message with what stands around it. The newest ones are shown."""
+
+LATELY = 30 * 86400
+"""The last meeting is looked for so many seconds back."""
+
+ELSEWHERE = ("Only the server's own computer is heard at once. What is said at another one comes "
+             "here five to ten minutes later.")
+
+NOT_WANTED = ("What is said is heard at once only while \"Somebody said your name\" is on in "
+              "Settings. Otherwise it comes here five to ten minutes later.")
 
 
 class Heard(NamedTuple):
@@ -100,8 +114,9 @@ class Calls(live.Follower, Feature):
         if desk is None or now - call.since > NEWS:
             return
         desk.tell(MEETINGS, _key(call), Screen(
-            (Bold(f"A meeting began at {times.written(by, call.since, now)}{self._where(call)}."),),
-            ((MENU,),)), until=now + BEGAN_LASTS)
+            (Bold(f"A meeting began at {times.written(by, call.since, now)}"
+                  f"{where(store, call.job, call.client)}."),),
+            ((WORDS,), (MENU,))), until=now + BEGAN_LASTS)
 
     def ended(self, call: Call) -> None:
         desk = self.desk(call.job)
@@ -112,10 +127,10 @@ class Calls(live.Follower, Feature):
         # Whoever has not got the beginning yet is told the whole of it by this message.
         desk.withdraw(MEETINGS, _key(call))
         desk.tell(MEETINGS, f"{_key(call)}:over", Screen(
-            (Bold(f"The meeting{self._where(call)} is over."),
+            (Bold(f"The meeting{where(store, call.job, call.client)} is over."),
              f"\nIt began at {times.written(by, call.since, now)} and took "
              f"{times.length(call.ended - call.since)}."),
-            ((MENU,),)), until=call.ended + OVER_LASTS)
+            ((WORDS,), (MENU,))), until=call.ended + OVER_LASTS)
 
     def said(self, call: Call, turn: dict) -> None:
         line = self.desk(call.job)
@@ -202,18 +217,95 @@ class Calls(live.Follower, Feature):
             elif client.id != own and heard.others:
                 self.began(heard.call)
 
-    # The words
-
-    def _where(self, call: Call) -> str:
-        """The computer of a call, where the job has several."""
-        names = {client.id: client.name for client in _paired(self.bots.store, call.job)}
-        return f" on {names[call.client]}" if call.client in names and len(names) > 1 else ""
-
     def _was_told(self, call: Call) -> bool:
         """Whether the beginning of a call was told, also by an earlier server."""
         return self.bots.store._one(
             "SELECT 1 FROM bot_messages WHERE job = ? AND kind = ? AND key = ?",
             (call.job, MEETINGS, _key(call))) is not None
+
+
+class Transcript(Feature):
+    """The last words of the call that goes on at the server's own computer, and of the last meeting
+    where none does."""
+
+    name = "words"
+    label = "Transcript"
+
+    def __init__(self, listener: live.Listener):
+        self._listener = listener
+
+    def pressed(self, press: Press) -> Screen:
+        return self.screen(press.job)
+
+    def screen(self, job: str) -> Screen:
+        store = self.bots.store
+        call = self._listener.last(job)
+        meeting = next(reversed(store.meetings(job, int(store.clock()) - LATELY, open=True)), None)
+        if call is not None and (not call.is_over or meeting is None
+                                 or meeting["start"] < call.ended):
+            head, words, more = self._of_the_call(call)
+        elif meeting is not None:
+            head, words, more = self._of_the_meeting(meeting)
+        else:
+            head, words, more = "Transcript", [], ["No meeting was recorded in the last 30 days."]
+        if self._goes_on_elsewhere(job):
+            more.append(ELSEWHERE)
+        parts = [Bold(head), "".join(f"\n{line}" for line in lines_of(words))]
+        parts += [f"\n\n{sentence}" for sentence in more]
+        return Screen(tuple(filter(None, parts)), ((Button("Look again"), MENU),))
+
+    def _of_the_call(self, call: Call) -> tuple[str, list[dict], list[str]]:
+        """Its headline, its words, and what is to be said about them."""
+        listener, store = self._listener, self.bots.store
+        by, now = clock.of(store, call.job), store.clock()
+        on, turns = where(store, call.job, call.client), listener.words(call.job)
+        if call.is_over:
+            return (f"The call from {by.written(call.since, '%H:%M')} to "
+                    f"{times.written(by, call.ended, now)}{on}", turns,
+                    [] if turns else ["No words were heard in it."])
+        more, upto = [], listener.upto(call.job)
+        if listener.follower.wants(call.job) is None:
+            more.append(NOT_WANTED)
+        elif why := listener.lacks(call.job):
+            more.append(why)
+        elif not turns:
+            more.append("Nobody has said anything yet.")
+        elif upto:
+            more.append(f"Up to {by.written(upto, '%H:%M:%S')}.")
+        if (missed := listener.missed(call.job)) >= 60:
+            more.append(f"{times.length(missed)} of talk are missing: this computer is too slow to "
+                        "hear everything at once. They come when the recordings are heard.")
+        return f"The call since {times.written(by, call.since, now)}{on}", turns, more
+
+    def _of_the_meeting(self, recorded: dict) -> tuple[str, list[dict], list[str]]:
+        """The same of a meeting of the records, as far as its words are there."""
+        store = self.bots.store
+        by, now = clock.of(store, recorded["job"]), store.clock()
+        meeting = meetings.given(store, recorded, open=True)
+        found = transcribe.published(store, store.path.parent, recorded, open=True)
+        on, upto = where(store, recorded["job"], recorded["client"]), meeting["said_until"]
+        head = (f"The meeting since {times.written(by, meeting['start'], now)}{on}"
+                if meeting["so_far"] else
+                f"The meeting from {by.written(meeting['start'], '%H:%M')} to "
+                f"{times.written(by, meeting['end'], now)}{on}")
+        turns = found["turns"] if found else []
+        if meeting["transcript"] == "ready" and not meeting["so_far"]:
+            return head, turns, [] if turns else ["No words were heard in it."]
+        if not turns:
+            return head, turns, [meeting["reason"] or "It waits to be made into words."]
+        rest = "" if meeting["so_far"] else " The rest of its sound waits to be made into words."
+        return head, turns, [f"Up to {by.written(upto, '%H:%M')}.{rest}"]
+
+    def _goes_on_elsewhere(self, job: str) -> bool:
+        """Whether a call goes on at a computer that is not heard at once."""
+        own, now = self._listener.own(job), self.bots.store.clock()
+        said = [_reported(client, now) for client in _paired(self.bots.store, job)
+                if client.id != own]
+        return self._listener.now(job) is None and any(
+            heard and not heard.call.is_over for heard in said)
+
+
+WORDS = Button("Transcript", of=Transcript.name)
 
 
 def names(store, job: str) -> list[str]:
@@ -240,6 +332,24 @@ def _mark(name: str) -> str:
 def line_of(turn: dict) -> str:
     """A turn of a call as a line of a message."""
     return f"{WHO[turn['side']]}: {turn['text']}"
+
+
+def lines_of(turns: list[dict]) -> list[str]:
+    """The newest turns as lines, as many as one message shows."""
+    lines, room = [], ROOM
+    for turn in reversed(turns[-LINES:]):
+        line = line_of(turn)
+        room -= size(line) + 1
+        if room < 0 and lines:
+            break
+        lines.append(line)
+    return lines[::-1]
+
+
+def where(store, job: str, client: str) -> str:
+    """The computer of a call or a meeting, where the job has several: " on laptop"."""
+    there = {one.id: one.name for one in _paired(store, job)}
+    return f" on {there[client]}" if client in there and len(there) > 1 else ""
 
 
 def _key(call: Call) -> str:

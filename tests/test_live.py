@@ -496,6 +496,27 @@ class TheWords(Case):
         self.assertEqual(self.store.heard.stretches(self.client.id, SINCE), [(SINCE, SINCE + 10)])
         self.assertEqual(self.texts(), ["Three."])
 
+    def test_the_records_and_the_live_words_are_one_talk(self):
+        """And nothing of another computer, or of the time before the call, is in it."""
+        self.hears(turn("Live.", 12))
+        self.assertEqual([one["text"] for one in self.listener.words(self.job)], ["Live."])
+        laptop, _ = self.store.pair(self.store.invite(self.job), "laptop", "linux")
+        # A file of each computer began 200 seconds before the call, and has 205 of them.
+        for client, said in ((self.client, ((10, "Before the call."), (202, "Kept."))),
+                             (laptop, ((203, "Elsewhere."),))):
+            name = ring.segment_name("a", SINCE - 200)
+            self.store.record_segment(client.id, self.job, name, "a", SINCE - 200, 1000, "0" * 64,
+                                      None)
+            self.assertTrue(self.store.heard.write(
+                {"client": client.id, "name": name, "sha256": "0" * 64},
+                {"turns": [{"start": float(at), "end": at + 2.0, "side": "them", "text": text}
+                           for at, text in said],
+                 "seconds": 205.0, "engine": "x", "model": None, "language": None}))
+            self.store.set_meetings(self.job, client.id, 0, [
+                {"start": SINCE - 200, "end": SINCE + 300, "sound": "0" * 64, "open": True}])
+        self.assertEqual([one["text"] for one in self.listener.words(self.job)],
+                         ["Kept.", "Live."])
+
     def test_a_recording_that_was_not_heard_yet_takes_nothing(self):
         self.hears(turn("One.", 1))
         self.store.record_segment(self.client.id, self.job, ring.segment_name("a", SINCE), "a",
@@ -564,6 +585,14 @@ class TheWords(Case):
         self.child.says(now=self.now)
         thread.join(20)
         self.assertEqual(answers, [True])
+
+    def test_what_it_did_not_get_to_is_counted_for_this_call(self):
+        self.child.says(passed=[SINCE + 1.0, SINCE + 31.5])
+        self.child.says(passed=[SINCE + 40.0, SINCE + 70.0])
+        self.until(lambda: self.listener.missed(self.job) == 60.5)
+        self.call(SINCE + 100)
+        self.look(110)
+        self.assertEqual(self.listener.missed(self.job), 0)
 
     def test_nobody_waits_for_a_process_that_does_not_answer(self):
         self.child.says(ready=True)

@@ -471,7 +471,8 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     service.bots.add(computers.Status(service.present, service.archive),
                      outages.Outages(service.present),
                      records.Memory(service.asking, service.present), tasks.Tasks(),
-                     JobSettings(), Stretch(service.deletions), live_bot.Calls(calls))
+                     JobSettings(), Stretch(service.deletions), live_bot.Calls(calls),
+                     live_bot.Transcript(calls))
     # What a server that was ended in the middle of a deletion left of it goes before anybody
     # is answered: until then a reader could be given what a person had deleted. The files that
     # an earlier server made to be played go first, whatever they are of, and those of the
