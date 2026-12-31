@@ -649,7 +649,8 @@ This was measured on Debian 13 with Xfce, with one screen of 1,920 by 1,080 pixe
 | writing down a recording of a call, with the model `small` | up to 720 MB |
 
 The first three run all the time. The others run for one recording at a time, and their memory is
-given back in between.
+given back in between. On a Mac with macOS 27 and such a screen, reading a recording of it with
+`rapidocr` took up to 1.6 GB.
 
 On Linux the server begins with a recording only where there is room for that: 0.8 GB for one of a
 screen, 0.4 GB with Tesseract, and 1.0 GB for one of a call. What is free of the swap counts as
