@@ -109,7 +109,8 @@ away at that moment sends none afterward. What begins at the same moment is one 
 for the whole day has none.
 
 You are reminded only of what is in the newest reading. JobOS reminds of nothing where that is older
-than a week, and of nothing where the time zone of the job was changed since.
+than a week, and of nothing where the time zone of the job was changed since, unless the calendar
+itself had named the clock of its hours.
 
 ## Preparing a meeting
 

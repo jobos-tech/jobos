@@ -26,8 +26,9 @@ not at all, because the clocks change, is left out and named among what was left
 The times on a screen are those of the job's clock (`jobos.server.clock`), unless the picture names
 another one. A meeting is kept as the moments of its begin and its end, so it stays right when the
 person sets another clock. But a zone that is set anew can also mean that the old one was wrong, and
-then the moments are too. Nobody can tell the two apart, so such a reading says that the zone was
-changed since, and reminds of nothing. Neither does one that is older than a week (`Weeks.coming`).
+then the moments are too. Nobody can tell the two apart, so a reading by the job's clock says that
+the zone was changed since, and reminds of nothing. Neither does one that is older than a week
+(`Weeks.coming`).
 
 The words in a reading stood on the screen, and go as such words do:
 
@@ -106,6 +107,7 @@ CREATE TABLE IF NOT EXISTS calendar_weeks (
     read_at  REAL NOT NULL,     -- the moment at which the reading came
     zone     TEXT,              -- whose clock the times on it are by: a time zone, an offset that
                                 -- the picture named, NULL for this computer's own clock
+    job_zone TEXT,              -- the time zone that the job had then, NULL where it had none
     days     TEXT NOT NULL,     -- a JSON list of the days on it, each with the moments from which
                                 -- and up to which it shows the day
     meetings TEXT NOT NULL,     -- a JSON list: title, start and end, which is null where the
@@ -168,6 +170,7 @@ class _Reading:
     picture: float
     read_at: float
     zone: str | None
+    job_zone: str | None
     days: list[dict]
     meetings: list[dict]
     all_day: list[dict]
@@ -180,8 +183,8 @@ class _Reading:
 
     def moved(self, by: clock.Clock) -> bool:
         """Whether the job had another time zone when this was read, by which its times were
-        taken. An offset that the picture named holds whatever zone the job has."""
-        return self.zone != by.name and not (self.zone or "").startswith(("+", "-"))
+        taken. A clock that the picture named holds whatever zone the job has."""
+        return self.zone == self.job_zone != by.name
 
 
 class Weeks:
@@ -245,7 +248,7 @@ class Weeks:
                                          f"{shows} on this day", "day": str(entry.day)})
         _once(meetings, all_day, screen)
         self._write(_Reading(
-            str(monday(days[-1])), client, picture, self._store.clock(), zone,
+            str(monday(days[-1])), client, picture, self._store.clock(), zone, by.name,
             [{"day": str(day), "from": _edge(screen, day, begins)[0],
               "to": _edge(screen, day, ends)[-1]} for day in days],
             sorted(meetings, key=_in_time),
@@ -284,10 +287,10 @@ class Weeks:
                 for title, start, now in _moved(older, reading):
                     self._store.preparations.moved(db, job, title, start, now)
             db.execute(
-                "INSERT OR REPLACE INTO calendar_weeks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO calendar_weeks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (job, reading.week, reading.client, reading.picture, reading.read_at, reading.zone,
-                 *(json.dumps(one) for one in (reading.days, reading.meetings, reading.all_day,
-                                               reading.left_out))))
+                 reading.job_zone, *(json.dumps(one) for one in (
+                     reading.days, reading.meetings, reading.all_day, reading.left_out))))
             db.execute("DELETE FROM calendar_failures WHERE job = ? AND week = ? AND picture <= ?",
                        (job, reading.week, reading.picture))
 
@@ -316,7 +319,8 @@ class Weeks:
         rows = self._store._all(
             "SELECT * FROM calendar_weeks WHERE job = ? AND week BETWEEN ? AND ?",
             (job, first, last))
-        return [_Reading(row["week"], row["client"], row["picture"], row["read_at"], row["zone"],
+        return [_Reading(*(row[key] for key in ("week", "client", "picture", "read_at", "zone",
+                                                "job_zone")),
                          *(json.loads(row[key]) for key in ("days", "meetings", "all_day",
                                                             "left_out"))) for row in rows]
 

@@ -863,11 +863,16 @@ class WhatIsStillToCome(Case):
             self.assertIs(self.week()["moved"], False)
 
     def test_what_a_picture_named_the_clock_of_stays_sure(self):
-        self.keeps(said(COUNT, zone="GMT+01"), picture=self.now)
-        with zones({NOBODYS_ZONE: zone_file(CASE["none"])}):
-            self.store.job_settings.change("acme", {"zone": NOBODYS_ZONE}, "command")
-            self.assertEqual(self.coming("2026-12-28T12:00", sure=True), ["Stock count, north"])
-            self.assertIs(self.week()["moved"], False)
+        """By its offset or by its name, also where the job has another zone after that."""
+        for number, named in enumerate(("GMT+01", NOBODYS_ZONE)):
+            with self.subTest(named), zones({NOBODYS_ZONE: zone_file(CASE["none"])}):
+                self.keeps(said(COUNT, zone=named), picture=self.now + number)
+                for zone in ("UTC", NOBODYS_ZONE, None):
+                    self.store.job_settings.change("acme", {"zone": zone}, "command")
+                    self.assertEqual(self.coming("2026-12-28T12:00", sure=True),
+                                     ["Stock count, north"], zone)
+                    self.assertIs(self.week()["moved"], False)
+                self.store.job_settings.change("acme", {"zone": "UTC"}, "command")
 
 
 class NothingIsChanged(Case):
