@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import accounts, connect, files
+from jobos import accounts, connect, files, hermes
 from jobos.hermes_plugin import evening
 from jobos.server import asking
 from jobos.server.refused import Refused
@@ -532,6 +532,16 @@ class Failures(Case):
         for why, (says, command) in asking.SAYS.items():
             with self.subTest(why=why):
                 self.assertRegex(says, r"^[A-Z].*" + (":$" if command else r"\.$"))
+
+    def test_how_long_a_gateway_runs_that_this_command_starts(self):
+        """Without a service Hermes runs it in the terminal, and on Windows apart from it. The other
+        command has it start by itself everywhere."""
+        by_itself = f" With {hermes.by_hand('default', 'gateway install')} it starts by itself"
+        for windows, ends in ((False, ", otherwise it ends with its window"), (True, "")):
+            with self.subTest(windows=windows):
+                self.assertTrue(asking._no_gateway(windows).endswith(
+                    f"{by_itself}{ends}. On the computer with the server:"))
+        self.assertEqual(asking.SAYS["no_gateway"][0], asking._no_gateway(files.WINDOWS))
 
     def test_the_commands_are_commands_of_jobos(self):
         from jobos.cli import main

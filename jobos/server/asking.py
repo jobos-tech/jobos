@@ -146,6 +146,19 @@ LATE = "late"
 
 INSTALL, SIGN_IN, TERMINAL, RESTART = "install", "sign_in", "terminal", "restart"
 
+WINDOWS = files.WINDOWS
+
+
+def _no_gateway(windows: bool) -> str:
+    """The sentence for `no_gateway`. Where no service is installed, the `restart` of Hermes Agent
+    1.1.2 runs the gateway in the terminal in which it stands, and on Windows apart from it."""
+    ends = "" if windows else ", otherwise it ends with its window"
+    return ("Hermes's gateway does not run, or was started before your agent got JobOS's present "
+            "tools. People can read along here who may not see the tasks of this job, and only a "
+            "gateway with these tools keeps them back. With hermes -p default gateway install it "
+            f"starts by itself{ends}. On the computer with the server:")
+
+
 SAYS = {
     "no_agent": ("No agent has this job yet. This gives it to your Hermes agent:", INSTALL),
     "gone": ("Hermes is not on this computer any more. Install Hermes Agent again, and then give "
@@ -176,10 +189,7 @@ SAYS = {
              "the replies of this job, and JobOS cannot tell that the agent which runs now would "
              "keep them back. The owner starts Hermes's gateway anew for that, and updates Hermes "
              "first where it was done before:", RESTART),
-    "no_gateway": ("Hermes's gateway does not run, or was started before your agent got JobOS's "
-                   "present tools. People can read along here who may not see the tasks of this "
-                   "job, and only a gateway with these tools keeps them back. On the computer "
-                   "with the server:", RESTART),
+    "no_gateway": (_no_gateway(WINDOWS), RESTART),
 }
 """What a person is told where there is no answer, or none yet, each with the one thing to do: a
 sentence, and the command that stands behind it."""
@@ -209,8 +219,6 @@ _RESETS = re.compile(r"Limit resets at \d{1,2}:\d\d \(in (?:(\d{1,3})h )?(\d{1,2
 """How Hermes Agent 1.1.2 says when a limit ends: by the clock of this computer, and in how long."""
 
 CUT = "\n\n(The answer is longer. This is its beginning.)"
-
-WINDOWS = files.WINDOWS
 
 _ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/questions(/stop)?")
 
