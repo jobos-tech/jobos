@@ -104,6 +104,24 @@ class OneGo(Case):
         self.assertIn([20000, 10000, 25000, 1], self.left("read.json")["chosen"],
                       "for as long as the screen looked so")
 
+    def test_a_word_that_stood_and_was_deleted_is_read_as_well(self):
+        """By the small copies of the recording. The word came back once, and is read once. When it
+        came for the third time it did not stay: a single picture has it."""
+        def with_a_word(*arguments):
+            got = pictures(*arguments)
+            for number in (1, 2, 4, 5, 7):
+                copy = bytearray(got.copies[number])
+                copy[20:26] = bytes([20, 120, 30, 130, 40, 140])
+                got.copies[number] = bytes(copy)
+            return got
+
+        self.screens = "aaaaaaaaaa"
+        self.got_out.side_effect = lambda path, directory, ffmpeg: with_a_word(
+            directory, self.screens, self.moments)
+        self.go()
+        self.assertEqual(self.left("read.json")["chosen"],
+                         [[25000, 0, 30000, 1], [45000, 30000, 50000, 1]])
+
     def test_the_records_take_what_it_left(self):
         store = Store(self.tmp / "server.db", clock=lambda: START + 3600)
         self.addCleanup(store.close)

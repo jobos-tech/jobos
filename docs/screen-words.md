@@ -116,7 +116,9 @@ reads those that show something new, up to 20 of a recording. A screen that neve
 in a film, it reads every thirty seconds. What stood there for some seconds only can be missing.
 A few letters are too little to count as something new, and in a small font a short word is as well.
 So of a screen on which nothing else changes the server reads the last picture, and finds a word as
-you left it.
+you left it. Where a word stood there for ten seconds or longer and was then deleted, or changed into
+another, it reads the last picture that had it too. One of fewer than six letters can still be
+missing then.
 
 The words lie in the server's records, the file `server.db` under `data`: each line with its time
 and its place on the screen. A backup or any other copy of that file holds them too. When

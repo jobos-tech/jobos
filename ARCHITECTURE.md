@@ -2771,8 +2771,13 @@ a file, because one that a paired computer delivered can have any number.
 Two pictures count as the same screen where no more than sixteen dots differ. That is a text cursor
 and a pointer that was moved, and some letters are as little: in an editor with a small font a word
 of seven letters was 14 or 15 dots. So the picture that is read is not the chosen one but the last
-that is the same as it, which has what somebody wrote after the chosen one was taken. What differed
-by so little and was gone again in the last one is not read.
+that is the same as it, which has what somebody wrote after the chosen one was taken.
+
+A word can also have stood on that screen and be gone in the last picture: it was deleted, or
+another one took its place. Then the last picture that had it is read as well (`text_pass.went`), and
+the stretch is divided there. For that the word has to be in two pictures one after the other, as
+all is that stood for ten seconds, and to be four dots wide, which a pointer is not. That is about six
+letters in a small font. An empty place that was written on since is no loss and adds no picture.
 
 The choice is made once for a delivery and kept in the row, so a later go at the recording reads
 what is left of it. A picture that was read is not read again, also where the settings name another

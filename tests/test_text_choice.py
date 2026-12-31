@@ -37,6 +37,17 @@ def window(number: int) -> bytes:
     return drawn(paper=100 + 5 * number)
 
 
+def written(*words, wide: int = text_pass.WIDE, paper: int = 240) -> bytes:
+    """A small copy of an empty screen with these words on it, each a number and the dot at which it
+    begins. Two of them differ in every dot, and no two dots of one that lie side by side are
+    alike."""
+    made = bytearray([paper]) * DOTS
+    for number, place in words:
+        for dot in range(wide):
+            made[place + dot] = 20 + 10 * number + (100 if dot % 2 else 0)
+    return bytes(made)
+
+
 def chosen(copies: list[bytes], moments: list[int] | None = None, end: int | None = None) -> list:
     """What is chosen of the pictures with these small copies, which came every five seconds."""
     moments = [EVERY * number for number in range(len(copies))] if moments is None else moments
@@ -46,8 +57,13 @@ def chosen(copies: list[bytes], moments: list[int] | None = None, end: int | Non
             raise AssertionError(f"there are no two pictures {one} and {other}")
         return text_pass.differing(copies[one], copies[other])
 
+    def went(one: int, other: int, read: list[int]) -> bool:
+        if not 0 <= one < other < min(read) <= max(read) < len(copies):
+            raise AssertionError(f"{one} and {other} are not before each of {read}")
+        return text_pass.went(copies[one], copies[other], [copies[number] for number in read])
+
     return text_pass.choose(moments, differ, DOTS,
-                            (moments[-1] if moments else 0) + EVERY if end is None else end)
+                            (moments[-1] if moments else 0) + EVERY if end is None else end, went)
 
 
 def numbers(copies: list[bytes]) -> list[int]:
@@ -125,6 +141,129 @@ class WhatBecomesOfAScreen(unittest.TestCase):
         self.assertEqual(chosen([window(number // 2) for number in range(5)]), [
             [EVERY, 0, 2 * EVERY], [3 * EVERY, 2 * EVERY, 4 * EVERY],
             [4 * EVERY, 4 * EVERY, 5 * EVERY]])
+
+
+class WritingThatGoes(unittest.TestCase):
+    """While nothing else on the screen changes all its pictures count as the same, and the last one
+    is read. What stood there and went before that one has a picture of its own."""
+
+    def test_a_word_that_stood_and_was_deleted_is_read_as_it_was_last_seen(self):
+        copies = [*[written()] * 3, *[written((1, 500))] * 4, *[written()] * 6]
+        self.assertEqual(chosen(copies),
+                         [[6 * EVERY, 0, 7 * EVERY], [12 * EVERY, 7 * EVERY, 13 * EVERY]])
+
+    def test_so_is_one_that_was_there_from_the_first(self):
+        copies = [*[written((1, 500))] * 12, *[written()] * 6]
+        self.assertEqual(chosen(copies),
+                         [[11 * EVERY, 0, 12 * EVERY], [17 * EVERY, 12 * EVERY, 18 * EVERY]])
+
+    def test_and_each_of_three_that_stood_in_one_place(self):
+        copies = [written((number, 500)) for number in (1, 1, 2, 2, 2, 3, 3)]
+        self.assertEqual(chosen(copies), [
+            [EVERY, 0, 2 * EVERY], [4 * EVERY, 2 * EVERY, 5 * EVERY],
+            [6 * EVERY, 5 * EVERY, 7 * EVERY]])
+
+    def test_one_that_stands_for_ten_seconds_has_two_pictures_and_one_with_a_single_is_passed(self):
+        for stood, wanted in ((1, [5]), (2, [2, 6])):
+            with self.subTest(stood=stood):
+                self.assertEqual(numbers([written(), *[written((1, 500))] * stood,
+                                          *[written()] * 4]), wanted)
+
+    def test_a_word_that_came_adds_none(self):
+        """An empty place is no writing, although the last picture has none there."""
+        self.assertEqual(numbers([*[written()] * 4, *[written((1, 500))] * 4]), [7])
+        self.assertEqual(numbers([*[written((1, 500))] * 4,
+                                  *[written((1, 500), (2, 510))] * 4]), [7])
+
+    def test_what_another_picture_of_the_screen_has_is_read_once(self):
+        there, gone = written((1, 500)), written()
+        self.assertEqual(numbers([there, there, gone, gone, there]), [4], "the last one has it")
+        both = written((1, 500), (2, 520))
+        self.assertEqual(numbers([there, there, both, both, gone, gone]), [3, 5])
+        self.assertEqual(numbers([there, there, gone, gone, there, there, gone, gone]), [5, 7])
+
+    def test_a_stretch_ends_with_the_first_picture_behind_the_one_that_is_read(self):
+        """Also where that one is of another screen, which came for a moment."""
+        copies = [*[written((1, 500))] * 3, window(1), written(), written()]
+        self.assertEqual(chosen(copies),
+                         [[2 * EVERY, 0, 3 * EVERY], [5 * EVERY, 3 * EVERY, 6 * EVERY]])
+
+    def test_it_is_so_for_each_screen_of_a_recording(self):
+        copies = [*[written((1, 500))] * 2, *[written()] * 2,
+                  *[written((2, 500), paper=150)] * 2, *[written(paper=150)] * 2]
+        self.assertEqual(chosen(copies), [
+            [EVERY, 0, 2 * EVERY], [3 * EVERY, 2 * EVERY, 4 * EVERY],
+            [5 * EVERY, 4 * EVERY, 6 * EVERY], [7 * EVERY, 6 * EVERY, 8 * EVERY]])
+
+    def test_the_pointer_and_the_text_cursor_are_no_writing(self):
+        """Wherever they rested: neither is four dots wide."""
+        rows = [bytearray(written()) for _ in range(12)]
+        for number, copy in enumerate(rows):
+            place = 3000 + 7 * (number // 3)
+            for row in range(2):
+                copy[place + 160 * row:place + 160 * row + 3] = bytes([30, 90, 200])
+            copy[place - 1000] = 10
+        self.assertEqual(numbers([bytes(copy) for copy in rows]), [11])
+
+    def test_words_that_come_and_go_as_they_like(self):
+        """Each that stood in two pictures is in one that is read, and none is read for nothing."""
+        chance = random.Random(20260315)
+        more = 0
+        for _ in range(300):
+            places, words, seen = (500, 900, 1300), [0, 0, 0], []
+            for _ in range(chance.randrange(1, 20)):
+                words = [chance.randrange(6) if chance.random() < 0.3 else word for word in words]
+                seen.append(list(words))
+            read = numbers([written(*((word, place) for word, place in zip(those, places) if word))
+                            for those in seen])
+            stood = {(place, before[place]) for before, after in itertools.pairwise(seen)
+                     for place in range(3) if before[place] and before[place] == after[place]}
+            has = [{(place, word) for place, word in enumerate(seen[number]) if word}
+                   for number in read]
+            self.assertLessEqual(stood, set().union(*has), seen)
+            for number, those in enumerate(has[:-1]):
+                self.assertTrue((those & stood).difference(*has[number + 1:]), (seen, read))
+            more += len(read) > 1
+        self.assertGreater(more, 100)
+
+
+class Went(unittest.TestCase):
+    """Whether two pictures one after the other have writing that no picture that is read has."""
+
+    WORD = [20, 120, 20, 120]
+
+    def went(self, one: list[int], two: list[int], *read: list[int]) -> bool:
+        around = [240] * 9
+        return text_pass.went(*(bytes([*around, *dots, *around]) for dots in (one, two)),
+                              [bytes([*around, *dots, *around]) for dots in read])
+
+    def test_it_is_four_dots_wide(self):
+        self.assertTrue(self.went(self.WORD, self.WORD, [240] * 4))
+        self.assertFalse(self.went(self.WORD[:3], self.WORD[:3], [240] * 3))
+        self.assertFalse(self.went([20, 120, 20, 240], [20, 120, 20, 240], [240] * 4))
+
+    def test_what_is_between_the_first_dot_and_the_last_can_be_as_before(self):
+        """Of two words in one place some dots are alike by chance."""
+        self.assertTrue(self.went(self.WORD, self.WORD, [240, 120, 20, 240]))
+        self.assertTrue(self.went([20, 60, 70, 120], self.WORD, [240] * 4))
+
+    def test_the_first_and_the_last_look_alike_in_both(self):
+        self.assertTrue(self.went([24, 120, 20, 116], self.WORD, [240] * 4))
+        for one in ([25, 120, 20, 120], [20, 120, 20, 115]):
+            with self.subTest(one=one):
+                self.assertFalse(self.went(one, self.WORD, [240] * 4))
+
+    def test_they_are_not_all_alike_among_themselves(self):
+        """As the dots of an empty page are, or those of a bar in one color."""
+        self.assertTrue(self.went([100, 100, 105, 100], [100, 100, 105, 100], [240] * 4))
+        self.assertFalse(self.went([100, 100, 104, 100], [100, 100, 104, 100], [240] * 4))
+
+    def test_the_first_and_the_last_are_others_in_every_picture_that_is_read(self):
+        self.assertTrue(self.went(self.WORD, self.WORD, [25, 120, 20, 125], [240] * 4))
+        for read in ([24, 240, 240, 125], [25, 240, 240, 124]):
+            with self.subTest(read=read):
+                self.assertFalse(self.went(self.WORD, self.WORD, read, [240] * 4))
+                self.assertFalse(self.went(self.WORD, self.WORD, [240] * 4, read))
 
 
 class AtTheEdges(unittest.TestCase):
@@ -244,8 +383,9 @@ class AnyRecording(unittest.TestCase):
             def same(one, other, dots=16):
                 return text_pass.differing(copies[one], copies[other]) <= dots
 
-            found = text_pass.choose(moments, lambda i, j: text_pass.differing(
-                copies[i], copies[j]), 400, end)
+            found = text_pass.choose(
+                moments, lambda i, j: text_pass.differing(copies[i], copies[j]), 400, end,
+                lambda i, j, read: text_pass.went(copies[i], copies[j], [copies[k] for k in read]))
             many += len(found) == 20
             self.assertTrue(1 <= len(found) <= 20)
             self.assertEqual(found[-1][0], moments[-1], "the last picture")

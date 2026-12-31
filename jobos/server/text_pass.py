@@ -82,7 +82,7 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Callable, Collection, Iterator
+from typing import Any, Callable, Collection, Iterable, Iterator
 
 import jobos
 from jobos import files, paths, programs
@@ -108,6 +108,10 @@ SAME = 16
 """In how many dots two copies may differ and count as the same screen: more than a text cursor and
 a pointer that was moved change together. Some letters are as few, so the last picture of the same
 screen is the one that is read (`choose`)."""
+
+WIDE = 4
+"""How many dots wide a change has to be for writing to have gone (`went`): wider than a pointer or
+a text cursor. A word of six letters in a small font is as wide."""
 
 MANY = 0.1
 """The share of all dots from which on a change is taken for another window or another page."""
@@ -268,6 +272,26 @@ def differing(one: bytes, other: bytes) -> int:
     return sum(abs(a - b) > FAINT for a, b in zip(one, other, strict=True))
 
 
+def went(one: bytes, two: bytes, read: Iterable[bytes]) -> bool:
+    """Whether the small copies `one` and `two`, of two pictures one after the other, show writing
+    that none of the pictures with the copies `read` has.
+
+    Writing is a row of `WIDE` dots that are not all alike among themselves, as those of an empty
+    page are. It has gone where the first and the last of them look the same in both pictures and
+    are others in every picture that is read. The dots between are not asked for: of two words in
+    one place some dots are alike by chance. So a word that was deleted has gone, and so has one
+    with another in its place. One that came has taken an empty place, which is no loss."""
+    dots: Iterable[int] = range(len(two))
+    for copy in read:
+        dots = [dot for dot in dots if abs(two[dot] - copy[dot]) > FAINT]
+    others = {dot for dot in dots if abs(one[dot] - two[dot]) <= FAINT}
+    return any(dot + WIDE - 1 in others and _uneven(two[dot:dot + WIDE]) for dot in others)
+
+
+def _uneven(row: bytes) -> bool:
+    return max(row) - min(row) > FAINT
+
+
 def end_after(last: int, lasted: int | None) -> int:
     """Where the stretch of the last key frame ends, which came at `last`: `EVERY` after it, or
     already where the recording ended. `lasted` is for how many seconds that went on, None where it
@@ -277,8 +301,8 @@ def end_after(last: int, lasted: int | None) -> int:
     return max(end, last + 1000)
 
 
-def choose(moments: list[int], differ: Callable[[int, int], int], dots: int,
-           end: int) -> list[list[int]]:
+def choose(moments: list[int], differ: Callable[[int, int], int], dots: int, end: int,
+           went: Callable[[int, int, list[int]], bool]) -> list[list[int]]:
     """Which key frames of a recording are read, as `[at, from, to]`, in the order of time.
 
     `moments` are the key frames, in thousandths of a second from the first one. `differ(i, j)`
@@ -298,33 +322,48 @@ def choose(moments: list[int], differ: Callable[[int, int], int], dots: int,
     recording depend on that recording alone.
 
     Read is the last picture that is the same as the chosen one. The letters that somebody wrote
-    after that can be too few dots for another screen, and only the later pictures have them.
+    after that can be too few dots for another screen, and only the later pictures have them. For
+    the same reason a word can have stood on that screen and be gone in the last picture.
+    `went(i, j, read)` says whether the pictures `i` and `j`, one after the other, have writing that
+    none of the pictures `read` has. Then `j` is read as well. Two pictures are what there is of
+    anything that stood for ten seconds, and what only one of them has is passed over.
 
     `at` is the moment at which the picture that is read was taken, and `from` and `to` are the
     stretch for which it stands. The stretches follow each other without a gap: each begins with the
-    first key frame that no longer was the same as the chosen one before it. A change that went back
-    before it was chosen belongs to the stretch in which it came.
+    first key frame that no longer was the same as the chosen one before it, or that came after the
+    last one with the writing that went. A change that went back before it was chosen belongs to the
+    stretch in which it came.
 
     Of more than `MOST` the one that stood the shortest is given up, of two alike the earlier one,
     and the one after it takes over its stretch. The first and the last are never given up.
     """
-    chosen: list[list[int]] = []
+    screens: list[list[int]] = []   # of each chosen one the pictures that were the same as it
     held = seen = None      # the last chosen one, and the last that was the same as it
+    starts = []             # where the stretch of each chosen one begins
     for k, at in enumerate(moments):
         if held is not None and differ(held, k) <= SAME:
             seen = k
-            chosen[-1][0] = at
+            screens[-1].append(k)
             continue
         last = k + 1 == len(moments)
         rests = last or differ(k, k + 1) <= SAME
         goes = k > 0 and not last and differ(k, k + 1) >= MANY * dots > differ(k - 1, k)
         waited = held is None or at - moments[seen] >= REST
         if rests or goes or waited:
-            begins = at if held is None else moments[seen + 1]
+            starts.append(at if held is None else moments[seen + 1])
+            screens.append([k])
+            held = seen = k
+    chosen: list[list[int]] = []
+    for begins, screen in zip(starts, screens):
+        read = [screen[-1]]
+        for i, j in zip(screen[-3::-1], screen[-2:0:-1]):
+            if went(i, j, read):
+                read.append(j)
+        for j in reversed(read):
             if chosen:
                 chosen[-1][2] = begins
-            chosen.append([at, begins, end])
-            held = seen = k
+            chosen.append([moments[j], begins, end])
+            begins = moments[j + 1] if j != screen[-1] else begins
     while len(chosen) > MOST:
         i = min(range(1, len(chosen) - 1), key=lambda i: chosen[i][2] - chosen[i][1])
         chosen[i + 1][1] = chosen[i][1]
@@ -450,7 +489,9 @@ class Go:
         ended = self.task["ended"]
         lasted = None if ended is None else ended - self.task["start"]
         return choose(got.moments, lambda i, j: differing(got.copies[i], got.copies[j]),
-                      len(got.copies[0]), end_after(got.moments[-1], lasted))
+                      len(got.copies[0]), end_after(got.moments[-1], lasted),
+                      lambda i, j, read: went(got.copies[i], got.copies[j],
+                                              [got.copies[k] for k in read]))
 
     def _lines(self, engine: Any, path: Path) -> list[dict] | None:
         """The lines in a picture, None where the engine fails on it."""
