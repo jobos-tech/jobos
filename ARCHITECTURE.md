@@ -1031,6 +1031,14 @@ itself what it may do in real time, and the portal's main loop waits for that lo
 program leaves the bus. On Ubuntu 26.04 nobody got an answer from the portal for 75 seconds then,
 and the programs that ask it for something at their start did not open.
 
+The portal's connection has nothing on it but the share. The other one has every source of pictures,
+the cameras too, and PipeWire looks for a new source where the one that a program asked for is not
+there or ends. Asked for the number of a stream that had gone, it gave a camera on Ubuntu 26.04, and
+the number itself is given out again within seconds. So the holder reads the stream's serial number,
+which PipeWire gives once, and takes it only from a stream of a screen. The feeder asks for that
+number, and says that it takes nothing else in its place (`linux.source`). Where nothing tells the
+serial number, the portal is asked for its connection as before.
+
 The portal says that a share has ended and not why. A person who ends it at the desktop's sign wants
 the recording paused. GNOME also ends a share by itself, when the screen goes dark or is locked and
 when its resolution or its scale changes, and after that the recording is to go on. So when a share

@@ -1373,6 +1373,9 @@ class Stream(NamedTuple):
     box: front.Box | None = None
     """Its place on the desktop, in the unit in which the desktop places its windows. None where the
     portal did not tell it."""
+    serial: int | None = None
+    """Its serial number in PipeWire, by which a feeder has to ask for it on a connection that has
+    more than this session's streams on it (`Portal.remote`)."""
 
     @classmethod
     def told(cls, node, about) -> Stream:
@@ -1584,22 +1587,26 @@ class Portal:
         return ([Stream.told(*one) for one in started["streams"]],
                 str(started.get("restore_token", "")))
 
-    def remote(self) -> int:
-        """A new PipeWire connection that sees the session's stream, as a file descriptor.
+    def remote(self, streams: list[Stream]) -> tuple[int, list[Stream]]:
+        """A new PipeWire connection that sees the session's streams, as a file descriptor, and the
+        streams as a feeder has to ask for them there.
 
-        It is one that every program of the person can open, and the stream is on it because the
+        It is one that every program of the person can open, and the streams are on it because the
         recorder runs in no sandbox. The portal gives a connection too, and up to its version
         1.22.0 it can stand still over that for minutes, where any program leaves the bus at that
-        moment. No program that asks the portal for something at its start opens until then. So the
-        portal is asked only where PipeWire's socket is not in its usual place."""
-        with socket.socket(socket.AF_UNIX) as own:
-            try:
+        moment. No program that asks the portal for something at its start opens until then.
+
+        But the portal's has nothing else on it, and on the other one are the cameras too. So the
+        portal is asked where a stream has no serial number, and where PipeWire's socket is not in
+        its usual place. A feeder asks for the stream by its node then."""
+        if all(one.serial is not None for one in streams):
+            with socket.socket(socket.AF_UNIX) as own, contextlib.suppress(OSError):
                 own.connect(os.path.join(os.environ.get("XDG_RUNTIME_DIR", ""), "pipewire-0"))
-            except OSError:
-                return self.cast.OpenPipeWireRemote(
-                    self.session, self.dbus.Dictionary({}, signature="sv"), timeout=5).take()
-            own.setblocking(False)
-            return own.detach()
+                own.setblocking(False)
+                return own.detach(), streams
+        return self.cast.OpenPipeWireRemote(
+            self.session, self.dbus.Dictionary({}, signature="sv"), timeout=5).take(), [
+                one._replace(serial=None) for one in streams]
 
     def _ask_whether_dark(self, told) -> None:
         """Ask every witness whether the screen is dark now, and call `told` once with what
@@ -1705,6 +1712,7 @@ class Portal:
         opened = dict(seen)     # which screen is where, by the place
         in_place = False        # whether each recorded one is known to be in its place since then
         rearranged = False
+        numbered = None         # the streams with their serial numbers, from the first feeder on
         dark = []
 
         def look():
@@ -1792,9 +1800,12 @@ class Portal:
             loop.quit()
 
         def connect(*_):
+            nonlocal numbered
             try:
                 with server.accept()[0] as client:
-                    send_remote(client, self.remote(), streams)
+                    numbered = numbered or [
+                        one._replace(serial=monitors.serial(one.node)) for one in streams]
+                    send_remote(client, *self.remote(numbered))
             except (OSError, self.dbus.DBusException) as exc:
                 print(f"PipeWire connection: {exc}", file=sys.stderr)
             return True
@@ -2089,20 +2100,33 @@ def send_remote(client, fd: int, streams: list[Stream]) -> None:
 
 
 def receive_streams(client) -> tuple[int, list[Stream]]:
-    """The PipeWire connection and the streams that the holder sends."""
+    """The PipeWire connection and the streams that the holder sends. One that an update has left
+    running tells less of each, or the number of its one stream alone."""
     said, fds, _, _ = socket.recv_fds(client, 65536, 1)
     if not fds:
         raise OSError("the portal holder returned no PipeWire connection")
     told = json.loads(said)
-    # The holder of a recorder that an update has left running says the number of its one stream.
     return fds[0], [Stream(told)] if isinstance(told, int) else [
-        Stream(node, box and tuple(box)) for node, box in told]
+        Stream(node, box and tuple(box), *serial) for node, box, *serial in told]
 
 
-def receive_remote(client) -> tuple[int, int]:
-    """The same for a feeder that reads one stream: the connection and the stream's node."""
+def receive_remote(client) -> tuple[int, Stream]:
+    """The same for a feeder that reads one stream."""
     fd, streams = receive_streams(client)
-    return fd, streams[0].node
+    return fd, streams[0]
+
+
+def source(fd, stream: Stream) -> list[str]:
+    """How a pipeline of GStreamer begins that reads a stream on the PipeWire connection `fd`. It
+    repeats the last picture every 100 ms while the screen is still.
+
+    PipeWire looks for another source where the one that was asked for is not there or ends, and
+    takes a camera. Two of the properties forbid that, so the pipeline ends then."""
+    asked = f"path={stream.node}" if stream.serial is None else f"target-object={stream.serial}"
+    return ["gst-launch-1.0", "-q", "pipewiresrc", f"fd={fd}", asked,
+            "do-timestamp=true", "keepalive-time=100",
+            "stream-properties=props,stream.is-live=false,node.dont-fallback=true,"
+            "node.dont-reconnect=true"]
 
 
 GIVES_BACK_SECONDS = 2.0
@@ -2168,12 +2192,11 @@ EVEN = "video/x-raw,width=[2,16384,2],height=[2,16384,2]"
 """The sizes of a picture that can be encoded, as GStreamer writes them: none that is odd."""
 
 
-def pipeline(fd, node, fps, gop, crf, preset) -> list[str]:
+def pipeline(fd, stream, fps, gop, crf, preset) -> list[str]:
     """The GStreamer command that reads the stream and writes H.264 to its standard output.
 
-    The source repeats the last picture every 100 ms while the screen is still, and the rate
-    is made constant, because ffmpeg, which cuts the files, dates pictures by counting them.
-    Nothing is held back for a better encode (`zerolatency`), so a file grows within the
+    The rate is made constant, because ffmpeg, which cuts the files, dates pictures by counting
+    them. Nothing is held back for a better encode (`zerolatency`), so a file grows within the
     second. The description of the pictures is sent with every key frame, so that each file can
     begin with one and a change of the picture's size shows in the stream. The colors are coded as
     in the films of the other systems (`shared.COLORS`). By itself GStreamer would code a small
@@ -2201,9 +2224,7 @@ def pipeline(fd, node, fps, gop, crf, preset) -> list[str]:
     repeat, which has the time of its moment.
     """
     even = ["!", "videoscale", "method=0", "!", EVEN] if "kde" in desktops() else []
-    return ["gst-launch-1.0", "-q", "pipewiresrc", f"fd={fd}", f"path={node}",
-            "do-timestamp=true", "keepalive-time=100",
-            "stream-properties=props,stream.is-live=false",
+    return [*source(fd, stream),
             "!", "identity", "drop-buffer-flags=discont",
             "!", "videorate", "skip-to-first=true", "max-duplication-time=1000000000",
             "!", f"video/x-raw,framerate={fps}/1", *even,
@@ -2215,7 +2236,7 @@ def pipeline(fd, node, fps, gop, crf, preset) -> list[str]:
             "!", "fdsink", "fd=1", "sync=false", "async=false"]
 
 
-def encode(fd, node, fps, gop, crf, preset, deadline, out) -> int:
+def encode(fd, stream, fps, gop, crf, preset, deadline, out) -> int:
     """Run the pipeline on the PipeWire connection `fd` and copy what it writes to `out`.
 
     Returns the feeder's exit code: 0 when the stream ended, NO_PICTURE when nothing came by
@@ -2235,7 +2256,7 @@ def encode(fd, node, fps, gop, crf, preset, deadline, out) -> int:
     end of its input and can finish its file.
     """
     try:
-        proc = subprocess.Popen(pipeline(fd, node, fps, gop, crf, preset),
+        proc = subprocess.Popen(pipeline(fd, stream, fps, gop, crf, preset),
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 pass_fds=[fd], preexec_fn=dies_with(os.getpid()))
     finally:
@@ -2287,8 +2308,8 @@ def feed(address, fps, gop, crf, preset) -> int:
             client.settimeout(FIRST_PICTURE_SECONDS)
             client.connect(address)
             client.settimeout(max(0, deadline - time.monotonic()))
-            fd, node = receive_remote(client)
-        return encode(fd, node, fps, gop, crf, preset, deadline, sys.stdout.buffer)
+            fd, stream = receive_remote(client)
+        return encode(fd, stream, fps, gop, crf, preset, deadline, sys.stdout.buffer)
     except BrokenPipeError:
         # ffmpeg is gone, which is no reason for a new session.
         return 1

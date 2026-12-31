@@ -53,7 +53,7 @@ PICTURE, FORM = 1, 2
 it."""
 
 
-def pipeline(fd, node, fps, size=None) -> list[str]:
+def pipeline(fd, stream, fps, size=None) -> list[str]:
     """The GStreamer command that reads a stream and writes its pictures as they are, `fps` a second
     and also while the screen is still, to its standard output. With `size` they are brought to that
     width and height. The colors are coded as everywhere (`shared.COLORS`).
@@ -69,9 +69,7 @@ def pipeline(fd, node, fps, size=None) -> list[str]:
     The times are those of the computer's own clock then, and `videorate` begins at that of the
     first picture (`skip-to-first`). It fills no time that is longer than a second
     (`max-duplication-time`): the copies of ten minutes would hold up all that is new."""
-    return ["gst-launch-1.0", "-q", "pipewiresrc", f"fd={fd}", f"path={node}",
-            "do-timestamp=true", "keepalive-time=100",
-            "stream-properties=props,stream.is-live=false",
+    return [*linux.source(fd, stream),
             "!", "videorate", "skip-to-first=true", "max-duplication-time=1000000000",
             "!", f"video/x-raw,framerate={fps}/1",
             *(["!", "videoscale", "!", "video/x-raw,width={},height={}".format(*size)]
@@ -88,7 +86,7 @@ class Share(shared.Steady):
     come. `over` is the exit code of a feeder whose stream cannot go on in the file that is being
     written: its pictures have another size now, GStreamer has ended, or nothing comes any more."""
 
-    def __init__(self, fd: int, node: int, fps, shape: tuple[int, int] | None = None,
+    def __init__(self, fd: int, stream: linux.Stream, fps, shape: tuple[int, int] | None = None,
                  scaled=False, changed=None) -> None:
         """Start GStreamer on the PipeWire connection `fd`, and let go of that. `shape` is the width
         and the height that the pictures have to have, where they are known, and with `scaled` they
@@ -97,7 +95,7 @@ class Share(shared.Steady):
         self.closing, self.until = False, 0.0
         self.started = self.heard = self.looked = linux.awake()
         try:
-            super().__init__(pipeline(fd, node, fps, shape if scaled else None), 0, changed,
+            super().__init__(pipeline(fd, stream, fps, shape if scaled else None), 0, changed,
                              pass_fds=[fd], preexec_fn=linux.dies_with(os.getpid()))
         finally:
             os.close(fd)
@@ -298,7 +296,7 @@ class Session:
         tell it, and nothing where all have told it."""
         for number, one in enumerate(self.streams):
             fd = connected(self.address)[0] if number else self.fd
-            self.first.append(Share(fd, one.node, self.fps))
+            self.first.append(Share(fd, one, self.fps))
         for one in self.first:
             if not one.measured(linux.FIRST_PICTURE_SECONDS):
                 return one.why() if one.ended else "it said nothing"
@@ -336,8 +334,8 @@ class Session:
         return self.begun
 
     def start(self, number: int, shape: tuple[int, int], scaled: bool, changed=None) -> Share:
-        return Share(connected(self.address)[0], self.streams[number].node, self.fps, shape,
-                     scaled, changed)
+        return Share(connected(self.address)[0], self.streams[number], self.fps, shape, scaled,
+                     changed)
 
     def close(self) -> None:
         for one in self.first:

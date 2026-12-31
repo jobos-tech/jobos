@@ -34,6 +34,7 @@ from tests.test_front_x11_feeder import Encoder
 
 SIZE = 64, 48
 SCREEN = 0, 0, 640, 480
+STREAM = linux.Stream(46)
 HEAD = """
 import os, signal, struct, sys, time
 out = sys.stdout.buffer
@@ -84,10 +85,10 @@ class Case(unittest.TestCase):
         self.command, self.commands, self.sizes = streams(STILL), {}, []
         self.enterContext(mock.patch.object(gnome, "pipeline", self.pipeline))
 
-    def pipeline(self, _fd, node, _fps, size=None):
-        """The program for the stream `node`: its own one in `commands`, where it has one."""
+    def pipeline(self, _fd, stream, _fps, size=None):
+        """The program for a stream: its own one in `commands`, where it has one."""
         self.sizes.append(size)
-        found = self.commands.get(node, self.command)
+        found = self.commands.get(stream.node, self.command)
         return found(size) if callable(found) else found
 
 
@@ -96,7 +97,7 @@ class Pictures(Case):
 
     def share(self, body, *words, shape=None):
         self.command = streams(body, *words)
-        share = gnome.Share(os.open(os.devnull, os.O_RDONLY), 46, "10", shape)
+        share = gnome.Share(os.open(os.devnull, os.O_RDONLY), linux.Stream(46), "10", shape)
         self.addCleanup(share.close)
         return share
 
@@ -227,7 +228,7 @@ class Pictures(Case):
         reading, writing = os.pipe()
         os.close(writing)
         self.command = streams(f"os.fstat({reading}); form(64, 48); time.sleep(600)")
-        share = gnome.Share(reading, 46, "10")
+        share = gnome.Share(reading, linux.Stream(46), "10")
         self.addCleanup(share.close)
         self.assertEqual(share.measured(60), SIZE)
         self.assertRaises(OSError, os.fstat, reading)
@@ -254,22 +255,27 @@ class Streams(unittest.TestCase):
     @unittest.skipUnless(hasattr(socket, "send_fds"), "Windows hands no open file over")
     def test_a_feeder_gets_every_stream_with_its_place(self):
         for given in ([linux.Stream(46, SCREEN)], [linux.Stream(46)],
+                      [linux.Stream(46, None, 1234)],
                       [linux.Stream(46, SCREEN), linux.Stream(47, (640, 0, 64, 48))]):
             self.assertEqual(self.handed(lambda to, given=given: linux.send_remote(
                 to, os.open(os.devnull, os.O_RDONLY), given)), given)
 
     @unittest.skipUnless(hasattr(socket, "send_fds"), "Windows hands no open file over")
     def test_and_the_one_of_a_holder_from_before_an_update(self):
-        def send(to):
-            fd = os.open(os.devnull, os.O_RDONLY)
-            socket.send_fds(to, [b"46"], [fd])
-            os.close(fd)
-        self.assertEqual(self.handed(send), [linux.Stream(46)])
+        for said, found in ((b"46", [linux.Stream(46)]),
+                            (b"[[46, [0, 0, 64, 48]], [47, null]]",
+                             [linux.Stream(46, (0, 0, 64, 48)), linux.Stream(47)])):
+            def send(to, said=said):
+                fd = os.open(os.devnull, os.O_RDONLY)
+                socket.send_fds(to, [said], [fd])
+                os.close(fd)
+            self.assertEqual(self.handed(send), found)
 
 
 class Pipeline(unittest.TestCase):
     def test_it_reads_as_the_other_one_does_and_leaves_the_pictures_as_they_are(self):
-        words, others = gnome.pipeline(7, 46, "15"), linux.pipeline(7, 46, "15", "3", "27", "fast")
+        words = gnome.pipeline(7, STREAM, "15")
+        others = linux.pipeline(7, STREAM, "15", "3", "27", "fast")
         # But for the first picture, which the other one leaves out. Here it can stay, because a
         # picture has the time at which it comes, however many there are.
         others = " ".join(others).replace(" ! identity drop-buffer-flags=discont", "").split()
@@ -279,16 +285,17 @@ class Pipeline(unittest.TestCase):
             "!", "video/x-raw,format=NV12,colorimetry=bt709", "!", "gdppay",
             "!", "fdsink", "fd=1", "sync=false"])
         self.assertEqual(
-            gnome.pipeline(7, 46, "15", (640, 480)),
+            gnome.pipeline(7, STREAM, "15", (640, 480)),
             [*words[:same - 2], "!", "videoscale", "!", "video/x-raw,width=640,height=480",
              *words[same - 2:]])
 
     def test_the_words_without_which_a_reader_can_stay_behind(self):
         """As a live source it is late with every picture by the age of the first one, and begins
         with minutes of copies where its own clock jumps."""
-        self.assertEqual(" ".join(gnome.pipeline(7, 46, "15")).split(" ! video/x-raw,")[0], (
+        self.assertEqual(" ".join(gnome.pipeline(7, STREAM, "15")).split(" ! video/x-raw,")[0], (
             "gst-launch-1.0 -q pipewiresrc fd=7 path=46 do-timestamp=true keepalive-time=100 "
-            "stream-properties=props,stream.is-live=false "
+            "stream-properties=props,stream.is-live=false,node.dont-fallback=true,"
+            "node.dont-reconnect=true "
             "! videorate skip-to-first=true max-duplication-time=1000000000"))
 
     def test_no_time_is_filled_with_copies_of_an_old_picture(self):
@@ -299,7 +306,7 @@ class Pipeline(unittest.TestCase):
         for element in ("concat", "videotestsrc", "videorate", "videoconvert", "gdppay"):
             if subprocess.run(["gst-inspect-1.0", "--exists", element]).returncode:
                 self.skipTest(f"needs GStreamer's {element}")
-        after_the_source = gnome.pipeline(0, 0, 10)
+        after_the_source = gnome.pipeline(0, STREAM, 10)
         parts = []
         for count, seconds in ((1, 900), (20, 915)):
             parts += ["videotestsrc", f"num-buffers={count}",

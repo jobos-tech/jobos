@@ -40,7 +40,7 @@ class Apart(shared.Case):
                 found[f"X11 through a feeder, {encoder}"] = self.forced(capture)
         capture.session = ("5", "wayland")
         asked = capture.feeder_command()
-        pipeline = " ".join(linux.pipeline(3, 5, *asked[asked.index("feed") + 2:]))
+        pipeline = " ".join(linux.pipeline(3, linux.Stream(5), *asked[asked.index("feed") + 2:]))
         found["Wayland"] = int(re.search(r"key-int-max=(\d+) ", pipeline)[1]) / cfg["fps"]
         full_hd = windows.Monitor("", (0, 0, 1920, 1080), True, 0)
         for module, screen in ((macos, {"shape": (0, 1920, 1080)}),

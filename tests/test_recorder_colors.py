@@ -132,7 +132,7 @@ class TheFilmOf(unittest.TestCase):
         for element in ("rawvideoparse", "videorate", "videoconvert", "x264enc", "h264parse"):
             if subprocess.run(["gst-inspect-1.0", "--exists", element]).returncode:
                 self.skipTest(f"needs GStreamer's {element}")
-        feeder = linux.pipeline(0, 0, 10, 5, 28, "veryfast")
+        feeder = linux.pipeline(0, linux.Stream(0), 10, 5, 28, "veryfast")
         feeder[feeder.index("pipewiresrc"):feeder.index("!")] = [
             "fdsrc", "fd=0", "!", "rawvideoparse", "format=bgrx", f"width={WIDTH}",
             f"height={HEIGHT}", "framerate=10/1"]
@@ -151,12 +151,12 @@ class TheFilmOf(unittest.TestCase):
             screen.write(SCREEN * 3)
             screen.seek(0)
             given = os.dup(screen.fileno())
-        command = gnome.pipeline(given, 0, "10")
+        command = gnome.pipeline(given, linux.Stream(0), "10")
         command[command.index("pipewiresrc"):command.index("!")] = [
             "fdsrc", f"fd={given}", "!", "rawvideoparse", "format=bgrx", f"width={WIDTH}",
             f"height={HEIGHT}", "framerate=10/1"]
         with mock.patch.object(gnome, "pipeline", return_value=command):
-            share = gnome.Share(given, 0, "10")
+            share = gnome.Share(given, linux.Stream(0), "10")
         self.addCleanup(share.close)
         with share.changed:
             self.assertTrue(share.changed.wait_for(lambda: share.count or share.ended, 30))

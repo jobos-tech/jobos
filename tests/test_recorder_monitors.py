@@ -109,17 +109,32 @@ class TheKernel(Kernel):
 
 
 class PipeWire(unittest.TestCase):
-    def says(self, printed, **how):
-        """What a stream shows, where `pw-dump` prints that."""
+    def says(self, printed, asked=monitors.shown, **how):
+        """What a stream shows, or its serial number, where `pw-dump` prints that."""
         done = subprocess.CompletedProcess([], 0, printed, "")
         with mock.patch.object(subprocess, "run", return_value=done, **how) as ran:
-            shown = monitors.shown(46)
+            shown = asked(46)
         self.assertEqual(ran.call_args.args[0], ["pw-dump", "46"])
         return shown
 
     @staticmethod
     def node(name):
         return json.dumps([{"id": 46, "info": {"props": {"media.name": name}}}])
+
+    def test_the_stream_of_a_screen_tells_its_serial_number_and_nothing_else_does(self):
+        def told(number=1234, kind=monitors.OF_A_SCREEN, node=46):
+            return {"id": node, "info": {"props": {"object.serial": number, "media.class": kind}}}
+        # The second is printed because that is its serial number.
+        for printed in [told()], [told(), told(46, node=99)], [told(46, node=99), told()]:
+            with self.subTest(printed):
+                self.assertEqual(self.says(json.dumps(printed), monitors.serial), 1234)
+        for printed in ([told(kind="Video/Source")], [told(kind=None)], [told(None)],
+                        [told("1234")], [told(46, node=99)], []):
+            with self.subTest(printed):
+                self.assertIsNone(self.says(json.dumps(printed), monitors.serial))
+        for error in FileNotFoundError(2, "it is not there"), subprocess.TimeoutExpired("it", 2):
+            with self.subTest(error):
+                self.assertIsNone(self.says("", monitors.serial, side_effect=error))
 
     def test_a_stream_of_kwin_names_the_monitor_or_the_part_of_the_desktop(self):
         self.assertEqual(self.says(self.node("kwin-screencast-DP-3")), "DP-3")

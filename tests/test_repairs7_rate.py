@@ -33,7 +33,8 @@ class PicturesASecond(shared.Case):
         fed = capture.feeder_command()[-1]
         capture.session = ("5", "wayland")
         asked = capture.feeder_command()
-        pipeline = " ".join(their.linux.pipeline(3, 5, *asked[asked.index("feed") + 2:]))
+        pipeline = " ".join(their.linux.pipeline(
+            3, their.linux.Stream(5), *asked[asked.index("feed") + 2:]))
         [encoded] = re.findall(r"framerate=(\d+)/1 ", pipeline)
         [apart] = re.findall(r"key-int-max=(\d+) ", pipeline)
         return {"grab": (after(grab, "-framerate"), after(grab, "-g")), "fed": fed,

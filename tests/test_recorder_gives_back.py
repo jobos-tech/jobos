@@ -167,7 +167,7 @@ class Raw(test_recorder_gnome.Program):
         return []
 
     def share(self):
-        share = gnome.Share(os.open(os.devnull, os.O_RDONLY), 46, "10")
+        share = gnome.Share(os.open(os.devnull, os.O_RDONLY), linux.Stream(46), "10")
         self.addCleanup(share.close)
         self.assertTrue(until(lambda: share.count))
         return share

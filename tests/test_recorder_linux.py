@@ -27,7 +27,7 @@ from unittest import mock
 
 from jobos import files, ring
 from jobos.client import recorder
-from jobos.client.recorder import gnome_extension, linux, supervisor
+from jobos.client.recorder import gnome, gnome_extension, linux, supervisor
 from jobos.client.recorder.permissions import Permissions
 
 GIVEN = {"waiting": "answer"}
@@ -254,7 +254,7 @@ class OnEverySystem(unittest.TestCase):
         self.assertIsNone(self.capture.feeder_command("audio"))
 
     def test_the_pipeline_carries_the_recorders_settings(self):
-        command = " ".join(linux.pipeline(7, 46, "15", "3", "27", "veryfast"))
+        command = " ".join(linux.pipeline(7, linux.Stream(46), "15", "3", "27", "veryfast"))
         for part in ("pipewiresrc fd=7 path=46 do-timestamp=true keepalive-time=100",
                      "max-duplication-time=1000000000 ! video/x-raw,framerate=15/1",
                      "x264enc speed-preset=veryfast tune=zerolatency",
@@ -264,11 +264,22 @@ class OnEverySystem(unittest.TestCase):
                      "fdsink fd=1 sync=false"):
             self.assertIn(part, command)
 
+    def test_a_stream_with_a_serial_number_is_named_by_that_and_by_nothing_else(self):
+        """The other number can belong to a camera a moment after the stream has ended."""
+        for pipeline in (linux.pipeline(7, linux.Stream(46, None, 1234), "15", "3", "27", "fast"),
+                         gnome.pipeline(7, linux.Stream(46, None, 1234), "15")):
+            self.assertEqual(pipeline[2:5], ["pipewiresrc", "fd=7", "target-object=1234"])
+            self.assertFalse([word for word in pipeline if word.startswith("path=")])
+            # And PipeWire gives it no other source where that one is not there or ends.
+            [properties] = [word for word in pipeline if word.startswith("stream-properties=")]
+            self.assertLessEqual({"node.dont-fallback=true", "node.dont-reconnect=true"},
+                                 set(properties.split(",")))
+
     def test_only_on_kde_does_the_pipeline_see_to_an_even_size(self):
         for desktop, even in (("kde", True), ("gnome", False)):
             with self.subTest(desktop), \
                     mock.patch.object(linux, "desktops", return_value=[desktop]):
-                command = " ".join(linux.pipeline(7, 46, "15", "3", "27", "veryfast"))
+                command = " ".join(linux.pipeline(7, linux.Stream(46), "15", "3", "27", "veryfast"))
             self.assertIs(f"framerate=15/1 ! videoscale method=0 ! {linux.EVEN} ! videoconvert"
                           in command, even)
             self.assertIs("framerate=15/1 ! videoconvert" in command, not even)
@@ -277,10 +288,11 @@ class OnEverySystem(unittest.TestCase):
         """A picture has the time of the presentation before it there. Without one of the words the
         film is late by as long as the screen had been still, or ahead by it, or lacks the last
         change before a rest, which only the repeat after a tenth of a second brings."""
-        command = " ".join(linux.pipeline(7, 46, "15", "3", "27", "veryfast"))
+        command = " ".join(linux.pipeline(7, linux.Stream(46), "15", "3", "27", "veryfast"))
         self.assertEqual(command.split(" ! video/x-raw,")[0], (
             "gst-launch-1.0 -q pipewiresrc fd=7 path=46 do-timestamp=true keepalive-time=100 "
-            "stream-properties=props,stream.is-live=false ! identity drop-buffer-flags=discont "
+            "stream-properties=props,stream.is-live=false,node.dont-fallback=true,"
+            "node.dont-reconnect=true ! identity drop-buffer-flags=discont "
             "! videorate skip-to-first=true max-duplication-time=1000000000"))
         self.assertTrue(command.endswith(" ! fdsink fd=1 sync=false async=false"))
 
@@ -1588,6 +1600,7 @@ class PortalSession(Desktop):
         """The portal can stand still over that question for minutes, and with it every program
         that asks the portal for something. A socket of this test stands for PipeWire's."""
         self.portal.session = "/session"
+        self.pipewire_tells("Stream/Output/Video")
         received = []
 
         def two_feeders_connect():
@@ -1596,25 +1609,54 @@ class PortalSession(Desktop):
                 with ours, theirs:
                     self.server.accept.return_value = (ours, None)
                     self.glib.io_add_watch.call_args.args[3]()
-                    fd, node = linux.receive_remote(theirs)
+                    fd, stream = linux.receive_remote(theirs)
                     with os.fdopen(fd, "rb") as connection:
                         # As the one that the portal gives. PipeWire's library reads it so.
                         self.assertFalse(os.get_blocking(connection.fileno()))
                         with pipewire.accept()[0] as end:
                             end.sendall(content)
-                        received.append((node, connection.read()))
+                        received.append((stream, connection.read()))
 
         self.loop.run.side_effect = two_feeders_connect
-        with socket.socket(socket.AF_UNIX) as pipewire:
-            pipewire.bind(str(self.root / "runtime" / "pipewire-0"))
-            pipewire.listen()
-            self.assertEqual(self.portal.serve(self.server, 46), "stop")
-        self.assertEqual(received, [(46, b"one"), (46, b"two")])
+        with self.pipewire() as pipewire:
+            self.assertEqual(self.portal.serve(self.server, [linux.Stream(46)]), "stop")
+        # The other programs of the person are on that connection too, with their cameras, and one
+        # of them can have the number 46 as soon as this stream has ended.
+        there = linux.Stream(46, None, 1234)
+        self.assertEqual(received, [(there, b"one"), (there, b"two")])
+        self.assertEqual((self.facts / "asked").read_text(), "46\n", "one look for all of them")
         self.assertEqual(self.cast.OpenPipeWireRemote.call_count, 0)
 
+    def pipewire(self):
+        """A socket of this test in PipeWire's usual place."""
+        there = socket.socket(socket.AF_UNIX)
+        there.bind(str(self.root / "runtime" / "pipewire-0"))
+        there.listen()
+        return there
+
+    def pipewire_tells(self, kind):
+        """What PipeWire says of the object with the number 46, and that it was asked."""
+        self.fact("stream", json.dumps([{"id": 46, "info": {"props": {
+            "media.class": kind, "object.serial": 1234}}}]))
+        self.program("pw-dump", 'echo "$*" >> asked; cat stream')
+
     def test_without_a_socket_of_pipewire_there_the_portal_gives_the_connection(self):
+        self.pipewire_tells("Stream/Output/Video")
+        self.connected_by_the_portal()
+
+    def test_and_so_it_does_where_the_stream_has_no_number_that_is_given_once(self):
+        """Nothing else is on the connection of the portal, so its number is enough there."""
+        for tells in ("", "Video/Source"):
+            with self.subTest(tells), self.pipewire():
+                if tells:
+                    self.pipewire_tells(tells)
+                self.connected_by_the_portal()
+            (self.root / "runtime" / "pipewire-0").unlink()
+
+    def connected_by_the_portal(self):
         # File descriptors really cross a socket here; there is no listener and no PipeWire.
         self.portal.session = "/session"
+        self.cast.OpenPipeWireRemote.reset_mock()
         received = []
 
         def two_feeders_connect():
@@ -1630,13 +1672,13 @@ class PortalSession(Desktop):
                     # The holder keeps no copy of a connection it has given away.
                     with self.assertRaises(OSError):
                         os.fstat(reading)
-                    fd, node = linux.receive_remote(theirs)
+                    fd, stream = linux.receive_remote(theirs)
                     with os.fdopen(fd, "rb") as connection:
-                        received.append((node, connection.read()))
+                        received.append((stream, connection.read()))
 
         self.loop.run.side_effect = two_feeders_connect
-        self.assertEqual(self.portal.serve(self.server, 46), "stop")
-        self.assertEqual(received, [(46, b"one"), (46, b"two")])
+        self.assertEqual(self.portal.serve(self.server, [linux.Stream(46)]), "stop")
+        self.assertEqual(received, [(linux.Stream(46), b"one"), (linux.Stream(46), b"two")])
         self.assertEqual(self.cast.OpenPipeWireRemote.call_count, 2)
 
 
@@ -1664,7 +1706,7 @@ class Feeder(Desktop):
 
         with mock.patch.object(subprocess, "Popen", launch), \
                 mock.patch.object(linux.select, "select", wait):
-            code = linux.encode(self.fd, 46, "15", "3", "27", "veryfast",
+            code = linux.encode(self.fd, linux.Stream(46), "15", "3", "27", "veryfast",
                                 time.monotonic() + patience, out)
         [self.gstreamer] = started
         return code, out.getvalue()
@@ -1684,7 +1726,7 @@ class Feeder(Desktop):
         self.assertEqual(self.encode(30), (0, b"encoded"))
         started = (self.facts / "started").read_text().split()
         self.assertEqual(
-            started, linux.pipeline(self.fd, 46, "15", "3", "27", "veryfast")[1:])
+            started, linux.pipeline(self.fd, linux.Stream(46), "15", "3", "27", "veryfast")[1:])
 
     def test_a_stream_without_a_first_byte_has_a_deadline_and_an_exit_code_of_its_own(self):
         self.assertEqual(linux.FIRST_PICTURE_SECONDS, 20)
@@ -2022,9 +2064,9 @@ class HolderProgram(unittest.TestCase):
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as feeder:
             feeder.settimeout(20)
             feeder.connect(str(self.address))
-            fd, node = linux.receive_remote(feeder)
+            fd, stream = linux.receive_remote(feeder)
         with os.fdopen(fd, "rb") as connection:
-            self.assertEqual((node, connection.read()), (46, b"stream"))
+            self.assertEqual((stream, connection.read()), (linux.Stream(46), b"stream"))
         return holder
 
     def test_an_interrupt_from_the_terminal_ends_a_serving_holder_as_a_request_to_stop_does(self):
@@ -2088,7 +2130,7 @@ if "stopped" in sys.argv[2:]:
 with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
     server.bind(sys.argv[1])
     server.listen()
-    print(portal.serve(server, 46), flush=True)
+    print(portal.serve(server, [linux.Stream(46)]), flush=True)
 """
 
 
@@ -2144,9 +2186,9 @@ class HolderLoop(unittest.TestCase):
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as feeder:
             feeder.settimeout(20)
             feeder.connect(address)
-            fd, node = linux.receive_remote(feeder)
+            fd, stream = linux.receive_remote(feeder)
         with os.fdopen(fd, "rb") as connection:
-            self.assertEqual((node, connection.read()), (46, b"stream"))
+            self.assertEqual((stream, connection.read()), (linux.Stream(46), b"stream"))
         holder.send_signal(signal.SIGHUP)
         self.assertEqual(self.outcome(holder), "reopen")
 
@@ -2306,7 +2348,7 @@ class FeederPipeline(Encoders):
         Sixty pictures go in, and the first one is left out. Fifty-nine come out of GStreamer 1.26
         and sixty out of 1.28.
         """
-        after_the_source = linux.pipeline(0, 0, 30, 0.5, 28, "veryfast")
+        after_the_source = linux.pipeline(0, linux.Stream(0), 30, 0.5, 28, "veryfast")
         after_the_source = after_the_source[after_the_source.index("!"):]
         return subprocess.check_output(
             ["gst-launch-1.0", "-q", "videotestsrc", "num-buffers=60", "!",
