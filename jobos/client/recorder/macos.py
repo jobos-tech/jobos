@@ -591,6 +591,7 @@ class Capture(shared.Capture):
 
     def set_environment(self, env):
         self.users.give(env)
+        env[shared.PAUSE_FLAG] = str(self.pause)
 
     def sound_users(self):
         """As the application has seen them beside the sound (`Sound.tell`). One that was built
@@ -611,6 +612,8 @@ class Capture(shared.Capture):
                 pairing.pause(self.pause)
         elif code == NO_PICTURE and writer == "video":
             self.error = "macOS gave no picture of the screen."
+        elif writer == "audio":
+            shared.say_why(self.audio, code)
 
     def report(self, segments):
         report = super().report(segments)
@@ -748,8 +751,13 @@ def main(argv):
         signal.signal(asked, lambda *_: end(STOPPED if sound and sound.stopped() else 0))
     out = sys.stdout.buffer
     if sound:
-        shared.interleave(sound.sides, out, clock)
-        return 0
+        ending = shared.Ending(lambda: session_state()[1])
+        if not ending.look():
+            threading.Thread(target=ending.watch, args=(threading.Event(),), daemon=True).start()
+            shared.interleave(sound.sides, out, clock, ended=lambda: ending.code)
+        # The pause can be that of a deletion, which the person's stop outlasts. At a lock macOS can
+        # have ended the stream (`Capture.feeder_exit`).
+        return STOPPED if ending.code == shared.PAUSED and sound.stopped() else ending.code
     app, (width, height, fps) = argv[1], map(int, argv[2:5])
     parts = list(itertools.takewhile(lambda word: word != "front", argv[5:]))
 

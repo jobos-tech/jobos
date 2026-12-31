@@ -64,8 +64,8 @@ from typing import NamedTuple, Sequence
 
 from jobos.client import recorder
 from jobos.client.recorder import calls, screens, shared
-from jobos.client.recorder.shared import (CANNOT_GRAB, LOCKED, NO_PICTURE, PAUSED, QUALITY, RATE,
-                                          Part, Together, feed_screen)
+from jobos.client.recorder.shared import (CANNOT_GRAB, NO_PICTURE, QUALITY, RATE, Part, Together,
+                                          feed_screen)
 
 WINDOWS = sys.platform == "win32"
 
@@ -80,9 +80,6 @@ and each session has names of its own, so every person who is logged in can have
 
 BELOW_NORMAL = 0x00004000
 """BELOW_NORMAL_PRIORITY_CLASS."""
-
-ASK_SECONDS = 0.5
-"""How often the feeder of the sound asks whether it has to end (`must_end`)."""
 
 TURNS = {0: "", 1: ",transpose=clock", 2: ",hflip,vflip", 3: ",transpose=cclock"}
 """The filter that sets a picture of `ddagrab` upright, by the quarter turns of the screen.
@@ -626,7 +623,7 @@ class Capture(shared.Capture):
 
     def feeder_exit(self, code, writer="video"):
         """A writer ended by itself, and its feeder with `code`. That of the sound ends so at a lock
-        and at a pause (`feed_sound`), which is no failure. The rest is about the video writer.
+        and at a pause (`shared.Ending`). The rest is about the video writer.
 
         A feeder whose grabbing program could not begin makes the next one read the screen
         the other way, and so do two in a row that got no picture (`TWICE_SECONDS`). Of the main
@@ -641,9 +638,7 @@ class Capture(shared.Capture):
         to have done so `HANGS_SECONDS` later.
         """
         if writer != "video":
-            if code in (LOCKED, PAUSED):
-                gate = "locked" if code == LOCKED else "paused"
-                self.audio.stop(f"recording was not allowed ({gate})")
+            shared.say_why(self.audio, code)
             return
         if code in (NO_PICTURE, CANNOT_GRAB) and self.asked:
             # It could not have a picture. What a first feeder was to find out, the next one is to.
@@ -1252,52 +1247,25 @@ def device_enumerator():
 
 def feed_sound(out) -> int:
     """Write both sides of the sound to `out` until the reader is gone, the computer has slept, the
-    screen is locked or recording is paused, and tell the recorder meanwhile who else uses the sound
-    (`tell_users`). Returns the exit code, `LOCKED` for a lock and `PAUSED` for a pause.
-
-    The recorder ends the sound at either as well, but it can hang then. While other programs take
-    every processor, Windows took up to 23 seconds to open a file that had just been written. What
-    is said in front of a locked computer or during a pause is not to be in the sound."""
-    pause = os.environ.get(shared.PAUSE_FLAG)
-    if code := must_end(pause):
-        return code         # started by a pass that had looked before it came to that
+    screen is locked or recording is paused (`shared.Ending`), and tell the recorder meanwhile who
+    else uses the sound (`tell_users`). Returns the exit code."""
+    ending = shared.Ending(lambda: session_state()[1])
+    if ending.look():
+        return ending.code
     dll("ole32").CoInitializeEx(None, 0)        # COINIT_MULTITHREADED
     enumerator = device_enumerator()
-    users, over, codes = calls.Handed.of_feeder(os.environ), threading.Event(), []
+    users, over = calls.Handed.of_feeder(os.environ), threading.Event()
     near = Microphone(enumerator, asked=bool(users))
-    threading.Thread(target=see_the_end, args=(pause, codes, over), daemon=True).start()
+    threading.Thread(target=ending.watch, args=(over,), daemon=True).start()
     if users:
         # A look that goes on at the end of the feeder ends with its process.
         threading.Thread(target=tell_users, args=(users, over, near), daemon=True).start()
     try:
         shared.interleave([Outputs(enumerator), near], out, follow_every=FOLLOW_SECONDS,
-                          running=running, ended=lambda: bool(codes))
+                          running=running, ended=lambda: ending.code)
     finally:
         over.set()
-    return codes[0] if codes else 0
-
-
-def must_end(pause: str | None) -> int:
-    """The exit code with which the feeder of the sound has to end at this moment, 0 while it goes
-    on. `pause` is the path of the flag of a pause, None where no recorder has told it.
-
-    Every flag counts, also that of a deletion and one whose time is over: the recorder judges what
-    it says, and removes such a one before it starts a feeder. Here the flag is not opened, for the
-    reason that `feed_sound` gives."""
-    if session_state()[1]:
-        return LOCKED
-    return PAUSED if pause and os.path.exists(pause) else 0
-
-
-def see_the_end(pause, codes, over) -> None:
-    """Put the exit code into `codes` once the feeder of the sound has to end (`must_end`), unless
-    `over` is set before. A thread of it does that, because the loop that reads the devices waits
-    for nothing (`shared.interleave`), and the answer for the lock comes from another process of
-    Windows."""
-    while not over.wait(ASK_SECONDS):
-        if code := must_end(pause):
-            codes.append(code)
-            return
+    return ending.code
 
 
 def tell_users(users, over, near) -> None:

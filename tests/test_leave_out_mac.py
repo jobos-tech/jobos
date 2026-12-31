@@ -1389,13 +1389,17 @@ class TheFeeder(unittest.TestCase):
             program, noted = Path(directory, "JobOS"), Path(directory, "noted")
             program.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" >"{noted}"\nexit 5\n')
             program.chmod(0o755)
-            for own in (["screen", "64", "48", "10"], ["sound"]):
+            # The one of the sound asks first whether the screen is locked. Here it is open.
+            open_screen = ("import sys\nfrom jobos.client.recorder import macos\n"
+                           "macos.session_state = lambda: (True, False)\n"
+                           "macos.end(macos.main(sys.argv[1:]))")
+            for own, run in ((["screen", "64", "48", "10"], ["-m", "jobos.client.recorder.macos"]),
+                             (["sound"], ["-c", open_screen])):
                 for words in ([], ["front", f"{directory}/a directory"]):
                     with self.subTest(own=own, words=words):
                         done = subprocess.run(
-                            [sys.executable, "-B", "-m", "jobos.client.recorder.macos", own[0],
-                             str(program), *own[1:], *words], cwd=ROOT, stdin=subprocess.DEVNULL,
-                            capture_output=True, timeout=60)
+                            [sys.executable, "-B", *run, own[0], str(program), *own[1:], *words],
+                            cwd=ROOT, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
                         self.assertEqual(done.returncode, macos.STOPPED, done.stderr)
                         self.assertEqual(noted.read_text().splitlines(), [*own, *words])
 

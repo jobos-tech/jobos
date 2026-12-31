@@ -1477,7 +1477,7 @@ class Sound(unittest.TestCase):
                 happens()
             if len(written) == 60:
                 raise BrokenPipeError
-        with mock.patch.object(W, "ASK_SECONDS", asks), \
+        with mock.patch.object(shared, "ASK_SECONDS", asks), \
                 mock.patch.object(W, "running", time.monotonic):
             return W.feed_sound(mock.Mock(write=write)), len(written) == 60
 

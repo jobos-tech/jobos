@@ -909,7 +909,8 @@ class Lookout:
     disk is busy. So the module is asked at the end of each wait between two passes as well.
 
     A film that runs needs none of it, because its feeder looks for the lock itself
-    (`shared.feed_screen`)."""
+    (`shared.feed_screen`). On Windows and on a Mac that of the sound does so as well
+    (`shared.Ending`), because the recorder can be held up between two of these looks."""
 
     def __init__(self, ask: Callable[[], bool] = lambda: False,
                  end: Callable[[], None] = lambda: None) -> None:

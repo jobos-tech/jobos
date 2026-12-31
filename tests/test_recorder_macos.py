@@ -274,6 +274,20 @@ class Supervised(unittest.TestCase):
         self.now += 5
         self.assertEqual(self.tick()["error"], "")
 
+    def test_a_sound_that_ended_at_a_lock_or_a_pause_has_not_failed(self):
+        """The log names it where the next one starts, as after a pass that has seen it."""
+        for code, why in ((shared.LOCKED, "recording was not allowed (locked)"),
+                          (shared.PAUSED, "recording was not allowed (paused)"), (1, None)):
+            with self.subTest(code):
+                self.audio.ended = None
+                self.capture.feeder_exit(code, "audio")
+                self.assertEqual(self.audio.ended, why)
+
+    def test_the_feeder_is_told_where_the_flag_of_a_pause_is(self):
+        env = {}
+        self.capture.set_environment(env)
+        self.assertEqual(env[shared.PAUSE_FLAG], self.cfg["pause_path"])
+
     def test_a_stop_in_the_menu_bar_is_a_pause_but_a_lock_is_not(self):
         paused = self.root / "paused"
         for session, pause in (((True, True), False), ((True, False), True)):
@@ -406,6 +420,14 @@ class Feeders(unittest.TestCase):
     WIDTH, HEIGHT = 64, 48
     SIZE = 64 * 48 * 3 // 2
 
+    def feeder(self, *words):
+        """The command of a feeder before a screen that is open, wherever the test runs."""
+        return [sys.executable, "-c", "import sys\n"
+                "from jobos.client.recorder import macos\n"
+                "macos.main_screen = lambda: (1, 64, 48, 1.0)\n"
+                "macos.session_state = lambda: (True, False)\n"
+                "macos.end(macos.main(sys.argv[1:]))", *words]
+
     def program(self, script, data):
         """A program that stands in for the application, and the data it writes."""
         directory = tempfile.TemporaryDirectory()
@@ -460,7 +482,7 @@ class Feeders(unittest.TestCase):
                                self.sound())
         stereo = array.array("h")
         with tempfile.TemporaryDirectory() as elsewhere, \
-                subprocess.Popen(recorder.helper("macos", "sound", program), cwd=elsewhere,
+                subprocess.Popen(self.feeder("sound", program), cwd=elsewhere,
                                  env=recorder.helper_environment(dict(os.environ)),
                                  stdout=subprocess.PIPE) as feeder:
             self.addCleanup(feeder.kill)
@@ -490,7 +512,7 @@ class Feeders(unittest.TestCase):
                                self.sound())
         heard, far = [], 0
         with tempfile.TemporaryDirectory() as elsewhere:
-            feeder = subprocess.Popen(recorder.helper("macos", "sound", program), cwd=elsewhere,
+            feeder = subprocess.Popen(self.feeder("sound", program), cwd=elsewhere,
                                       env=recorder.helper_environment(dict(os.environ)),
                                       stdout=subprocess.PIPE, start_new_session=True)
             try:
@@ -511,13 +533,67 @@ class Feeders(unittest.TestCase):
                 feeder.stdout.close()
         self.assertEqual(feeder.returncode, macos.STOPPED)
 
+    def feeds_sound(self, happens, asks=0.01, ends="exit 0"):
+        """The exit code of a sound feeder for which that `happens` with its third write, and
+        whether its reader was gone by then, which it is after sixty. It `asks` every so many
+        seconds, and its application `ends` so."""
+        self.application, written = self.program(f'#!/bin/sh\n: > "$0.ran"\n{ends}\n', b""), []
+
+        def write(data):
+            written.append(data)
+            if len(written) == 3:
+                happens()
+            if len(written) == 60:
+                raise BrokenPipeError
+        with mock.patch.object(macos.signal, "signal"), \
+                mock.patch.object(macos, "session_state", lambda: (True, self.locked)), \
+                mock.patch.object(shared, "ASK_SECONDS", asks), \
+                mock.patch.object(macos.sys, "stdout",
+                                  types.SimpleNamespace(buffer=mock.Mock(write=write))):
+            return macos.main(["sound", self.application]), len(written) == 60
+
+    def flag(self):
+        """Where the flag of a pause would be, of which the feeder is told."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        flag = Path(directory.name, "paused")
+        self.enterContext(mock.patch.dict(os.environ, {shared.PAUSE_FLAG: str(flag)}))
+        return flag
+
+    def test_the_sound_feeder_ends_by_itself_at_a_lock_and_at_a_pause(self):
+        """The recorder can be waiting for something else at that moment."""
+        self.locked, flag = False, self.flag()
+        self.assertEqual(self.feeds_sound(flag.touch), (shared.PAUSED, False))
+        flag.unlink()
+        self.assertEqual(self.feeds_sound(lambda: setattr(self, "locked", True)),
+                         (shared.LOCKED, False))
+
+    def test_behind_either_it_starts_no_application(self):
+        self.locked, flag = True, self.flag()
+        self.assertEqual(self.feeds_sound(self.fail, asks=3600), (shared.LOCKED, False))
+        self.assertFalse(Path(f"{self.application}.ran").exists())
+        self.locked = False
+        flag.touch()
+        self.assertEqual(self.feeds_sound(self.fail, asks=3600), (shared.PAUSED, False))
+        self.assertFalse(Path(f"{self.application}.ran").exists())
+
+    def test_a_stop_of_the_person_is_told_also_at_the_pause_of_a_deletion(self):
+        """It outlasts that one, and nobody else knows of it. At a lock macOS can have ended the
+        stream."""
+        flag = self.flag()
+        for self.locked, code in ((False, macos.STOPPED), (True, shared.LOCKED)):
+            with self.subTest(code), mock.patch.object(macos.Sound, "keep"), \
+                    mock.patch.object(macos.Sound, "stopped", return_value=True):
+                flag.touch()
+                self.assertEqual(self.feeds_sound(self.fail, asks=3600), (code, False))
+
     def test_a_sound_feeder_that_is_told_to_stop_tells_that_the_person_had_stopped_it(self):
         """It looks at the application in each of its turns, and the stream can have ended since."""
         self.assertFalse(macos.Sound("one that it has not started yet").stopped())
         for ends, code in (("exit 5", macos.STOPPED), ("exit 1", 0), ("exec sleep 30", 0)):
             program = self.program(f'#!/bin/sh\necho $$ > "$0.pid"\n{ends}\n', b"")
             with self.subTest(ends), tempfile.TemporaryDirectory() as elsewhere:
-                feeder = subprocess.Popen(recorder.helper("macos", "sound", program), cwd=elsewhere,
+                feeder = subprocess.Popen(self.feeder("sound", program), cwd=elsewhere,
                                           env=recorder.helper_environment(dict(os.environ)),
                                           stdout=subprocess.DEVNULL, start_new_session=True)
                 try:
@@ -535,18 +611,13 @@ class Feeders(unittest.TestCase):
     def test_nobody_waits_for_an_application_that_still_ends_its_stream(self):
         """macOS gets time for that. The recorder closes its file meanwhile, nothing that the
         application still writes reaches it, and the next file begins beside it."""
-        of_the_screen = ("import sys\nfrom jobos.client.recorder import macos\n"
-                         "macos.main_screen = lambda: (1, 64, 48, 1.0)\n"
-                         "macos.session_state = lambda: (True, False)\n"
-                         "sys.exit(macos.main(sys.argv[1:]))")
         for kind, data in (("sound", self.sound()[:20]), ("screen", bytes(self.SIZE))):
             with self.subTest(kind):
                 program = self.program('#!/bin/sh\ntrap "" PIPE\nuntil [ -e "$0.over" ]; do\n'
                                        'cat "$0.data"; echo >> "$0.turns.$$"; sleep 0.02\n'
                                        'done 2>&-\nrm "$0.turns.$$"\n', data)
-                command = recorder.helper("macos", "sound", program)
-                if kind == "screen":
-                    command = [sys.executable, "-c", of_the_screen, kind, program, "64", "48", "9"]
+                size = ["64", "48", "9"] if kind == "screen" else []
+                command = self.feeder(kind, program, *size)
                 there = Path(program).parent
                 self.addCleanup(self.wait_for, lambda at=there: not list(at.glob("*.turns.*")))
                 self.addCleanup(Path(f"{program}.over").touch)
@@ -594,7 +665,7 @@ class Feeders(unittest.TestCase):
         with tempfile.TemporaryDirectory() as elsewhere, tempfile.TemporaryFile() as said:
             # A group of its own, so that the script can be ended with it: unlike the
             # application, the script does not watch the feeder and end when it does.
-            feeder = subprocess.Popen(recorder.helper("macos", "sound", program), cwd=elsewhere,
+            feeder = subprocess.Popen(self.feeder("sound", program), cwd=elsewhere,
                                       env=recorder.helper_environment(dict(os.environ)),
                                       stdout=subprocess.PIPE, stderr=said,
                                       start_new_session=True)

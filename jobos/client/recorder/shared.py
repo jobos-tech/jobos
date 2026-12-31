@@ -55,6 +55,9 @@ because recording has been paused."""
 PAUSE_FLAG = "JOBOS_PAUSE_FLAG"
 """The variable that tells the feeder of the sound where the flag of a pause is."""
 
+ASK_SECONDS = 0.5
+"""How often the feeder of the sound asks whether it has to end (`Ending`)."""
+
 SLEPT_SECONDS = 5.0
 """A feeder ends where the computer has slept for longer than this from one round of its loop to the
 next. The supervisor then starts a new segment, so that the name of a file still says when its
@@ -177,6 +180,15 @@ def stop_writers(*writers) -> None:
     running = [writer for writer in writers if writer.proc or writer.feeder]
     if running:
         running[0].stop(others=running[1:])
+
+
+def say_why(sound, code: int | None) -> None:
+    """Have the log name the lock or the pause at the next start of the writer `sound`, where its
+    feeder has ended for one of them (`Ending`), as after a pass that has seen it. That is no
+    failure. `code` is the feeder's exit code."""
+    why = {LOCKED: "locked", PAUSED: "paused"}.get(code)
+    if why:
+        sound.stop(f"recording was not allowed ({why})")
 
 
 def read(path: Path | str) -> dict:
@@ -505,6 +517,40 @@ class Rounds:
 
 
 # The sound feeder.
+
+class Ending:
+    """Whether the feeder of the sound has to end, because the screen is locked or recording is
+    paused. What is said then is not to be in the sound.
+
+    The recorder ends the sound at either as well, but it can be held up at that moment. While other
+    programs take every processor, Windows took up to 23 seconds to open a file for it that had just
+    been written.
+
+    `locked` says whether the screen is locked. Where the flag of a pause is, the environment says
+    (`PAUSE_FLAG`), and without that word only `locked` is asked. Every flag counts, also that of a
+    deletion and one whose time is over: the recorder judges what it says, and removes such a one
+    before it starts a feeder. Here the flag is not opened, because it has just been written too."""
+
+    def __init__(self, locked) -> None:
+        self.locked, self.pause = locked, os.environ.get(PAUSE_FLAG)
+        self.code = 0           # the exit code of the feeder, once it has to end
+
+    def look(self) -> int:
+        """Ask once, before the feeder opens a device: a pass that had looked before it came to that
+        can have started it."""
+        if self.locked():
+            self.code = LOCKED
+        elif self.pause and os.path.exists(self.pause):
+            self.code = PAUSED
+        return self.code
+
+    def watch(self, over: threading.Event) -> None:
+        """Ask again and again, until the feeder has to end or `over` is set. That is for a thread
+        of its own, because the loop that reads the devices waits for nothing (`interleave`)."""
+        while not over.wait(ASK_SECONDS):
+            if self.look():
+                return
+
 
 def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_every=2.0,
                running=time.monotonic, wall=time.time, ended=lambda: False):
