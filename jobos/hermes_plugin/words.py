@@ -117,7 +117,7 @@ def activity(settings: dict, args: dict) -> dict:
 
 def _application(args: dict) -> str | None:
     """The part of an application's name in the arguments, and None where there is none."""
-    return str(args.get("application") or "").strip() or None
+    return tools._text(args, "application") or None
 
 
 def _about(app: str | None, answer: bytes) -> dict:
@@ -262,7 +262,7 @@ def _alone(server: Server, query: dict, together: list[dict]) -> dict[str, list]
 def _looked_for(server: Server, args: dict) -> tuple[Clock, list[dict], tuple, dict]:
     """What both searches make of their arguments: the clock, the pairings of the job, the stretch
     that was asked for, and the query for the server."""
-    words = str(args.get("words") or "").strip()
+    words = tools._text(args, "words")
     if not words:
         raise No("`words` is what to look for: a name, a number or a part of one.")
     clock = clock_of(server)

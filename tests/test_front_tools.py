@@ -40,6 +40,7 @@ class Narrowed(Noting, BothWays):
         self.answering()
         for tool, what, args in TOOLS:
             for application, asked in (("calc", ["calc"]), (" Libre Office ", ["Libre Office"]),
+                                       (["Libre", "Office"], ["Libre Office"]),
                                        (7, ["7"]), ("", None), (" ", None), (None, None)):
                 with self.subTest(tool=tool, application=application):
                     del self.queries[:]

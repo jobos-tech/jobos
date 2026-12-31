@@ -99,7 +99,7 @@ def recall(settings: dict, args: dict) -> dict:
             raise No("`days` is a whole number from 1 to 366.")
         since = int(time.time()) - days * 24 * 3600
     server = server_of(settings)
-    asked = {"words": str(args.get("words") or "").strip() or None, "kind": kind, "since": since}
+    asked = {"words": tools._text(args, "words"), "kind": kind, "since": since}
     # A kind that only the one of the two has asks for that one alone.
     found = (json.loads(server.about_job("notes", **asked, limit=LISTED))
              if kind is None or kind in KINDS else None)

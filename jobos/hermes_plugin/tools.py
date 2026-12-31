@@ -593,6 +593,19 @@ def _number(value: object) -> int:
         return 0
 
 
+def _text(args: dict, name: str) -> str:
+    """What the argument `name` gives a search to look for, and nothing where it gives nothing.
+
+    A model gives a list of words now and then where a text is asked for, and means these words. The
+    list's own text, with its brackets and quotes, stands nowhere: an answer about that reads as if
+    nobody had ever said them."""
+    given = args.get(name)
+    words = given if isinstance(given, list) else [given]
+    if not all(word is None or isinstance(word, (str, int, float)) for word in words):
+        raise No(f"`{name}` is {given!r}, and has to be a text or a list of words.")
+    return " ".join(filter(None, (str(word).strip() for word in words if word is not None)))
+
+
 def _moment(text: str, name: str, clock: Clock) -> float:
     """Seconds since 1970 for the date and time in the argument `name`, by the clock or with an
     offset of its own. One that comes twice is refused without its offset.

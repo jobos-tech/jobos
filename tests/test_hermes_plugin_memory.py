@@ -591,6 +591,10 @@ class Recall(Memory):
 
         self.assertEqual(titles(words="OFFICE"), ["Saturday", "Who signs"])
         self.assertEqual(titles(words="  office   manager "), ["Who signs"])
+        self.assertEqual(titles(words=["office", "manager"]), ["Who signs"])
+        self.assertEqual(titles(words=[]), ["Saturday", "Who signs", "Who signed"])
+        self.assertEqual(titles(words={"all": "office"}), {
+            "error": "`words` is {'all': 'office'}, and has to be a text or a list of words."})
         self.assertEqual(titles(kind="fact"), ["Who signs", "Who signed"])
         self.assertEqual(titles(kind=" day "), ["Saturday"])
         self.assertEqual(titles(days=7), ["Saturday", "Who signs"])

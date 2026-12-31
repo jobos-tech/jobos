@@ -69,6 +69,8 @@ class TheQuestion(Searched):
                 ({"words": "found stock"}, {"words": ["found stock"]}),
                 ({"words": 'Caf\u00e9 100% & "1" + 1'}, {"words": ['Caf\u00e9 100% & "1" + 1']}),
                 ({"words": 20817}, {"words": ["20817"]}),
+                ({"words": ["found", "stock"]}, {"words": ["found stock"]}),
+                ({"words": [" found stock ", "", None, 20817]}, {"words": ["found stock 20817"]}),
                 ({"from": local(T)}, {"start": [str(T)]}),
                 ({"to": local(T)}, {"end": [str(T)]}),
                 ({"from": local(T) + ".5", "to": local(T + 1) + ".000"},
@@ -217,7 +219,11 @@ NO_WORDS = "`words` is what to look for: a name, a number or a part of one."
 NO_NEXT = "`next` is a word that an answer to the same search gave"
 REFUSED = (
     *(row("no word is given", NO_WORDS, args)
-      for args in ({}, {"words": None}, {"words": ""}, {"words": " \t\n"})),
+      for args in ({}, {"words": None}, {"words": ""}, {"words": " \t\n"}, {"words": []},
+                   {"words": ["", " ", None]})),
+    row("the words are neither a text nor a list of words",
+        "`words` is [['found'], 'stock'], and has to be a text or a list of words.",
+        {"words": [["found"], "stock"]}),
     *(row(f"`{name}` is no moment", NO_MOMENT.replace("`at`", f"`{name}`").format("teatime"),
           {"words": "qf", name: "teatime"}) for name in ("from", "to")),
     *(row("`from` is not before `to`",
