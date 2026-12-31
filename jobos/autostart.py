@@ -119,6 +119,7 @@ import math
 import os
 import plistlib
 import re
+import stat
 import subprocess
 import sys
 import threading
@@ -126,7 +127,7 @@ import time
 from pathlib import Path
 from typing import Callable, Iterator
 
-from jobos import files, logfile, paths, programs
+from jobos import files, logfile, own_files, paths, programs
 
 ROLES = ("server", "client")
 
@@ -1132,8 +1133,20 @@ class _Launchd:
             files.write_atomic(self.path, wanted)
         # launchd makes the log, but not the directory it is in.
         paths.prepare(paths.dirs())
+        self.close_log()
         if start:
             _do("launchctl", "bootstrap", self.domain, str(self.path))
+
+    def close_log(self) -> None:
+        """Make the log before launchd does, which makes one that every account can read, and close
+        one that it has made. A role that starts looks only through a directory that is open to
+        others (`own_files.close_to_others`). What cannot be closed stays as it is, as there."""
+        log = paths.dirs().state / f"{self.role}.log"
+        with contextlib.suppress(OSError):
+            if not os.path.lexists(log):
+                files.write_atomic(log, b"", private=True)
+            elif own_files.of_this_account(log, stat.S_ISREG):
+                os.chmod(log, 0o600)
 
     def alive(self) -> bool | None:
         """Whether the process that launchd started is alive. launchd gives the agent's

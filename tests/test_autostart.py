@@ -13,6 +13,7 @@ import json
 import os
 import plistlib
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -141,9 +142,13 @@ if tool == "launchctl":
             done(0, f"{words[1]} = {{\n\tactive count = 1\n{said}}}")
         done(113, complaint=f"Could not find service \"{label}\" in domain for user gui")
     if verb == "bootstrap":
-        label = plistlib.loads(Path(words[2]).read_bytes())["Label"]
+        agent = plistlib.loads(Path(words[2]).read_bytes())
+        label, log = agent["Label"], Path(agent["StandardOutPath"])
         if label in kept["loaded"]:
             done(5, complaint="Bootstrap failed: 5: Input/output error")
+        os.umask(0o022)         # that of launchd, which makes the log and no directory for it
+        if log.parent.is_dir():
+            log.open("a").close()
         put(kept["loaded"], label, True)
         done()
     if verb == "bootout":
@@ -912,6 +917,22 @@ class Launchd(Fixture):
         with self.copy(self.tmp / "a new copy"):
             autostart.on("server")
             self.assertTrue(paths.dirs().state.is_dir())
+
+    @unittest.skipUnless(os.name == "posix", "mode bits are a POSIX matter")
+    def test_the_log_is_closed_to_the_other_accounts(self):
+        """launchd makes one that everybody can read where there is none, and an earlier JobOS has
+        left such a one. What a link leads to is the person's."""
+        state, theirs = paths.dirs().state, self.tmp / "theirs"
+        for path in (state / "client.log", theirs):
+            path.write_text("what it said\n", encoding="utf-8")
+            path.chmod(0o644)
+        for role in ("server", "client"):
+            autostart.on(role)
+        (state / "icon.log").symlink_to(theirs)
+        autostart._way("icon").install(start=False, active=False)
+        self.assertEqual([(stat.S_IMODE(path.stat().st_mode), path.read_text(encoding="utf-8"))
+                          for path in (state / "server.log", state / "client.log", theirs)],
+                         [(0o600, ""), (0o600, "what it said\n"), (0o644, "what it said\n")])
 
     def test_without_ffmpeg_the_path_is_the_systems_own(self):
         """An ffmpeg that the settings name by its path is not looked for in a directory."""
