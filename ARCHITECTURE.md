@@ -1760,6 +1760,14 @@ GET  /v1/owner/jobs/<job>/questions       what the job's agent was asked on the 
                                           answers, and why it cannot be asked now
 POST /v1/owner/jobs/<job>/questions       have the agent asked
 POST /v1/owner/jobs/<job>/questions/stop  end the question of a number
+GET  /v1/owner/jobs/<job>/bot             the job's bot in Telegram: how it stands, its people and
+                                          who wrote to it, without its token
+POST /v1/owner/jobs/<job>/bot/connect     take the token of a bot and wait for its owner
+POST /v1/owner/jobs/<job>/bot/wrote       ask Telegram who has pressed Start
+POST /v1/owner/jobs/<job>/bot/owner       say which of them the person is
+POST /v1/owner/jobs/<job>/bot/cancel      wait for nobody any more
+POST /v1/owner/jobs/<job>/bot/role        give somebody a role on it, or take them off
+POST /v1/owner/jobs/<job>/bot/disconnect  take it away
 GET  /v1/owner/jobs/<job>/search?words=...
                                           when words stood on the recorded screens
 GET  /v1/owner/jobs/<job>/said?words=...  when words were said in the job's meetings
@@ -4198,6 +4206,65 @@ not the one behind them, and those before a moment that is still to come, stand 
 link. A page that only reads is refused the question and the stop, and has neither the buttons nor
 hidden ones.
 
+### The bot
+
+A job can have a bot in Telegram (`jobos/server/bot/`), which a person makes for it with Telegram's
+@BotFather. It runs in the server's process. No other part of JobOS needs it, and one that does not
+work holds up nothing.
+
+The server asks Telegram for what was written (`getUpdates`), with a request that Telegram holds for
+up to 50 seconds. The other way, on which Telegram calls the server, needs an address that the whole
+internet reaches, and a server of JobOS has none. The requests are made with the standard library
+(`telegram.py`). The token of the bot is a part of the address of each request, so every error is
+masked before it is raised, and the error of the library is not attached to it. It lies in a file of
+the state directory with the rights of a private one ([Rights of files](#rights-of-files)).
+
+What the bot shows comes from parts, each a `Feature` (`feature.py`): it has a button in the menu,
+says which role the button takes, and answers a press with a `Screen`. It gets a `Desk` (`desk.py`),
+with which it tells the people something, shows one of them something or asks them. A further part
+is such a class and a line in `run.py`. It knows neither Telegram's limits nor who is on the bot,
+and it cannot write to anybody else. Text and marks are kept apart up to the request, so nothing
+that somebody else wrote is taken for markup.
+
+| Role | What takes at least this role | Whom they let in and take off |
+|---|---|---|
+| Owner | making admins, handing the bot over | everybody else |
+| Admin | People, the switches | subscribers and maintenance |
+| Subscriber | whatever shows the record | nobody |
+| Maintenance only | Ping, and being told that nothing is recorded | nobody |
+
+`people.py` has the one list of them and the one rule of who may change whom (`may_change`). The
+role is looked up at every press, because an old message keeps its buttons, and for every message
+when it goes out. Data of a button that no part has does nothing.
+
+**What comes in is done once at the most.** Before an update is handled the records say that its
+handling began, and after it which one is the next (`bots.py`). An update whose handling had begun
+when the server ended is not handled again: nobody can say how far it came, and the person is told
+that. Each press has a thread, and is answered after two seconds even where its work goes on, which
+stops the wheel on the button.
+
+**What goes out waits in the records** (`desk.Outbox`) with a key, the role that it takes and the
+moment from which nobody needs it. A key that is there is not told again, so a server that starts
+anew neither repeats a message nor loses it. That a message goes to somebody is written down before
+it is sent, and taken back where it certainly did not leave. So one that may have arrived is not
+sent a second time. Two messages to one person keep their order, with a second between them as
+Telegram asks, and whoever has blocked the bot is sent nothing until they write again. A deletion
+takes the words of the messages of the job that wait, because nobody can say of which time they were
+made. Those that say whether a computer records stay.
+
+**That nothing is recorded** (`outages.py`) goes by the word that the server has for a computer
+(`timeline.state`) and by the marks in its report for a track that does not grow. A pause, a locked
+screen and a computer that is not heard from are none. The recorder and the uploader of a computer
+are one program, so a recorder that ended by itself sends no report, and only the server's own
+computer can be asked whether one runs (`present.Present.has_ended`). It is counted in looks, every
+fifteen seconds, so the time in which the server's computer slept does not count.
+
+**A bot has no owner before somebody says "that is me".** The command keeps the token in its memory
+until then. From the page it takes several requests, and the server has the bot in its memory
+between them (`connecting.Begun`), for a quarter of an hour. No thread waits at Telegram for it,
+because of two that ask at once Telegram refuses one, and the server's own reader begins right after
+it.
+
 ### The page
 
 The server shows what it recorded on a page of its own, at `/`. The page shows one job in one of its
@@ -4255,8 +4322,8 @@ expects answers that the older server does not give.
 
 `page.js` is the entry module: it signs in, asks the server, writes the address and has the player.
 No other file has the key or sends a request. `timeline.js`, `work.js`, `search.js`, `ask.js`,
-`tasks.js`, `memory.js`, `settings.js`, `computers.js`, `variables.js`, `usage.js` and `reads.js`
-are the views. `answer.js` makes the elements of an answer of the agent.
+`tasks.js`, `memory.js`, `settings.js`, `computers.js`, `telegram.js`, `variables.js`, `usage.js`
+and `reads.js` are the views. `answer.js` makes the elements of an answer of the agent.
 Each exports `init`, `show` and `leave`, and gets
 from `page.js` one object with all that it may call. `common.js` has what several files use, and
 `clock.js` alone reads a clock and writes times. A further view is a file with those three
@@ -6158,5 +6225,6 @@ Speech recognition, which is heavy, then runs only on the stretches that were fo
 | The work on the page | built: a view of the server's page that says what a day went to, gives the hours of a week or of a month as a table that can be copied, shows one piece of work over its days, and has the buttons with which a person gives time a name, corrects what was named and takes each change back; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with the made-up recordings of one day in the records of a server that a test starts: a title was changed, a stretch was named and a day was opened from the table with the keyboard alone, and nothing was wider than a window of 360 pixels in Chrome and of 500 in Firefox; tried there in that Firefox with a real server, which read an hour and a quarter of made film with Tesseract 5.5.0: the page and `jobos server work` gave the same stretches and lengths, two that were named on the page stood in the command's list, a title that the command changed stood on the page, and a deletion of ten minutes took them out of both; not yet tried: with the recordings of a real recorder, in the hands of a person, the copied table in a program for spreadsheets, a screen reader, Safari and Edge, and anything on macOS or Windows |
 | What agents have read | built: a line of the server for each answer that gave an agent something of a job, the command `jobos server reads`, the view Read by agents of the server's page, the agents that the plan of a deletion names, and the switch that keeps the pictures of the screens from agents; tried on Debian 13 with a real server, its commands and `jobos mcp`, which a script opened under the name of Claude Code, and with the view in Chrome 159 and Firefox ESR 153 without a window: what seven tools gave stood in the list with the time that it was of, and no word of the two searches did; a day showed what was read of it on three other days, and a line led to its stretch on the timeline; while the switch was off, neither the tool nor a script with the owner token was given a picture; the question of a deletion named three agents, and their lines were there after it; and the list was cleared on the page; the lines of the ten weeks before that day were made for the test; not yet tried: a model that reads through these tools, a Hermes with the plugin that names itself, an agent other than the script, the view in the hands of a person, a screen reader, Safari and Edge, and anything on macOS or Windows |
 | Questions to the agent | built: a view of the server's page with a field for a question to the job's Hermes agent, the answers under it, what the agent has read so far, a button that ends a question, and a sentence for each way in which no answer comes; tried on Debian 13 with Xfce with a stock Hermes Agent 1.1.2 and OpenAI's `gpt-6.2-sol`, beside a server that ran as a service: seven questions about an hour of a made desktop were answered in 3 to 15 seconds, the longest while Hermes's gateway was not running, and the second knew the first; asked for the color of a window, the agent said that it has the words of the screen alone; `/ping` and `/restart`, typed as questions, reached a program in the place of the provider's API and ran no command of Hermes; in Firefox ESR one was asked with the mouse and one with the keyboard, and a time in an answer led to its picture; a restart of the server in the middle of a question ended the turn in Hermes's gateway, which ran on; the chat was deleted with the command of the view, and the next question began another one; the sentences for a missing sign-in, a missing network, an agent without the plugin and one of another job were seen there, and those for a refused key, a plan and a credit that are used up and too many requests with a program in the place of the provider's API; the view was looked at in Chrome 159 without a window at 1,440 and at 360 pixels in both color schemes; questions about invented meetings were asked there since the server puts words of its own before each; not yet tried: macOS and Windows, a sign-in to a plan, another model, a question about a message, a screen reader |
+| The bot in Telegram | built: a bot of the person's own for each job, connected with `jobos server bot connect` or on the server's page, with a menu, four roles, Status and Ping, a message when a computer records nothing and when it records again, a switch for each kind of message, and the interface through which another part shows and tells something there ([The bot](#the-bot)); its tests have a small server in the place of Telegram, and the view of the page was driven in Chrome on Debian; not yet tried: Telegram itself, Windows and macOS |
 | Memory on the page | built: a view of the server's page that lists a job's statements with the words that each rests on, finds words in them and in the facts among the notes, has the buttons by which the person accepts, corrects, withdraws and brings back a statement, and makes one text for a chat of up to forty of them; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with a real server, with three meetings and a document that were made for the test, and with 97 statements, 45 of which `jobos server statement add` wrote and 52 a script over HTTP as an agent would: words were looked for and the quotes of a document and of a meeting opened with the keyboard, one statement and those of a meeting were accepted, one was withdrawn with a double click, brought back and corrected, and each of these had its line in `jobos server changes`; one that a command wrote meanwhile stood in the list at the next press of a button; two were put into a text for a chat, which was the one that `jobos server statement chat` printed, and what was pasted after Copy was that text; the time of a statement led to its moment on the timeline, and the way back to the statement; in Chrome a word that was composed as an input method does it was asked for once it was whole; the view was shown in a window 500 pixels wide, in a dark color scheme, after the sign-in that only reads, and for a job without a memory; not yet tried: statements that an agent wrote in a real job, the view in the hands of a person, a real input method, a screen reader, Safari and Edge, and anything on macOS or Windows |
 | Memory | built: the server keeps notes of five kinds for each job in its records and serves them at the owner's addresses, with `jobos server brief` and `jobos server note` as the person's commands for them; the list of a job's meetings says of each whether the notes hold a record of it and whether that record is of the words the meeting has now, or of its sound where the record names no words; the server says when the record of a meeting is due, also while the meeting may still go on, and hands the meeting to one agent alone; the plugin's tools find, read and write notes, and its daily pass writes the records of meetings and days; no note is forgotten by its age, no earlier text of a note is kept, and nothing limits how many a job has; the two commands were tried on Debian 13 with GNOME 48, on macOS 27.2 and on Windows 11, there with files that Windows PowerShell 5.1 wrote; a Hermes agent with a model used the plugin's tools for notes on Debian 13 with Xfce: it wrote a fact that it was asked to keep and answered from it in a later chat, and its daily pass wrote the records of three meetings and of the days; handing out a meeting whose record is due was tried on Debian 13 with the built-in recognizer, read speech that arrived in real time and two programs in the place of an agent: a call of 21 minutes was handed out four minutes after its last word, one that paused for six minutes was handed out in the pause and again when the server took it for over, and only one of the two programs got it each time; not yet tried with an agent on macOS or Windows |

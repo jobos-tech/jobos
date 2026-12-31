@@ -13,9 +13,10 @@ nobody touches the keys or the mouse. On macOS a display that sleeps counts as a
 recorder whose settings name the capture module of a package records what that module was made for,
 and the module decides whether somebody has to be logged in for it. The recordings go to the server
 the computer is paired with and to nowhere else: JobOS has no service of its own, and nothing in it
-sends data to anyone but that server. If you have agreed to it, JobOS also asks GitHub once a day
-whether there is a newer one, and that request holds nothing about you ([What JobOS asks
-GitHub](#what-jobos-asks-github)).
+sends data to anyone but that server. Only where you connect a bot in Telegram, what the bot shows
+goes through Telegram ([What Telegram gets](#what-telegram-gets)). If you have agreed to it, JobOS
+also asks GitHub once a day whether there is a newer one, and that request holds nothing about you
+([What JobOS asks GitHub](#what-jobos-asks-github)).
 
 With several screens, macOS, Windows and Linux with X11 record all of them, in one picture, and
 Wayland the one that you share in the dialog, or on GNOME, with [JobOS's
@@ -790,8 +791,9 @@ to the owner of the server:
 A deletion does not reach everything. These can stay:
 
 - **What has left JobOS:** what an agent or an AI provider has kept of an answer, a message about a
-  meeting or a reply that was sent to you, a picture, a video file or a copy that a person saved,
-  and what a package keeps for itself, such as a recognizer or a pass.
+  meeting or a reply that was sent to you, what a bot in Telegram has sent, a picture, a video file
+  or a copy that a person saved, and what a package keeps for itself, such as a recognizer or a
+  pass.
   Before `jobos server delete` asks, it names the agents that have read some of that time and says
   how often. A recorded computer is told numbers alone: `jobos client delete` says in its question
   and at its end how many agents have read some of that time, and how many titles of pieces of work
@@ -887,6 +889,19 @@ The words of the screens in a deleted stretch, recordings of an earlier day and 
 several computers have not been tried. On Windows 11 only the last five minutes have been deleted,
 from [the icon's menu](icon.md), and never while another program had a recording open. With Xfce, on
 Debian 13, both commands were tried before their last changes and not since.
+
+## What Telegram gets
+
+Nothing, until you connect a bot of your own to a job ([A bot in Telegram](telegram.md)). From then
+on everything that the bot shows and everything that is written to it goes through Telegram, and
+Telegram can read it: the name of the job, the names of its computers and whether they record, who
+is on the bot and as what, and whatever else the bot shows in answer to a button. It goes to the
+people whom the owner and the admins of the bot let in, each by their role, and to nobody else.
+Telegram also learns the network address of your server.
+
+JobOS sends what somebody asked for by a button, and the kinds of message that are switched on under
+Settings in the bot. A deletion in JobOS takes the words out of the messages that wait to be sent,
+and does not reach what is in a chat already. That stays until somebody deletes it there.
 
 ## What JobOS asks GitHub
 

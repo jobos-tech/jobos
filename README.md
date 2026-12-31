@@ -83,11 +83,11 @@ there. What is recorded now shows within about ten minutes.
 - [Look at a day](docs/page.md): see the screen at any recorded moment, play it with sound, or
   choose a stretch of the day, watch that and save it as a video file.
 - [Read what was said in a meeting](docs/meetings.md), your own words apart from the others', and
-  find a word in all of your meetings.
+  find a word in all meetings.
 - [Find when words stood on a screen](docs/screen-words.md), and see that screen again.
 - See [what a day went to](docs/work.md), and [which applications were in
   front](docs/screen-words.md#which-application-was-in-front).
-- [Keep what is known about a job](docs/notes.md): what it is about, who is who, how things are done.
+- [Keep what is known about a job](docs/notes.md): what it is about, who is who.
 - [Keep what was decided and promised](docs/memory.md), with the words each sentence rests on.
 - [Let an AI agent answer from the recordings and the notes](docs/agents.md): Hermes Agent, which
   can also write a record of each meeting and each day, or one that you use already. For Claude
@@ -98,7 +98,7 @@ there. What is recorded now shows within about ten minutes.
   keys that its programs read.
 - [Record several computers](docs/setup.md#more-computers), and keep the recordings on one.
 - [See at an icon whether it records](docs/icon.md), pause it there, and be told when nothing is
-  recorded.
+  recorded, [on your phone too, through Telegram](docs/telegram.md).
 - [Leave out applications, and websites or documents by their title](docs/leave-out.md). Password
   managers that JobOS knows are left out from the start on a Mac, Windows and Linux with X11, and on
   GNOME with Wayland from your next login.

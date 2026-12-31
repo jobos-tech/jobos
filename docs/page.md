@@ -27,8 +27,9 @@ you change them ([The variables of a job](job.md#the-variables-of-a-job)). AI us
 models of the job's agent took, for each day or hour ([What the agent's models
 took](agents.md#what-the-agents-models-took)). Read by agents lists what the agents of the job were
 given, and when ([What your agents have read](agents.md#what-your-agents-have-read)). Computers says
-what each computer does now. Settings shows what you have set for the job and lets you change it
-([What you set for a job](job.md#what-you-set-for-a-job)).
+what each computer does now. Telegram connects a bot of your own to the job, and has the people who
+may use it ([A bot in Telegram](telegram.md)). Settings shows what you have set for the job and lets
+you change it ([What you set for a job](job.md#what-you-set-for-a-job)).
 
 The page opens on the last twelve hours, so the call of an evening is still there after midnight. It
 shows their newest picture at once, from the computer that recorded last, and a day that you choose
@@ -387,27 +388,31 @@ dismisses it, or that opens it again. A reply can be copied all the same, and ne
 sent back. In Ask the field is off, and what was asked before can be read.
 A stretch has no button Download, the downloads are listed without buttons, Work has none
 that changes a name, no statement in Memory has a button that changes it, Settings shows what is set
-as text, Environment variables has the names and the descriptions alone, and Read by agents has no
-button that clears the list.
+as text, Environment variables has the names and the descriptions alone, Telegram shows the bot and
+its people without a control, and Read by agents has no button that clears the list.
 
 ```
 jobos server changes acme
 ```
 
 lists what was changed of the job, the newest first, with the time and the way: `page` for the page,
-`command` for a command in a terminal, `program` for a program that holds the owner token, and
-`server` for the server, when it has built a download. There is a line for each task that was
+`command` for a command in a terminal, `program` for a program that holds the owner token, `bot` for
+somebody who did it in the job's bot in Telegram, and `server` for the server, when it has built a
+download. There is a line for each task that was
 dismissed, done, taken or put to wait for somebody, or that a program closed because it needs no
 reply, for each two that were joined and each that was parted again, for each reply that was asked
 for or called wrong, for each chat of which you said what counts there, for each setting of the job
 that was set or cleared, for each of its variables that was added, changed or removed, for each
-statement that was accepted, corrected, withdrawn or brought back, and for each download that was
-asked for, built, canceled or deleted. Statements that were accepted together have one line with
+statement that was accepted, corrected, withdrawn or brought back, for each download that was asked
+for, built, canceled or deleted, for a bot in Telegram that was connected or disconnected, for each
+role on it that was given or taken, and for each of its kinds of message that was switched on or
+off. Statements that were accepted together have one line with
 their number, and so have replies whose words were forgotten, tasks of which it was forgotten what
 an agent had said, and the list of what agents have read when it is cleared. Each change of a piece
 of work has a line too, and the names that an agent gives to the time of a day have one together. A
-line names a task, a download and a piece of work by their numbers, a statement by its identifier
-and the others by their names, and holds no word of a task or of a statement, no title and no value.
+line names a task, a download and a piece of work by their numbers, a statement by its identifier,
+somebody on the bot by the number that Telegram has for them, and the others by their names. It
+holds no word of a task or of a statement, no title and no value.
 Without a job the command lists the changes of every job. It gives the newest 50, or as many as
 `--limit` says, up to 1000. What was deleted is in a list of its own, in which a deletion by the
 name of an application has an entry for each stretch that it took ([Deleting a

@@ -20,6 +20,7 @@ first hour is like. The guide has everything else, a page for each topic:
 - [What is left out of the recording](leave-out.md): password managers, private windows of some
   browsers, and what else you name
 - [JobOS's icon](icon.md): what it shows, its menu and its notifications
+- [A bot in Telegram](telegram.md): on your phone, whether it records, and who else may see that
 
 For an agent that installs JobOS, and for whoever writes something that works with it:
 
