@@ -655,7 +655,7 @@ class ABrowserOnLinux(unittest.TestCase):
         self.tmp = Path(tmp.name)
         self.programs = self.tmp / "programs"
 
-    def show(self, waits=5.0, without=(), **programs):
+    def show(self, waits=5.0, without=(), term=None, **programs):
         """Whether a browser was started, and what was called for it, each once. `programs` are what
         there is on this computer, with `_` for `-`, and what each of them does: None is a file that
         is no program."""
@@ -668,6 +668,8 @@ class ABrowserOnLinux(unittest.TestCase):
             path.chmod(0o755)
         environment = {"PATH": str(self.programs), "DISPLAY": ":0", "HOME": str(self.tmp),
                        "JOBOS_HOME": str(self.tmp), "PYTHONDONTWRITEBYTECODE": "1"}
+        if term:
+            environment["TERM"] = term
         for name in without:
             del environment[name]
         done = subprocess.run([sys.executable, "-c", LAUNCHES, str(waits)], env=environment,
@@ -707,6 +709,15 @@ class ABrowserOnLinux(unittest.TestCase):
     def test_without_a_display_none_is_called(self):
         self.assertEqual(self.show(xdg_open="exit 0", gio="exit 0", without=("DISPLAY",)),
                          ("False", []))
+
+    def test_a_browser_for_a_terminal_is_none(self):
+        """Debian's installer brings `lynx` with a desktop. It gets no terminal here and ends at
+        once, so a login over SSH was told that the page opens in the browser."""
+        there = {"www_browser": "exit 0", "lynx": "exit 0", "w3m": "exit 0"}
+        self.assertEqual(self.show(**there, without=("DISPLAY",), term="xterm-256color"),
+                         ("False", []))
+        self.assertEqual(self.show(**there, xdg_open="exit 4", term="xterm-256color"),
+                         ("False", [f"xdg-open {self.ADDRESS}"]))
 
 
 class Command(unittest.TestCase):

@@ -721,10 +721,18 @@ def _start_a_browser(there: str) -> bool:
     """Hand the address to this computer's browser, and say whether one took it."""
     import webbrowser
 
-    for words in _LAUNCHERS:
-        with contextlib.suppress(webbrowser.Error):     # `webbrowser` does not use that one here
-            webbrowser.get(words[0])
-            webbrowser.register(words[0], None, _Launcher(words))
+    # The first question has `webbrowser` look for the browsers of this computer. Where TERM is set
+    # it takes one for a terminal too, such as `lynx`. That one ends here at once and without a
+    # failure, because it has no terminal.
+    term = os.environ.pop("TERM", None)
+    try:
+        for words in _LAUNCHERS:
+            with contextlib.suppress(webbrowser.Error):     # `webbrowser` has no use for it here
+                webbrowser.get(words[0])
+                webbrowser.register(words[0], None, _Launcher(words))
+    finally:
+        if term is not None:
+            os.environ["TERM"] = term
     return webbrowser.open(there)
 
 
