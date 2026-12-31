@@ -283,9 +283,9 @@ OPENS = """
 class Opens(Lately):
     """A page whose address names no moment. The studio recorded last, from 9:30 to 9:35, and its
     picture ended three seconds before its sound. The laptop recorded two days before as well, and
-    its last file was closed two seconds after its last picture. Of what it recorded from 10:00 to
-    10:05 only the sound has come so far, as of the day three days before. The desk had a meeting
-    and has no recording."""
+    its last file was closed as long after its last picture as a client lets it be
+    (`uploader.recording_end`). Of what it recorded from 10:00 to 10:05 only the sound has come so
+    far, as of the day three days before. The desk had a meeting and has no recording."""
 
     MOMENT = DAY + 9 * HOUR + 34 * 60 + 56
     SOUNDS = DAY + 10 * HOUR, DAY - 72 * HOUR
@@ -364,7 +364,8 @@ class Opens(Lately):
 
     @classmethod
     def cut(cls, path, offset, width, ffmpeg):
-        if Path(path).name == ring.segment_name("v", DAY - 24 * HOUR + 300) and offset >= 298:
+        if Path(path).name == ring.segment_name("v", DAY - 24 * HOUR + 300) \
+                and offset >= 300 - ring.LATE_SECONDS:
             return b""
         return super().cut(path, offset, width, ffmpeg)
 
@@ -395,7 +396,8 @@ class Opens(Lately):
     def test_a_day_opens_with_its_own_newest_moment(self):
         self.chooses(self.seen["day"], "studio", self.MOMENT)
         last = DAY - 24 * HOUR + 599
-        self.chooses(self.seen["before"], "laptop", last - 2, last, last - 1)
+        self.chooses(self.seen["before"], "laptop", last - ring.LATE_SECONDS,
+                     *(last - back for back in range(ring.LATE_SECONDS)))
         self.assertEqual([self.seen[name]["field"] for name in ("day", "before")],
                          ["2026-03-13", "2026-03-12"])
 

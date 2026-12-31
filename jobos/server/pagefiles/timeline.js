@@ -30,12 +30,10 @@ const REACH = 12 * 3600;
    end of up to this many seconds after the file's period (`LATE_SECONDS` of its timeline).
    Where the next pairing of a computer sent a file that the one before had left, the
    recordings of the two can overlap by as much. A file that begins up to this many seconds
-   after another one's end is the one that follows it. */
+   after another one's end is the one that follows it.
+   A client takes the moment at which a file was closed for its end, unless the last picture lies
+   more than this many seconds before it (`recording_end` of its uploader). */
 const LATE = 10;
-
-/* A recorder gives the program that writes a file up to this many seconds to close it, and takes
-   that moment for the end of the recording. So the last picture can lie as long before the end. */
-const CLOSES = 5;
 
 /* Where the transcript of a meeting stands, in words. */
 const STANDS = {
@@ -988,7 +986,7 @@ async function edge(client, at, way, own, offered = false) {
         : Math.min(to, stretch.endOf(files[files.length - 1])) - 1;
     }
   }
-  await choose(client, moment, !offered, way > 0 && files.length ? CLOSES : 0, offered);
+  await choose(client, moment, !offered, way > 0 && files.length ? LATE : 0, offered);
 }
 
 /* A button that says of a meeting when it was, how long, on which computer and where its transcript

@@ -12,13 +12,11 @@ tests are skipped.
 
 import itertools
 import json
-import re
 import unittest
 from pathlib import Path
 
 from jobos import ring
-from jobos.client.recorder import supervisor
-from jobos.server import page, timeline
+from jobos.server import timeline
 from tests.test_page2_bars import DAY, NOT_RECORDED, Driven, clock
 from tests.test_page_browser import chrome
 
@@ -180,6 +178,9 @@ class Edges(Driven):
 
     BUDGET = 400_000
 
+    # The last second of a file, and those before it that the page tries for a picture.
+    BACK = [f"12:04:{59 - back}" for back in range(ring.LATE_SECONDS + 1)]
+
     # The computer, from where, which key and whether with Shift, the moments of which a picture is
     # asked for, one after another, what the page says of the last of them, which is chosen, and the
     # pairing that is asked, where it is not the newest.
@@ -190,11 +191,10 @@ class Edges(Driven):
         ("laptop", "09:55:30", "ArrowLeft", False, ["09:04:56"], ""),
         ("laptop", "09:04", "ArrowDown", True, ["08:04:57"], ""),
         ("laptop", "08:04:30", "ArrowRight", False, ["09:00"], ""),
-        # A file that was closed five seconds after its last picture, and one that was later.
-        ("slow", "12:01", "End", False,
-         ["12:04:59", "12:04:58", "12:04:57", "12:04:56", "12:04:55", "12:04:54"], ""),
-        ("slower", "12:01", "End", False,
-         ["12:04:59", "12:04:58", "12:04:57", "12:04:56", "12:04:55", "12:04:54"], NOT_RECORDED),
+        # A file that was closed as long after its last picture as a client lets it be, and one that
+        # was closed a second later.
+        ("slow", "12:01", "End", False, BACK, ""),
+        ("slower", "12:01", "End", False, BACK, NOT_RECORDED),
         # Sound alone, a picture that is no longer kept, one of which nobody knows the end, a file
         # without a picture, and a computer that recorded nothing.
         ("phone", "13:01", "Home", False, ["13:00"], NOT_RECORDED),
@@ -231,8 +231,8 @@ class Edges(Driven):
                 ("laptop", "09:55", "10:00", ("09:55", "10:00")),
                 ("laptop", "10:00", "10:05", ("10:00", "10:04:59")),
                 ("laptop", "10:05", "10:10", None),
-                ("slow", "12:00", "12:05", ("12:00", "12:05"), 295),
-                ("slower", "12:00", "12:05", ("12:00", "12:05"), 294),
+                ("slow", "12:00", "12:05", ("12:00", "12:05"), 300 - ring.LATE_SECONDS),
+                ("slower", "12:00", "12:05", ("12:00", "12:05"), 299 - ring.LATE_SECONDS),
                 ("phone", "13:00", "13:05", None),
                 ("old", "14:00", "14:05", ("14:00", "14:05")),
                 ("cut", "15:00", "15:05", ("15:00", None), 300),
@@ -407,10 +407,6 @@ class Edges(Driven):
                 self.assertAlmostEqual(step["at"], clock(moment),
                                        delta=0 if name == "home" else self.seen["pixel"] + 1)
                 self.assertEqual((step["many"], step["says"], step["picture"]), (many, "", True))
-
-    def test_the_page_and_the_recorder_have_one_measure_of_how_long_a_file_takes_to_close(self):
-        self.assertEqual(re.findall(r"const CLOSES = (\d+);", page.file("timeline.js").decode()),
-                         [str(supervisor.STOP_SECONDS)])
 
     def test_where_the_server_does_not_say_it_the_last_second_is_chosen(self):
         step = self.shown(self.seen["none"])
