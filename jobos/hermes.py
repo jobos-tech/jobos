@@ -655,8 +655,13 @@ def _out_of_hermes(hermes: Hermes, agent: dict) -> tuple[list[str], list[str], b
     """
     home, job = Path(agent["home"]), hermes_plugin.evening.NAME
     settings_file = home / "config.yaml"
-    gateways = _gateways(agent)
+    gateways = _noted_gateways(agent)
     restarts = " and ".join(f"`{by_hand(name, 'gateway restart')}`" for name in gateways)
+    stays = "" if _ends_by_itself(gateways.get("default", {})) else (
+        " JobOS ends no gateway, also none that it had started for the records, because a "
+        "messenger can hang on it. Where you need it for nothing else, "
+        f"`{by_hand('default', 'gateway stop')}` ends it, and "
+        f"`{by_hand('default', 'gateway uninstall')}` ends its start at login.")
     steps = (
         (("plugins", "disable", PLUGIN), "No plugin named",
          f"The JobOS plugin is switched off in the Hermes agent at {home}, which Hermes notes "
@@ -665,7 +670,8 @@ def _out_of_hermes(hermes: Hermes, agent: dict) -> tuple[list[str], list[str], b
             "started from now on has none. A gateway that still answers with them has none after "
             f"{restarts}." + (" One that was started in a terminal runs from then on in the "
                               "terminal in which that is typed."
-                              if any(map(_can_have_a_terminal, gateways.values())) else "")
+                              if any(_can_have_a_terminal(noted["pid"])
+                                     for noted in gateways.values()) else "") + stays
             if restarts else
             "A session or a gateway that is started from now on has none of the JobOS tools."),
          f"The JobOS plugin is still switched on in the Hermes agent at {home}, and its files "
@@ -719,12 +725,17 @@ def _noted_gateways(agent: dict) -> dict[str, dict]:
 
 
 def runs_in_background(agent: dict) -> bool:
-    """Whether Hermes looks at the scheduled jobs of this agent, and is there to stay. For a chat
-    it starts a gateway where none runs, which looks at them too. That one ends by itself after a
-    while, or with the session of the person, and nothing starts it again but another chat."""
+    """Whether Hermes looks at the scheduled jobs of this agent, and is there to stay."""
     noted = _noted_gateways(agent).values()
     return hermes_plugin.following.has_scheduler(Path(agent["home"])) and not (
-        noted and all("--idle-exit" in (each.get("argv") or ()) for each in noted))
+        noted and all(map(_ends_by_itself, noted)))
+
+
+def _ends_by_itself(noted: dict) -> bool:
+    """Whether this gateway does not stay. For a chat Hermes starts one where none runs, which
+    looks at the scheduled jobs too. It ends after a while, or with the session of the person, and
+    nothing starts it again but another chat. The same holds where none is noted."""
+    return not noted or "--idle-exit" in (noted.get("argv") or ())
 
 
 def _can_have_a_terminal(pid: int) -> bool:

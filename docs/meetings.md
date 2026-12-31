@@ -142,8 +142,8 @@ meeting for over all the same, because a voice channel in which you stay is one 
 a computer does not see its calls, the server waits until nobody has said a word for five minutes,
 or until the meeting is over. That is so on Linux where `pactl` is older than 16, and for a call on
 a telephone beside the computer. When the server hands the meeting out, Hermes Agent writes the
-record and sends it to you, where you have [named a place for
-it](agents.md#the-record-of-each-meeting). Otherwise it comes with the [daily
+record where you have [said yes to that](agents.md#the-record-of-each-meeting), and sends it to you
+where you have named a place for it. Otherwise the record comes with the [daily
 pass](agents.md#the-daily-pass).
 
 Where more words can come, the last line says so:

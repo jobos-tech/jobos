@@ -4,7 +4,7 @@ import re
 import unittest
 from pathlib import Path
 
-from jobos import hermes_plugin, hermes_records
+from jobos import hermes, hermes_plugin, hermes_records
 from jobos.hermes_plugin import following
 from jobos.server import records
 
@@ -41,6 +41,11 @@ class Documents(unittest.TestCase):
         self.says(self.told, "A server from before the question is asked once an hour.")
         self.assertLessEqual(following.EVERY_SECONDS, 30)
         self.says(self.guide, "A gateway that runs goes by such a change within half a minute.")
+        self.assertEqual((following.HELD_SECONDS, following.AGAIN_SECONDS), (3600, 15 * 60))
+        self.says(self.told, "asks for no other in the hour after that run, or in the 15 minutes "
+                             "after it where")
+        self.says(self.guide, "JobOS tries it again after an hour, and after a quarter of an hour "
+                              "where the agent's settings or accounts were changed since.")
 
     def test_the_numbers_of_the_server(self):
         self.assertEqual((records.TRY_SECONDS, records.TRIES, records.RECENT),
@@ -49,6 +54,9 @@ class Documents(unittest.TestCase):
                               "given to another one, three times in all.",
                   "one that ended more than 24 hours before the agent could ask for it")
         self.says(self.status, "A meeting of the last 24 hours has no record after three runs.")
+        self.assertEqual(records.PASS_SECONDS, 14 * 24 * 3600)
+        self.says(self.status, "because no run could begin or bring one within 24 hours. Those of "
+                               "the last fourteen days stand in a line of their own")
 
     def test_the_names_of_the_code(self):
         self.says(self.told, f"`{following.NAME}`", f"the skill `{following.SKILLS[0]}`",
@@ -69,10 +77,21 @@ class Documents(unittest.TestCase):
         self.says(self.guide, "a few minutes after the meeting's end")
 
     def test_what_is_off_until_the_person_says_so(self):
-        self.says(self.guide, "Nothing of this happens until you have named a place.",
-                  "Without a terminal it asks nothing and turns nothing on")
+        self.says(self.guide, "Nothing of this happens until you have said so.", "Enter is a no.",
+                  "Without a terminal and without options nothing is asked and nothing turned on")
         self.assertFalse(following.is_on(hermes_plugin.SETTINGS["records"]))
         self.assertEqual(following.place(hermes_plugin.SETTINGS["deliver"]), "")
+
+    def test_the_question_has_the_hour_of_the_code_wherever_it_is_told(self):
+        setup = " ".join((TOP / "docs/setup.md").read_text(encoding="utf-8").split())
+        for text in (setup, self.guide):
+            self.says(text, f"that of each day at {hermes.EVENING}")
+        self.says(self.guide, f"jobos hermes install acme --records on --evening {hermes.EVENING} ")
+
+    def test_what_runs_after_a_yes(self):
+        """The options are in the place of what Hermes would ask."""
+        self.says(self.told, "`hermes gateway install` with `--start-now` and `--start-on-login`",
+                  "`cron/ticker_heartbeat`", "`--idle-exit`", "`jobos/server/agent_state.py`")
 
 
 if __name__ == "__main__":

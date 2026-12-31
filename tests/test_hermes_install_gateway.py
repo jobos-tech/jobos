@@ -89,6 +89,19 @@ class AfterAYes(records.Records):
                 self.assertEqual(count, "\n".join(printed).count(
                     "After a yes Hermes runs in the background for this, from then on"))
 
+    def test_one_that_stays_is_enough_beside_one_for_a_chat(self):
+        """An agent with a name can have a gateway of its own beside the one for all agents."""
+        home = self.root / "profiles" / "acme-agent"
+        self.looks(home)
+        chat = ["--quiet", "--idle-exit"]
+        for of_all, own, stays in ((chat, [], True), ([], chat, True), (chat, chat, False)):
+            with self.subTest(of_all=of_all, own=own):
+                for at, words in ((self.root, of_all), (home, own)):
+                    noted = {"pid": os.getpid(), "argv": ["gateway", "run", *words]}
+                    (at / "gateway.pid").write_text(json.dumps(noted), encoding="utf-8")
+                self.assertEqual(hermes.runs_in_background(
+                    {"home": str(home), "profile": "acme-agent"}), stays)
+
     def test_without_a_yes_none_is_started(self):
         self.lists({})
         for answer in (EOFError(), "2"):

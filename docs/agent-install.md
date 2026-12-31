@@ -130,15 +130,10 @@ It asks for a code that is not for you to read ([More computers](setup.md#more-c
 1. `jobos client status` says `The recorder is recording the screen and the sound.` If it says
    anything else, tell the person what, and go on once it records.
 2. The first recording has twenty seconds and is delivered shortly after. A minute after the end of
-   the setup, run this on the computer that has the server, in the person's home directory, where
-   they find the picture, with the job's short name, which the setup printed:
-
-   ```
-   jobos server frame acme -o screen.jpg
-   ```
-
-   It saves a picture of the recorded screen, and prints the name of the file and the time of the
-   picture. If nothing is recorded yet, run it again five minutes later.
+   the setup, run `jobos server frame acme -o screen.jpg` on the computer that has the server, in
+   the person's home directory, where they find the picture. `acme` is the job's short name, which
+   the setup printed. This saves a picture of the recorded screen, and prints the name of the file
+   and the time of the picture. If nothing is recorded yet, run it again five minutes later.
 3. Do not open the file. Give the person its full path and that time, and ask them to open it. They
    should see their own screen as it was then. Wait until they say that they do.
 
@@ -158,3 +153,7 @@ Tell the person this, and that they type it in a terminal and how they open one.
   reads goes to the provider of its model. If the person asks for one, the guide says how for
   [Hermes](agents.md#giving-a-hermes-agent-the-recordings) and for
   [others](agents.md#giving-another-agent-the-recordings). The sign-in at the provider is theirs.
+- Hermes can also write the record of each meeting and of each day by itself. Each is a run of its
+  model, which reads the whole transcript, and Hermes has to run in the background for it. Tell the
+  person so and ask. After a yes run `jobos hermes install acme --records on --evening 18:30`, which
+  gives Hermes the recordings as well, and names what starts Hermes where it does not run yet.

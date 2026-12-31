@@ -177,11 +177,15 @@ that Hermes had saved of its runs, the jobs for the record of a meeting that hav
 plugin's files are removed. With those files go the pictures of the screen that the agent looked at.
 The records that the agent made stay on the JobOS server, and a file that you put into the plugin's
 directory stays and is named. Hermes keeps the
-plugin's name under `plugins.disabled`. A gateway that is running drops the tools at once, and one
-that still answers with them has none once it is started again. An agent that works for another
+plugin's name under `plugins.disabled`. An agent that works for another
 JobOS of the same account is left as it is, and so is one whose directory your account may not read.
 A step that fails is named, and the same command goes on from there. Without the `hermes` command
 the files are removed and the rest is named.
+
+A gateway that is running drops the tools at once, and one that still answers with them has none
+once it is started again. JobOS ends no gateway, also none that it had started for the records,
+because a messenger can hang on it. Where you need it for nothing else, `hermes gateway stop` ends
+it, and `hermes gateway uninstall` ends its start at login.
 
 **What was tried.** On Debian 13 with Xfce, with Hermes Agent 1.1.1 and 1.1.2, for the most part
 with OpenAI's `gpt-6.2-sol` and in part with the smaller `gpt-6-luna`: chats in a terminal,
@@ -454,10 +458,30 @@ under [Work](page.md#work). The message goes to the place that you name and to n
 record goes there as well, where a [daily pass](#the-daily-pass) is set, and so do the
 [replies](#replies-that-come-by-themselves) where they are on without a chat of their own.
 
-Nothing of this happens until you have named a place. At a terminal, `jobos hermes install acme`
-asks you once where the record of each meeting is to be sent. It shows the chats that Hermes lists,
-says which model writes the records, and takes "nowhere" where you press Enter. Without a terminal
-it asks nothing and turns nothing on, and an update of JobOS turns nothing on either.
+Nothing of this happens until you have said so. At a terminal, `jobos hermes install acme` asks you
+once whether the agent writes the records by itself: that of each meeting, and that of each day at
+18:30 in [the daily pass](#the-daily-pass). [The setup](setup.md) asks the same where it gives the
+job to Hermes. The question says when each record is written, that you read it on [the server's
+page](page.md), and which model writes it. Enter is a no.
+
+After a yes the records are written and sent to nobody. Where Hermes lists a chat, a second yes has
+each sent, and you choose where. Hermes has to run in the background for this. Where it does not
+yet, JobOS runs `hermes gateway install` in your terminal: Hermes starts then, and again after each
+login. On Windows Hermes can ask whether to open the UAC prompt. It works without, so press Enter.
+JobOS says whether Hermes runs afterward, and names the command where it does not. After a no you
+are not asked again.
+
+With options the command does the same without a question, and changes an answer later. This is the
+first yes:
+
+```
+jobos hermes install acme --records on --evening 18:30
+```
+
+`--deliver TARGET` has each record sent, and each of the three takes `off` as well. Where one of
+them is given, Hermes is not started. If it does not run, the command that starts it is named.
+Without a terminal and without options nothing is asked and nothing turned on, and an update of
+JobOS turns nothing on either.
 
 Each record is one run of your agent's model, which reads the whole transcript. So the transcript of
 every such meeting goes to the agent's AI provider without anybody asking for it.
@@ -501,6 +525,12 @@ times in all. Hermes tells you at the same place of a run that failed, so up to 
 can come for one meeting. After the third its record is left to the daily pass. A run for which
 Hermes did not load the plugin writes no record and sends nothing, and the third of them says in one
 sentence which meeting has no record and why.
+
+Hermes begins no run where no account is signed in for the agent. It asks no model then, and that is
+none of the three. JobOS tries it again after an hour, and after a quarter of an hour where the
+agent's settings or accounts were changed since. So once you have [signed the agent
+in](#signing-the-agent-in-to-your-plan), the meetings of the last 24 hours get their record one
+after the other. `jobos hermes status` names the older ones that have none.
 
 If you delete a part of a meeting while its record is being written, the server refuses the record,
 and the run is told to send nothing then. A message that was sent before stays where it is.
@@ -605,9 +635,11 @@ loaded the plugin at the same moment each made the job, the next load with a tim
 job of the name but the first and says in a warning how many it removed.
 
 Scheduled jobs run only while Hermes's gateway runs: `hermes cron status` says whether it does, and
-`hermes gateway install` has it start by itself. On Linux that command also turns on lingering for
-the account: a JobOS server or a recorder that starts at login starts with the computer from then
-on ([Starting at login](setup.md#starting-at-login)). `hermes gateway uninstall` leaves lingering on.
+`hermes gateway install` has it start by itself. JobOS has run that command where you said yes to
+[the question about the records](#the-record-of-each-meeting). On Linux it also turns on lingering
+for the account: a JobOS server or a recorder that starts at login starts with the computer from
+then on ([Starting at login](setup.md#starting-at-login)). `hermes gateway uninstall` leaves
+lingering on.
 
 ```
 jobos hermes install acme --evening 18:30 --deliver telegram
@@ -928,10 +960,16 @@ status` ends with status 1 then:
 - No gateway of the agent runs its scheduled jobs, so nothing comes by itself.
 - The setting for the target names no place, or one that Hermes does not list.
 - The last daily pass, the last run for a record or the last look at a chat failed, was not begun by
-  Hermes, or its message did not arrive.
+  Hermes, or its message did not arrive. Where Hermes did not begin it for want of an account, the
+  line names `jobos hermes sign-in` before what Hermes says.
 - A meeting of the last 24 hours has no record after three runs.
 - The replies are on, and JobOS has read none of your chats, no agent asks for a chat to look at, or
   the message about a reply could not be sent.
+
+A meeting can be too old to get its record by itself, because no run could begin or bring one within
+24 hours. Those of the last fourteen days stand in a line of their own, which says that the next
+daily pass writes them, or names the command with which you ask the agent for them. For these alone
+the command does not end with status 1.
 
 ### What the agent's models took
 

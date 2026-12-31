@@ -210,6 +210,10 @@ class Remove(Stock):
                "after {}.")
     TERMINAL = (" One that was started in a terminal runs from then on in the terminal in which "
                 "that is typed.")
+    STAYS = (" JobOS ends no gateway, also none that it had started for the records, because a "
+             "messenger can hang on it. Where you need it for nothing else, `hermes -p default "
+             "gateway stop` ends it, and `hermes -p default gateway uninstall` ends its start at "
+             "login.")
 
     def said(self, home):
         """What the command prints of an agent that it took everything out of, while no gateway
@@ -298,8 +302,23 @@ class Remove(Stock):
                     hermes, "_can_have_a_terminal", return_value=can) as asked:
                 self.install()
                 self.write(self.root, "gateway.pid", {"pid": os.getpid()})
-                self.assertIn(f"{line}{ends}\n", self.remove()[1])
+                self.assertIn(f"{line}{ends}{self.STAYS}\n", self.remove()[1])
                 asked.assert_called_with(os.getpid())
+
+    def test_one_that_stays_is_named_with_what_ends_it_and_its_start_at_login(self):
+        """JobOS can have had it start at each login. It never does that in the name of one agent,
+        and a gateway that Hermes started for a chat ends by itself."""
+        for at, argv, stays in (
+                (self.root, ["hermes", "gateway", "run"], True), (self.root, None, True),
+                (self.root, ["hermes", "gateway", "run", "--quiet", "--idle-exit"], False),
+                (self.named, ["hermes", "-p", "acme-agent", "gateway", "run"], False)):
+            with self.subTest(at=at.name, argv=argv):
+                self.install("--profile", "acme-agent")
+                self.write(at, "gateway.pid", {"pid": os.getpid(), "argv": argv})
+                out = self.remove("--profile", "acme-agent")[1]
+                (at / "gateway.pid").unlink()
+                self.assertIn("gateway restart`", out)
+                self.assertEqual((self.STAYS in out, "login" in out), (stays, stays))
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "asks what only Linux tells")
     def test_a_service_has_no_terminal(self):

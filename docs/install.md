@@ -287,7 +287,8 @@ can meet:
   its own settings in `~/.hermes/backups/config`, in which the job's name and the server's address
   still stand. Where a gateway of Hermes runs, the command gives the line that starts it anew. Type
   that line in a terminal that can stay open: where no service runs the gateway, it runs there from
-  then on.
+  then on. JobOS ends no gateway, also none that it had started for the records, because a messenger
+  can hang on it. The command names what ends it and its start at login.
 - **An entry of `jobos connect`** stays in the settings of an AI agent where you have changed it
   yourself, and where it starts another JobOS of the account. It also stays where JobOS cannot take
   it out, as without the command with which Claude Code, Codex or Gemini CLI changes its settings,

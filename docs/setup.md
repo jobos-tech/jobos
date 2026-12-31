@@ -172,6 +172,14 @@ what answers your questions about them ([Giving an agent the recordings](agents.
   computer with Windows 11 it took 28 minutes. The setup does not offer it where less than 5 GB
   would stay free after that, because JobOS needs them for the recordings.
 
+Where Hermes Agent gets the recordings, one question follows: whether it also writes [the record of
+each meeting](agents.md#the-record-of-each-meeting) a few minutes after its end, and that of each
+day at 18:30. You read them on [the server's page](page.md). Each is a run of the agent's model,
+which reads the whole transcript, and the question names that model. Enter is no. After a yes Hermes
+runs in the background, from then on and after each login, because it writes nothing by itself
+otherwise. The setup has Hermes's own command do that in your terminal, and says whether Hermes runs
+then. You are asked once, and the setup names the command that changes your answer.
+
 What you leave out, and what fails, is named with its command, and the setup goes on. This computer
 records by then, and nothing of this ends that. Where the server is another computer, none of it is
 asked, because the agent belongs beside the server. The install was tried on Debian 13 with Xfce and
