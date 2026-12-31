@@ -93,7 +93,7 @@ class InTheList(SoFar):
         self.assertEqual(
             {key: told.get(key) for key in ("from", "to", "minutes", "transcript", "so_far",
                                             "words_until")},
-            {"from": f"{DAY}T10:30:10", "to": f"{DAY}T11:00:00", "minutes": 30,
+            {"from": f"{DAY}T10:30:00", "to": f"{DAY}T11:00:00", "minutes": 30,
              "transcript": "waiting", "so_far": True, "words_until": f"{DAY}T10:55:00"})
         self.say(5)
         told = self.listed()

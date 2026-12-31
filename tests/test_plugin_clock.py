@@ -157,7 +157,7 @@ def each_tool(case, now):
         "jobos_meetings": (
             {}, clients | {JOB + "/meetings": (200, {"meetings": [meeting]})},
             {"meetings": of_day(case, today) | {"open": ["1"]}},
-            days | {"meetings": [{"id": "m", "computer": "laptop", "from": at(AT),
+            days | {"meetings": [{"id": "m", "computer": "laptop", "from": at(AT - AT % 60),
                                   "to": at(AT + 1800), "minutes": 30, "transcript": "ready"}]}),
         "jobos_said": (
             {"words": "qf"} | between, clients | {JOB + "/said": answered(talk(
@@ -171,8 +171,8 @@ def each_tool(case, now):
         "jobos_transcript": (
             {"meeting": "m"}, clients | {JOB + "/meetings/m": (200, {"meeting": meeting, "turns": [
                 {"start": AT + 60.5, "end": AT + 63, "side": "them", "text": "It holds."}]})}, {},
-            {"meeting": "m", "computer": "laptop", "from": at(AT), "to": at(AT + 1800), "part": 1,
-             "parts": 1, "text": f"{shown(case, AT + 60, SECOND)} them: It holds.",
+            {"meeting": "m", "computer": "laptop", "from": at(AT - AT % 60), "to": at(AT + 1800),
+             "part": 1, "parts": 1, "text": f"{shown(case, AT + 60, SECOND)} them: It holds.",
              "note": mock.ANY}),
         "jobos_recall": (
             {}, {JOB + "/notes": (200, {"notes": [fact], "more": False}),

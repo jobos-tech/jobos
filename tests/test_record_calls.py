@@ -137,8 +137,8 @@ class InTheAnswer(SoFar):
         self.two()
         answer = self.call()
         self.assertEqual(answer["calls"], [
-            {"from": f"{DAY}T10:31:13", "to": f"{DAY}T10:37:00"},
-            {"from": f"{DAY}T10:47:04", "to": f"{DAY}T10:54:00"}])
+            {"from": f"{DAY}T10:31:00", "to": f"{DAY}T10:37:00"},
+            {"from": f"{DAY}T10:47:00", "to": f"{DAY}T10:54:00"}])
         self.assertEqual((answer["from"], answer["to"]),
                          (answer["calls"][0]["from"], answer["calls"][1]["to"]))
         self.assertEqual(answer["note"], f"{self.CALLS} {PART.format(1, 1)}")
@@ -154,6 +154,16 @@ class InTheAnswer(SoFar):
                     answer = self.call(part=part)
                     self.assertEqual(len(answer["calls"]), 2)
                     self.assertTrue(answer["note"].startswith(f"{self.CALLS} Part {part} of 2."))
+
+    def test_one_that_began_late_in_a_minute_is_told_with_that_minute(self):
+        """The bot and the page say 10:47 of it. With its seconds a model rounds it up to 10:48."""
+        self.heard_up_to(6)
+        self.says(1 * 60 + 58, 6 * 60 + 50)
+        self.says(17 * 60 + 57, 24 * 60 + 11)
+        answer = self.call()
+        self.assertEqual([one["from"] for one in answer["calls"]],
+                         [f"{DAY}T10:31:00", f"{DAY}T10:47:00"])
+        self.assertEqual(answer["from"], f"{DAY}T10:31:00")
 
     def test_of_more_than_two_each_is_named(self):
         self.heard_up_to(6)

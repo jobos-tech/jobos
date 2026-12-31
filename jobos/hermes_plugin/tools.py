@@ -1198,6 +1198,12 @@ def lasted(meeting: dict) -> tuple[float, float, int]:
     return began, until, meeting.get("minutes", round((until - began) / 60))
 
 
+def _from(began: float, clock: Clock) -> str:
+    """The minute in which a meeting or a call began, as every list of them and the bot tell it. An
+    agent that is given the seconds writes the next minute into a record."""
+    return _local(began - began % 60, clock)
+
+
 def _so_far(meeting: dict, clock: Clock) -> dict:
     """What is told of a meeting of which more words can come: `so_far`, with the end of what is
     there of it, where it may still be going on, and up to when its words can be read. Nothing of
@@ -1216,7 +1222,7 @@ def _meeting(meeting: dict, names: dict, clock: Clock) -> dict:
     began, until, minutes = lasted(meeting)
     told = {"id": meeting["id"],
             "computer": names.get(meeting["client"], meeting["client"]),
-            "from": _local(began, clock), "to": _local(until, clock), "minutes": minutes,
+            "from": _from(began, clock), "to": _local(until, clock), "minutes": minutes,
             "transcript": meeting["transcript"], **_so_far(meeting, clock)}
     if meeting.get("reason"):
         told["reason"] = meeting["reason"]
@@ -1470,7 +1476,7 @@ def transcript(settings: dict, args: dict) -> dict:
         note += " " + without_words(lost, clock)
     return {"meeting": meeting["id"],
             "computer": names.get(meeting["client"], meeting["client"]), "clock": clock.said,
-            "from": _local(began, clock), "to": _local(until, clock), **so_far,
-            **({"calls": [{"from": _local(first, clock), "to": _local(after, clock)}
+            "from": _from(began, clock), "to": _local(until, clock), **so_far,
+            **({"calls": [{"from": _from(first, clock), "to": _local(after, clock)}
                           for first, after in calls]} if calls else {}),
             "part": part, "parts": len(cut), "text": "\n".join(cut[part - 1]), "note": note}

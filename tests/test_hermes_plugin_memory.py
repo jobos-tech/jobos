@@ -1626,7 +1626,7 @@ class Marks(Memory):
     """`jobos_meetings` says which meetings have a record, where the server says so."""
 
     def test_each_meeting_is_listed_with_where_its_record_stands(self):
-        start = int(time.time()) - 3 * 3600
+        start = int(time.time()) // 60 * 60 - 3 * 3600
         none = self.kept.meeting("20260314T1015-ab12", start=start)
         current = self.kept.meeting("20260314T1045-cd34", start=start + 1800, input="5" * 64)
         older = self.kept.meeting("20260314T1115-ef56", start=start + 3600, input="6" * 64,
@@ -1668,7 +1668,7 @@ class Marks(Memory):
 
     def test_a_server_that_says_nothing_of_records_is_answered_as_it_was(self):
         self.kept.marks = False
-        start = int(time.time()) - 3 * 3600
+        start = int(time.time()) // 60 * 60 - 3 * 3600
         identifier = self.kept.meeting(start=start)
         self.note("meeting", "Weekly planning", "It was held.", meeting=identifier,
                   input="a" * 64)

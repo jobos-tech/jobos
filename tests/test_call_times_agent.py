@@ -41,7 +41,7 @@ class InTheAnswers(SoFar):
         self.narrow()
         told = self.listed()
         self.assertEqual([told[key] for key in ("from", "to", "minutes")],
-                         [f"{DAY}T10:41:33", f"{DAY}T10:43:00", 2])
+                         [f"{DAY}T10:41:00", f"{DAY}T10:43:00", 2])
         self.assertNotIn("so_far", told)
 
     def test_a_day_has_the_meetings_that_began_on_it(self):
@@ -54,7 +54,7 @@ class InTheAnswers(SoFar):
             db.execute("UPDATE meetings SET start = ?, \"end\" = ?",
                        (midnight - P, midnight + 2 * P))
         self.says(midnight + 93, midnight + 184)
-        for day, there in (("2026-03-13", []), (DAY, [f"{DAY}T00:01:33"]), ("2026-03-15", [])):
+        for day, there in (("2026-03-13", []), (DAY, [f"{DAY}T00:01:00"]), ("2026-03-15", [])):
             told = self.tool("jobos_meetings", day=day)["meetings"]
             self.assertEqual([one["from"] for one in told], there, day)
         self.assertEqual(len(self.tool("jobos_meetings", day=DAY, days=2)["meetings"]), 1)
@@ -72,7 +72,7 @@ class InTheAnswers(SoFar):
             db.execute("UPDATE meetings SET open = 1")
         for told in (self.listed(), self.call()):
             self.assertEqual([told[key] for key in ("from", "to", "so_far")],
-                             [f"{DAY}T10:41:33", f"{DAY}T10:43:00", True])
+                             [f"{DAY}T10:41:00", f"{DAY}T10:43:00", True])
         self.assertEqual(self.listed()["minutes"], 2)
 
     def test_what_was_read_goes_on_being_all_of_its_recordings(self):
