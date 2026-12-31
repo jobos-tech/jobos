@@ -1,6 +1,6 @@
 """The extension of GNOME's shell (`jobos/client/recorder/gnome_shell`): what goes with it, and what
 its code answers. No GNOME runs here: a Chrome runs the code, with stand-ins for the parts of the
-shell that it uses."""
+shell that it uses, and on a clock that the steps move."""
 
 import fnmatch
 import json
@@ -17,9 +17,26 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "jobos" / "client" / "recorder" / "gnome_shell"
 
 SHELL = """
-const processes = {}, said = {}, calls = [];
-let windows = [], exported = null, asks = [];
+const processes = {}, said = {}, calls = [], timers = [];
+let windows = [], exported = null, asks = [], clock = 0, space = 0, painted = [];
+
+// Time passes, and what was to happen meanwhile happens, one thing after the other.
+async function pass(time) {
+    const until = clock + time;
+    for (;;) {
+        for (let turn = 0; turn < 100; turn++)
+            await null;
+        const [next] = timers.filter(one => one.at <= until).sort((one, two) => one.at - two.at);
+        if (!next)
+            break;
+        timers.splice(timers.indexOf(next), 1);
+        clock = next.at;
+        next.run();
+    }
+    clock = until;
+}
 const Gio = {
+    MemoryOutputStream: {new_resizable: () => ({})},
     DBusCallFlags: {NONE: 0},
     DBus: {session: {
         call(owner, path, interface_, method, words, _type, _flags, _time, _stop, done) {
@@ -38,6 +55,9 @@ const Gio = {
     })},
 };
 const GLib = {
+    PRIORITY_DEFAULT: 0, SOURCE_REMOVE: false,
+    get_monotonic_time: () => clock * 1000,
+    timeout_add(_priority, time, run) { timers.push({at: clock + time, run}); },
     Variant: class { constructor(type, value) { this.type = type; this.value = value; } },
     file_get_contents(path) {
         const found = Object.values(processes).find(one => path === `/proc/${one.number}/cmdline`);
@@ -46,17 +66,33 @@ const GLib = {
     },
 };
 const Meta = {WindowType: {NORMAL: 0, DESKTOP: 1, DOCK: 2, DIALOG: 3}};
-const Shell = {WindowTracker: {get_default: () => ({get_window_app: window => window.app})}};
+const Mtk = {Rectangle: class { constructor(sides) { Object.assign(this, sides); } }};
+const Shell = {
+    WindowTracker: {get_default: () => ({get_window_app: window => window.app})},
+    Screenshot: {
+        composite_to_stream(picture, _x, _y, _wide, _high, _scale, _cursor, _left, _top, _size,
+            _stream, done) { GLib.timeout_add(0, picture.takes, () => done(null, picture)); },
+        composite_to_stream_finish: picture => ({get_pixels: () => picture.pixels}),
+    },
+};
 class Extension {}
 const display = {focus_window: null};
 const backend = {get_core_idle_monitor: () => ({get_idletime: () => 12500})};
-const global = {display, backend, get_window_actors: () => [...windows].reverse()};
+const global = {display, backend, get_window_actors: () => [...windows].reverse(),
+    workspace_manager: {get_active_workspace_index: () => space}};
 
+const rectangle = ([x, y, width, height]) => ({x, y, width, height});
 function surface(known = {}) {
+    const place = () => known.drawn ?? known.whole ?? known.frame ?? [1, 2, 3, 4];
     return {is_mapped: () => known.mapped ?? true, get_children: () => known.parts ?? [],
         has_mapped_clones: () => known.copied ?? false,
+        get_transformed_position: () => place().slice(0, 2),
+        get_transformed_size: () => place().slice(2),
+        get_paint_opacity: () => known.opacity ?? 255, get_effects: () => known.effects ?? [],
         ...('obscured' in known ? {is_obscured: known.obscured} : {})};
 }
+// A window. `frame` is its place without its shadow and `whole` the one with it. It is drawn there
+// unless `drawn` says where, and `alpha` says for each point how opaque it is.
 function opened(known = {}) {
     const window = {
         app: known.app, window_type: known.type ?? 0,
@@ -65,20 +101,38 @@ function opened(known = {}) {
         get_wm_class_instance: () => known.names?.[1] ?? null,
         get_gtk_application_id: () => known.names?.[2] ?? null,
         get_sandboxed_app_id: () => known.names?.[3] ?? null,
-        get_frame_rect: () => ({x: 1, y: 2, width: 3, height: 4}),
+        get_frame_rect: () => rectangle(known.frame ?? [1, 2, 3, 4]),
+        get_buffer_rect: () => rectangle(known.whole ?? known.frame ?? [1, 2, 3, 4]),
+        get minimized() { return known.minimized ?? false; },
     };
     window.find_root_ancestor = () => known.of ?? window;
-    const inside = surface({parts: [surface({obscured: false, ...known.surface})]});
-    return {meta_window: window, ...surface({parts: [inside], ...known})};
+    const {frame, whole} = known;
+    known.parts ??= [surface({parts: [
+        surface({obscured: false, frame, whole, ...known.surface})]})];
+    return {meta_window: window, ...surface(known),
+        paint_to_content({x, y, width, height}) {
+            painted.push({id: window.get_id(), at: clock, line: [x, y, width, height]});
+            if (known.fails)
+                throw new Error('it has no picture');
+            const count = known.pixels ?? width * height, pixels = new Uint8Array(4 * count);
+            for (let n = 0; n < count; n++)
+                pixels[4 * n + 3] = known.alpha?.(x + n % width, y + Math.floor(n / width)) ?? 255;
+            const texture = {get_width: () => width, get_height: () => height, pixels,
+                takes: known.takes ?? 0};
+            return {get_texture: () => texture};
+        }};
 }
-function ask(sender) {
-    const got = {};
+// The answer to JobOS, and time passes until it is there.
+async function ask(sender) {
+    let got = null;
     exported.object.ListAsync([], {
         get_sender: () => sender,
-        return_value: ({type, value}) => Object.assign(got, {type}, JSON.parse(value[0])),
-        return_dbus_error: (name, text) => { got.name = name; got.error = text; },
+        return_value: ({type, value}) => { got = {type, ...JSON.parse(value[0])}; },
+        return_dbus_error: (name, error) => { got = {name, error}; },
     });
-    return got;
+    for (let waited = 0; !got && waited < 3000; waited++)
+        await pass(waited ? 1 : 0);
+    return got ?? {error: 'no answer'};
 }
 """
 
@@ -93,22 +147,23 @@ const jobos = runs('/usr/bin/python3', '-B', '-m', 'jobos.client.recorder.linux'
 
 said.asked = {};
 for (const [what, words] of Object.entries(PROGRAMS))
-    said.asked[what] = ask(runs(...words)).error ?? 'told';
-said.gone = ask(':1.7').error;
+    said.asked[what] = (await ask(runs(...words))).error ?? 'told';
+said.gone = (await ask(':1.7')).error;
 asks = [];
-ask(jobos); ask(jobos);
+await ask(jobos); await ask(jobos);
 said.once = [...asks];
 
-const shown = known => { windows = [opened({id: 5, ...known})]; const [one] = ask(jobos).windows;
-    return [one.shows, one.copied]; };
+const shown = async known => { windows = [opened({id: 5, ...known})];
+    const [one] = (await ask(jobos)).windows; return [one.shows, one.copied]; };
 said.shows = {
-    open: shown({}),
-    covered: shown({surface: {obscured: true}}),
-    minimized: shown({mapped: false}),
-    'not drawn yet': shown({surface: {mapped: false}}),
-    'a part that is open': shown({parts: [surface({obscured: true}), surface({obscured: false})]}),
-    'one that says nothing': shown({parts: [surface()]}),
-    'a copy of a minimized one': shown({mapped: false, copied: true}),
+    open: await shown({}),
+    covered: await shown({surface: {obscured: true}}),
+    minimized: await shown({mapped: false}),
+    'not drawn yet': await shown({surface: {mapped: false}}),
+    'a part that is open': await shown({parts: [surface({obscured: true}),
+        surface({obscured: false})]}),
+    'one that says nothing': await shown({parts: [surface()]}),
+    'a copy of a minimized one': await shown({mapped: false, copied: true}),
 };
 
 const app = {get_id: () => 'org.example.Vault.desktop', get_name: () => 'Vault'};
@@ -118,28 +173,198 @@ const menu = opened({id: 6, title: null, of: main.meta_window, app});
 const desk = opened({id: 7, names: ['ding'], type: Meta.WindowType.DESKTOP});
 windows = [menu, main, desk];
 display.focus_window = main.meta_window;
-said.windows = ask(jobos);
+said.windows = await ask(jobos);
 display.focus_window = desk.meta_window;
-said.desktop = ask(jobos).windows.map(one => one.front);
+said.desktop = (await ask(jobos)).windows.map(one => one.front);
 display.focus_window = null;
-said.nothing = ask(jobos).windows.map(one => one.front);
+said.nothing = (await ask(jobos)).windows.map(one => one.front);
 
 windows = [main];
 said.idle = [];
 for (const say of [() => ({get_idletime: () => 12500}), () => ({get_idletime: () => 0}), () => ({}),
     () => null, undefined, () => { throw new Error('no monitor'); }]) {
     backend.get_core_idle_monitor = say;
-    const {windows: found, idle} = ask(jobos);
+    const {windows: found, idle} = await ask(jobos);
     said.idle.push([found.length, idle ?? null]);
 }
 
 windows = [main, {}];
-said.broken = ask(jobos);
+said.broken = await ask(jobos);
 it.disable();
 said.after = exported;
 it.enable();
 windows = [];
-said.again = ask(jobos).windows;
+said.again = (await ask(jobos)).windows;
+
+// A window in the corner of the top bar and the dock, with its shadow under both, and others in
+// front of it. Each case begins with nothing known.
+const corner = {id: 5, frame: [66, 32, 950, 790], whole: [50, 22, 982, 832]};
+const full = [66, 32, 1854, 1048];
+const vault = known => opened({...corner, ...known});
+const browser = known => opened({id: 8, frame: full, ...known});
+const terminal = known => browser({id: 9, alpha: () => 254, ...known});
+const forget = async () => { windows = []; await ask(jobos); await pass(600); painted = []; };
+const isSeen = async () => (await ask(jobos)).windows.find(one => one.id === 5).shows;
+const lying = async (...all) => {
+    await forget();
+    windows = all;
+    const seen = await isSeen();
+    return [seen, [...new Set(painted.map(one => one.id))]];
+};
+const hole = (left, top, wide, high) => (x, y) =>
+    x >= left && x < left + wide && y >= top && y < top + high ? 200 : 255;
+const inside = surface({obscured: false, whole: corner.whole});
+said.lying = {
+    'behind a browser': await lying(browser(), vault()),
+    'behind a window as large': await lying(browser({frame: corner.frame}), vault()),
+    'behind a see-through terminal': await lying(terminal(), vault()),
+    'behind a terminal over a browser': await lying(terminal(), browser(), vault()),
+    'behind a browser over a terminal': await lying(browser(), terminal(), vault()),
+    'behind a small window over a browser': await lying(
+        opened({id: 7, frame: [300, 300, 400, 300]}), browser(), vault()),
+    'behind a small window': await lying(opened({id: 7, frame: [300, 300, 400, 300]}), vault()),
+    'behind two that hold it together': await lying(browser({frame: [66, 32, 500, 1048]}),
+        browser({id: 9, frame: [566, 32, 1354, 1048]}), vault()),
+    'in front of a browser': await lying(vault(), browser()),
+    'out to the left': await lying(browser({frame: [67, 32, 1853, 1048]}), vault()),
+    'out above': await lying(browser({frame: [66, 33, 1854, 1047]}), vault()),
+    'out to the right': await lying(browser({frame: [66, 32, 949, 1048]}), vault()),
+    'out below': await lying(browser({frame: [66, 32, 1854, 789]}), vault()),
+    'behind one that is minimized': await lying(browser({minimized: true}), vault()),
+    'behind one that has gone': await lying(browser({mapped: false}), vault()),
+    'behind one that fades': await lying(browser({opacity: 254}), vault()),
+    'behind one that grows': await lying(browser({drawn: [64, 32, 1850, 1046]}), vault()),
+    'behind one that stands to half a pixel': await lying(
+        browser({drawn: [66, 32, 1854.5, 1048]}), vault()),
+    'behind one with an effect': await lying(browser({effects: [{}]}), vault()),
+    'while it moves itself': await lying(browser(), vault({drawn: [20, 500, 98, 83]})),
+    'with a menu that is held too': await lying(browser(), vault({
+        parts: [inside, surface({obscured: false, frame: [500, 700, 300, 380]})]})),
+    'with a menu that reaches out': await lying(browser(), vault({
+        parts: [inside, surface({obscured: false, frame: [500, 700, 300, 381]})]})),
+    'with a covered part that reaches out': await lying(browser(), vault({
+        parts: [inside, surface({obscured: true, frame: [500, 700, 300, 381]})]})),
+    'with a copy on the screen': await lying(browser(), vault({copied: true})),
+    'covered for the compositor': await lying(browser(), vault({surface: {obscured: true}})),
+    'behind one with a hole over it': await lying(
+        browser({alpha: hole(300, 400, 60, 50)}), vault()),
+    'behind one with a hole beside it': await lying(
+        browser({alpha: hole(1016, 32, 900, 1048)}), vault()),
+    'behind one with mixed edges': await lying(
+        browser({alpha: (x, y) => x < 68 || y < 34 ? 200 : 255}), vault()),
+    'too small to look at': await lying(browser(), vault({frame: [66, 32, 4, 4]})),
+    'behind one without a picture': await lying(browser({fails: true}), vault()),
+    'behind one whose picture is empty': await lying(browser({pixels: 0}), vault()),
+    'behind a slow window over a browser': await lying(
+        browser({id: 9, takes: 90}), browser(), vault()),
+    'of which the shell tells less': await lying(browser(),
+        Object.assign(vault(), {get_transformed_position: undefined})),
+};
+
+const lines = begun => painted.map(({at, line}) => [at - begun, ...line]);
+await forget();
+windows = [browser(), vault()];
+let begun = clock;
+said.first = {seen: await isSeen(), after: clock - begun, lines: lines(begun)};
+painted = [];
+begun = clock;
+while (clock < begun + 6100) {
+    await pass(50);
+    await isSeen();
+}
+said.later = lines(begun);
+
+// From a change on until it is told: how long that takes, and how many lines are looked at.
+const front = {id: 8, frame: [...full]}, behind = {...corner};
+const until = async answer => {
+    painted = [];
+    const from = clock;
+    while (await isSeen() !== answer && clock < from + 5000)
+        await pass(50);
+    const took = [clock - from, painted.length];
+    await pass(20);
+    return took;
+};
+const both = [opened(front), opened(behind)];
+await forget();
+windows = both;
+Object.assign(said, {leaves: {}, returns: {}});
+said.turns = {'at first': await until(false), 'nothing': await until(false)};
+front.alpha = () => 254;
+said.turns['see-through'] = await until(true);
+painted = [];
+begun = clock;
+while (clock < begun + 3000) {
+    await isSeen();
+    await pass(50);
+}
+said.turns['three seconds of it'] = painted.length;
+front.alpha = () => 255;
+said.turns['opaque again'] = (await until(false))[1];
+for (const [what, [change, back]] of Object.entries({
+    'is minimized': [{minimized: true}, {minimized: false}],
+    'fades': [{opacity: 254}, {opacity: 255}],
+    'is drawn small and elsewhere': [{drawn: [21, 36, 636, 375]}, {drawn: undefined}],
+    'gets an effect': [{effects: [{}]}, {effects: []}],
+    'is made small': [{frame: [1100, 300, 700, 600]}, {frame: full}],
+    'stays on another workspace': [{mapped: false}, {mapped: true}],
+})) {
+    Object.assign(front, change);
+    said.leaves[what] = await until(true);
+    Object.assign(front, back);
+    said.returns[what] = await until(false);
+}
+for (const [what, all] of Object.entries({
+    'is closed': [both[1]], 'goes behind': [both[1], both[0]]})) {
+    windows = all;
+    said.leaves[what] = await until(true);
+    windows = both;
+    said.returns[what] = await until(false);
+}
+await pass(1400);
+said.turns['a pause'] = await until(false);
+await pass(1500);
+said.turns['a long pause'] = await until(false);
+for (const [what, change] of Object.entries({
+    'its place': () => { behind.frame = [67, 32, 949, 790]; },
+    'the place of the one in front': () => { front.frame = [66, 32, 1853, 1048]; },
+    'the one in front': () => { front.id = 9; },
+    'the workspace': () => { space = 1; },
+})) {
+    change();
+    said.turns[what] = await until(false);
+}
+
+await forget();
+windows = [browser(), vault(),
+    vault({id: 6, frame: [66, 32, 600, 500], whole: [50, 22, 632, 542]})];
+begun = clock;
+said.two = [(await ask(jobos)).windows.map(one => one.shows), lines(begun).map(([at]) => at)];
+await forget();
+windows = [browser({takes: 10000}), vault()];
+begun = clock;
+said.late = [await isSeen(), clock - begun];
+await forget();
+windows = [browser({takes: 90}), vault()];
+begun = clock;
+said.slow = [await isSeen(), clock - begun, await isSeen(), clock - begun];
+await forget();
+windows = [browser({takes: 90}), vault()];
+await isSeen();
+windows = [];
+await ask(jobos);
+painted = [];
+await pass(1000);
+said.over = painted.length;
+await forget();
+windows = [terminal({takes: 400}), browser({takes: 400, surface: {obscured: true}}), vault()];
+begun = clock;
+said.slow.push(await isSeen(), clock - begun);
+await forget();
+windows = [browser({id: 9, takes: 90}), browser({surface: {obscured: true}}), vault()];
+await isSeen();
+await pass(1000);
+said.next = [...new Set(painted.map(one => one.id))];
 """
 
 PROGRAMS = {
@@ -193,15 +418,17 @@ class Answers(unittest.TestCase):
     def setUpClass(cls):
         code = (SOURCE / "extension.js").read_text(encoding="utf-8")
         code, imports = re.subn(r"^import .*;\n", "", code, flags=re.M)
-        assert imports == 5, "a new import needs a stand-in here"
+        assert imports == 6, "a new import needs a stand-in here"
         code = code.replace("export default class", "class")
         steps = STEPS.replace("PROGRAMS", json.dumps(PROGRAMS))
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
             (home / "page.html").write_text(
-                f"<!DOCTYPE html><pre id=left></pre><script>{SHELL}{code}\ntry {{ {steps} }}"
+                f"<!DOCTYPE html><pre id=left></pre><script>{SHELL}{code}\n"
+                f"(async () => {{ try {{ {steps} }}"
                 "catch (error) { said.fault = String(error.stack); }\n"
-                "document.getElementById('left').textContent = JSON.stringify(said);</script>",
+                "document.getElementById('left').textContent = JSON.stringify(said); })();"
+                "</script>",
                 encoding="utf-8")
             nodes = page.loaded(page.chrome(), home, (home / "page.html").as_uri())
         cls.said = json.loads(next(node.text() for node in nodes
@@ -231,6 +458,100 @@ class Answers(unittest.TestCase):
             "open": [True, False], "covered": [False, False], "minimized": [False, False],
             "not drawn yet": [False, False], "a part that is open": [True, False],
             "one that says nothing": [True, False], "a copy of a minimized one": [False, True]})
+
+    def told(self, shows):
+        """The cases in which the window shows or does not, and which windows were looked at."""
+        return {what: looked_at for what, (seen, looked_at) in self.said["lying"].items()
+                if seen == shows}
+
+    def test_a_window_does_not_show_whose_whole_frame_one_in_front_hides(self):
+        """The compositor takes one for seen of which the shadow alone shows."""
+        self.assertEqual(self.told(False), {
+            "behind a browser": [8], "behind a window as large": [8],
+            "behind a browser over a terminal": [8], "behind a terminal over a browser": [9, 8],
+            "behind a small window over a browser": [8],
+            "behind one that stands to half a pixel": [8], "with a menu that is held too": [8],
+            "with a covered part that reaches out": [8], "behind one with a hole beside it": [8],
+            "behind one with mixed edges": [8], "covered for the compositor": []})
+
+    def test_in_doubt_it_shows(self):
+        """A password manager that shines through a terminal must stay left out."""
+        self.assertEqual(self.told(True), {
+            "behind a see-through terminal": [9], "behind one with a hole over it": [8],
+            "behind one without a picture": [8], "behind one whose picture is empty": [8],
+            "behind a slow window over a browser": [9], **dict.fromkeys((
+                "behind a small window", "behind two that hold it together",
+                "in front of a browser", "out to the left", "out above", "out to the right",
+                "out below",
+                "behind one that is minimized", "behind one that has gone", "behind one that fades",
+                "behind one that grows", "behind one with an effect", "while it moves itself",
+                "with a menu that reaches out", "with a copy on the screen", "too small to look at",
+                "of which the shell tells less"), [])})
+
+    def test_a_first_look_goes_along_every_line_and_takes_six_in_a_picture_of_the_screen(self):
+        """No answer hides the window before that, and the one to this question waits for it."""
+        first = self.said["first"]
+        self.assertEqual((first["seen"], first["after"]), (False, 80))
+        goes = [at for at, *_line in first["lines"]]
+        self.assertEqual({at: goes.count(at) for at in goes},
+                         {0: 6, 16: 6, 32: 6, 48: 6, 64: 6, 80: 4})
+        lines = [line for _at, *line in first["lines"]]
+        down = sorted(x for x, y, *size in lines if (y, size) == (34, [1, 786]))
+        across = sorted(y for x, y, *size in lines if (x, size) == (68, [946, 1]))
+        self.assertEqual((len(down), len(across)), (17, 17))
+        # From edge to edge, without the two pixels there, and evenly.
+        self.assertEqual((down[0], down[-1], across[0], across[-1]), (68, 1013, 34, 819))
+        self.assertLessEqual({b - a for a, b in zip(down, down[1:])}, {59, 60})
+        self.assertLessEqual({b - a for a, b in zip(across, across[1:])}, {49, 50})
+        # Three each way in one go, far from each other.
+        self.assertEqual(sorted(x for at, x, _y, wide, _high in first["lines"]
+                                if at == 0 and wide == 1), [68, 422, 776])
+
+    def test_later_it_takes_six_lines_a_second_and_all_of_them_in_six(self):
+        goes = [at for at, *_line in self.said["later"]]
+        self.assertEqual({at: goes.count(at) for at in goes},
+                         {1000: 6, 2000: 6, 3000: 6, 4000: 6, 5000: 6, 6000: 4})
+        self.assertEqual({tuple(line) for _at, *line in self.said["later"]},
+                         {tuple(line) for _at, *line in self.said["first"]["lines"]})
+
+    # For each change of the two windows: how many milliseconds pass until it is told, and how many
+    # lines are looked at in that time. The question comes every 50 milliseconds.
+    ANEW = [80, 34]
+
+    def test_a_window_shows_at_once_when_the_one_in_front_begins_to_go(self):
+        """What was seen of that one counts no longer, although it is still opaque. While GNOME
+        minimizes it, its frame stays as it was."""
+        leaves = self.said["leaves"]
+        self.assertEqual(leaves, dict.fromkeys((
+            "is minimized", "fades", "is drawn small and elsewhere", "gets an effect",
+            "is made small", "stays on another workspace", "is closed", "goes behind"), [0, 0]))
+        self.assertEqual(self.said["returns"], dict.fromkeys(leaves, self.ANEW))
+
+    def test_what_was_seen_holds_as_long_as_the_two_windows_lie_as_they_do(self):
+        turns = dict(self.said["turns"])
+        self.assertEqual(turns.pop("see-through"), [1000, 6])
+        self.assertEqual(turns.pop("three seconds of it"), 18)      # six a second, and no more
+        self.assertEqual(turns, {
+            "at first": self.ANEW, "nothing": [0, 0], "opaque again": 34, "a pause": [0, 6],
+            "a long pause": self.ANEW, "its place": self.ANEW, "the one in front": self.ANEW,
+            "the place of the one in front": self.ANEW, "the workspace": self.ANEW})
+
+    def test_the_looks_for_two_windows_never_come_in_the_same_picture_of_the_screen(self):
+        shows, goes = self.said["two"]
+        self.assertEqual(shows, [True, False, False])
+        times = sorted(set(goes))
+        self.assertEqual((len(goes), len(times)), (68, 12))
+        self.assertGreaterEqual(min(b - a for a, b in zip(times, times[1:])), 16)
+
+    def test_a_question_waits_for_half_a_second_at_the_most(self):
+        """A look that takes longer goes on, and the next question has its answer."""
+        self.assertEqual(self.said["late"], [True, 500])
+        seen, after, seen_then, after_then, *two = self.said["slow"]
+        self.assertEqual((seen, after, seen_then), (True, 500, False))
+        self.assertLess(after_then, 700)
+        self.assertEqual(two, [True, 500])      # also where two have to be looked at
+        self.assertEqual(self.said["over"], 0)  # and it ends with the windows
+        self.assertEqual(self.said["next"], [9])    # the next one waits until this one is known
 
     def test_what_is_told_of_each(self):
         told = self.said["windows"]

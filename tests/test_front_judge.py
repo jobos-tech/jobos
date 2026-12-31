@@ -65,6 +65,27 @@ class Rule(Case):
         self.assertFalse(judge.allows(self.now))
         self.assertFalse(judge.allows(self.now - 10))
 
+    def test_a_picture_that_arrives_during_a_look_waits_for_one_that_begins_after_it(self):
+        """An answer tells what was so when it was asked for, and GNOME's extension takes up to half
+        a second for one. A window that opens meanwhile is in the picture and not in the answer."""
+        asked, answered = threading.Event(), threading.Event()
+
+        def slow():
+            there = list(self.windows)
+            asked.set()
+            answered.wait(10)
+            return there
+        judge = self.judge()
+        judge.look = slow
+        looking = threading.Thread(target=judge.see)
+        looking.start()
+        self.assertTrue(asked.wait(10))
+        self.windows, judge.look = [window("vault.exe")], self.look
+        threading.Timer(0.2, answered.set).start()
+        self.assertFalse(judge.allows(self.now))
+        looking.join(10)
+        self.assertEqual(self.looks, 1)         # a second one, by itself
+
     def test_after_the_window_a_picture_has_to_be_taken_half_a_second_later(self):
         """However long ago the window has gone when the picture arrives."""
         judge = self.judge()
