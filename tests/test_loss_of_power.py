@@ -7,14 +7,17 @@ that never was.
 """
 
 import errno
+import io
 import os
 import tempfile
+import threading
 import types
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from jobos import files, ring
+from jobos.client.recorder import supervisor
 from jobos.client.uploader import Uploader
 from tests import test_segment_end as recordings
 
@@ -33,6 +36,10 @@ class Disk:
         self.refuses = None         # the error with which it takes nothing
         self.written = []           # the names of the files that were written out, in their order
         self.through = []           # those that a Mac was asked to have on the disk itself
+        self.idle = threading.Event()       # while it is not set, the disk is busy
+        self.idle.set()
+        self.asked = []             # the names of the files that it was asked for, also while busy
+        self.reached = threading.Event()    # set once it was asked for one
         self.sync = os.fsync
         case.enterContext(mock.patch.object(os, "fsync", self.fsync))
         requests = {"F_FULLFSYNC": self.FULL, "fcntl": self.fcntl} if mac else {}
@@ -42,6 +49,11 @@ class Disk:
         """The recording that is open as `handle`, as a list of one or none."""
         found = os.fstat(handle)
         these = [path for path in self.recordings() if os.path.samestat(found, path.stat())]
+        self.asked += [path.name for path in these]
+        if these:
+            self.reached.set()
+            if not self.idle.wait(10):
+                raise AssertionError("nobody has the disk idle again while this waits for it")
         if these and self.refuses is not None:
             raise self.refuses
         return these
@@ -69,12 +81,43 @@ class Disk:
                 path.write_bytes(self.has.get(path.name, b""))
 
 
-class WhileItIsRecorded(recordings.Recording):
+class AtOnce(threading.Thread):
+    """A thread that has ended when its start returns."""
+
+    def start(self):
+        super().start()
+        self.join()
+
+
+class WhenWaitedFor:
+    """A thread that does nothing before somebody waits for its end."""
+
+    def __init__(self, target, args, daemon):
+        self.work, self.over = lambda: target(*args), False
+
+    def start(self):
+        pass
+
+    def is_alive(self):
+        return not self.over
+
+    def join(self, _seconds=None):
+        if not self.over:
+            self.work()
+            self.over = True
+
+
+class Passes(recordings.Recording):
     """The recorder's passes over files that stand-ins for its encoders write."""
+
+    THREAD = AtOnce
 
     def setUp(self):
         super().setUp()
         self.disk = Disk(self, self.root)
+        self.enterContext(mock.patch.object(
+            supervisor, "threading", types.SimpleNamespace(Thread=self.THREAD)))
+        self.made.logfh = io.StringIO()
 
     def on_the_disk(self, encoders=None):
         """Of each of these encoders, whether the disk has all that it has written so far."""
@@ -88,6 +131,10 @@ class WhileItIsRecorded(recordings.Recording):
             if encoder.code is None:
                 encoder.write(b"more")
 
+    def said(self):
+        """The lines of the recorder's log."""
+        return self.made.logfh.getvalue().splitlines()
+
     def next_files(self):
         """Steps from the end of a period to the moment at which both older encoders have ended."""
         def period_ends():
@@ -99,6 +146,8 @@ class WhileItIsRecorded(recordings.Recording):
 
         return period_ends, they_end
 
+
+class WhileItIsRecorded(Passes):
     def test_what_is_recorded_is_written_out_every_five_seconds(self):
         """Passes come more often than that where something happens, and wake no disk for it."""
         found = []
@@ -152,6 +201,120 @@ class WhileItIsRecorded(recordings.Recording):
             files.read_json(self.cfg["status_path"])[track]["state"]
             for track in ("video", "audio")))
         self.assertEqual(states, ["running"] * 2)
+        self.assertEqual(set(self.disk.asked), {one.path.name for one in self.encoders},
+                         "it is asked for the other file all the same")
+
+    def test_that_a_disk_refuses_is_said_once_until_it_has_taken_it_again(self):
+        def refuses(error=OSError(errno.EIO, "Input/output error")):
+            self.disk.refuses = error
+
+        later = [lambda: self.goes_on(5)] * 2
+        self.record(refuses, *later, lambda: refuses(None), *later, refuses, *later)
+        said = [line for line in self.said() if "Input/output error" in line]
+        self.assertEqual(len(said), 2, said)
+        self.assertIn("a loss of power would take more than some seconds of the recording", said[0])
+
+    def test_a_file_that_has_gone_is_no_refusal(self):
+        def gone(_path):
+            raise FileNotFoundError(errno.ENOENT, "No such file or directory")
+
+        with mock.patch.object(files, "write_out", gone):
+            self.record(lambda: self.goes_on(5), lambda: None)
+        self.assertEqual([line for line in self.said() if "No such file" in line], [])
+
+    def test_nor_is_one_that_windows_does_not_open_for_a_moment(self):
+        """While a virus scanner reads it, for example."""
+        write_out, tries = files.write_out, []
+
+        def refused(path):
+            tries.append(path)
+            if len(tries) == 1:
+                raise PermissionError(errno.EACCES, "Permission denied")
+            write_out(path)
+
+        with mock.patch.object(files, "WINDOWS", True), mock.patch.object(files.time, "sleep"), \
+                mock.patch.object(files, "write_out", refused):
+            self.record(lambda: self.goes_on(5), lambda: None)
+        self.assertGreater(len(tries), 2)
+        self.assertEqual([line for line in self.said() if "Permission denied" in line], [])
+
+    def test_the_newest_files_come_first(self):
+        written = []
+        self.record(lambda: self.goes_on(5), *self.next_files(), lambda: None,
+                    self.disk.written.clear, lambda: self.goes_on(5),
+                    lambda: written.extend(self.disk.written))
+        old, new = ({one.path.name for one in self.encoders[at:at + 2]} for at in (0, 2))
+        self.assertEqual((set(written[:2]), set(written[2:])), (new, old))
+
+
+class WhileTheDiskIsBusy(Passes):
+    """Another program writes all the time. A disk with spinning plates took ten seconds for a film
+    then."""
+
+    THREAD = threading.Thread
+
+    def test_the_recorder_goes_on_and_sees_that_the_person_pauses(self):
+        gates = []
+
+        def looks():
+            gates.append(files.read_json(self.cfg["status_path"])["capture"]["gate"])
+
+        def encoders_end():
+            for encoder in self.encoders:
+                encoder.finish()
+
+        self.record(self.disk.idle.clear, lambda: self.goes_on(5), lambda: None, looks,
+                    Path(self.cfg["pause_path"]).touch, encoders_end, lambda: None, looks,
+                    self.disk.idle.set)
+        self.assertEqual(gates, ["recording", "paused"])
+
+    def test_no_second_write_out_begins_beside_the_first(self):
+        asked = []
+        self.record(self.disk.idle.clear, lambda: self.goes_on(5),
+                    lambda: self.assertTrue(self.disk.reached.wait(30)),
+                    *[lambda: self.goes_on(5)] * 3, lambda: asked.extend(self.disk.asked),
+                    self.disk.idle.set)
+        self.assertEqual(len(asked), 1)
+        self.assertEqual(self.on_the_disk(), [True] * 2, "what came meanwhile follows")
+
+    def test_a_disk_that_does_not_answer_does_not_keep_the_recorder_from_its_end(self):
+        def answers():
+            self.disk.idle.set()
+            self.made.writing_out.join()
+
+        self.addCleanup(answers)
+        with mock.patch.object(supervisor, "STOP_SECONDS", 0.05):
+            self.record(self.disk.idle.clear, lambda: self.goes_on(5), lambda: None)
+        self.assertEqual(files.read_json(self.cfg["status_path"])["video"]["state"], "stopped")
+        self.assertTrue(self.made.writing_out.is_alive(), "the thread still waits for the disk")
+        self.assertEqual(sum("the disk is busy" in line for line in self.said()), 1)
+
+
+class AtTheEnd(Passes):
+    THREAD = WhenWaitedFor
+
+    def test_the_recorder_waits_for_what_is_under_way_and_for_what_came_after_it(self):
+        """The one that is under way since the first files were open knows nothing of the next."""
+        self.record(lambda: self.goes_on(5), *self.next_files(), lambda: None, lambda: None,
+                    lambda: self.goes_on(1))
+        self.assertEqual(len(self.encoders), 4)
+        self.assertEqual(self.on_the_disk(), [True] * 4)
+        self.assertEqual([line for line in self.said() if "the disk is busy" in line], [])
+
+    def test_the_uploader_does_not_take_a_file_for_safe_before_it_is(self):
+        """The recorder's own write-out is under way all the time here, and the films that it has
+        closed meanwhile are sent."""
+        asked, safe = self.server.upload_stands, []
+
+        def stands(name, *given):
+            safe.append(self.disk.has.get(name) == Path(self.root, name).read_bytes())
+            return asked(name, *given)
+
+        with mock.patch.object(self.server, "upload_stands", stands):
+            self.record(lambda: self.goes_on(5), *self.next_files(), lambda: None,
+                        lambda: self.goes_on(90), lambda: self.uploader.run_once(quiet=0))
+        self.assertGreaterEqual(len(safe), 2)
+        self.assertEqual(set(safe), {True})
 
 
 class WhileAMacRecords(recordings.Recording):

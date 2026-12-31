@@ -46,6 +46,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -1717,10 +1718,12 @@ class Ring:
         self.request_done = ""              # the word of the last one that waits no longer
         self.closed_early: str | None = None        # its film, which nobody has sent yet (`ask`)
         # The files that are open, by the last pass, and those that were since the last `write_out`,
-        # with the moment of that.
+        # with the moment of that and the thread that does it.
         self.open_files: set[str] = set()
         self.unwritten: set[str] = set()
         self.written_out_at = 0.0
+        self.writing_out: threading.Thread | None = None
+        self.refused = False                    # whether the disk has refused the last one
 
     def place(self) -> str:
         """The directory for the lock and the status at this moment, which is where
@@ -1846,11 +1849,49 @@ class Ring:
         """Have what was recorded since the last time written to the disk (`files.write_out`), so
         that a loss of power takes some seconds of the recording and not the last minute of it.
         That is done for every file that was open since then, because the end of one that is closed
-        by now is not on the disk either."""
-        for name in self.unwritten:
-            with contextlib.suppress(OSError):      # it is gone, or its disk fails
-                files.write_out(os.path.join(self.cfg["root"], name))
+        by now is not on the disk either.
+
+        A thread waits for the disk, one at a time. A slow disk to which another program writes all
+        the time took ten seconds for a film, and the recorder has to see meanwhile that the person
+        pauses."""
+        if self.writing_out and self.writing_out.is_alive():
+            return
+        # The newest first, by the time behind the letter of the track. An older one is closed and
+        # loses no more while it waits.
+        these = sorted(self.unwritten, key=lambda name: name[1:], reverse=True)
         self.unwritten, self.written_out_at = set(self.open_files), now()
+        if these:
+            self.writing_out = threading.Thread(target=self.have_written, args=(these,),
+                                                daemon=True)
+            self.writing_out.start()
+
+    def have_written(self, names: list[str]) -> None:
+        """What the thread of `write_out` does. That the disk refuses is said once, until it has
+        taken everything again. The uploader does not go by any of this and has each file written
+        out itself before it is sent."""
+        refusal = None
+        for name in names:
+            try:
+                files.patiently(files.write_out, os.path.join(self.cfg["root"], name))
+            except FileNotFoundError:
+                pass                            # delivered, pruned or deleted meanwhile
+            except OSError as error:
+                refusal = refusal or error
+        if refusal and not self.refused:
+            log(self.logfh, "a loss of power would take more than some seconds of the recording: "
+                            f"it cannot be written to the disk: {refusal}")
+        self.refused = bool(refusal)
+
+    def seen_written(self) -> bool:
+        """Wait for a `write_out` that is under way, but no longer than for an encoder. Whether it
+        is over."""
+        if self.writing_out:
+            self.writing_out.join(STOP_SECONDS)
+            if self.writing_out.is_alive():
+                log(self.logfh, f"the disk is busy and has not taken the end of the recording in "
+                                f"{STOP_SECONDS} seconds. The system writes it out later")
+                return False
+        return True
 
     def status(self, per_writer: list[dict], listing: Listing | None = None) -> dict:
         """What the status file says: the JobOS that records, the signal, each writer's
@@ -2281,7 +2322,9 @@ class Ring:
         finally:
             for writer in self.writers:
                 writer.stop()
-            self.write_out()
+            if self.seen_written():
+                self.write_out()        # the end of each file
+                self.seen_written()
             self.calls.stop()
             if self.capture:
                 self.capture.close()
