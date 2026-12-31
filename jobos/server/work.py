@@ -47,7 +47,7 @@ from datetime import date, timedelta
 from itertools import pairwise
 from typing import Iterable, Sequence
 
-from jobos.server import digest, statements, text_search, timeline, work_cut
+from jobos.server import digest, front, statements, text_search, timeline, work_cut
 from jobos.server.clock import Clock
 from jobos.server.notes import compared
 from jobos.server.refused import Refused
@@ -693,8 +693,8 @@ class Work:
     def _told(self, job: str, asked: dict, spans: list[dict], room: int = 0) -> list[dict]:
         """These stretches with the `head` and the `rows` of each. The head of a meeting is the
         title of its record, and a meeting without one has none."""
-        told = []
-        for span, one in zip(spans, digest.stretches(asked, spans, room)):
+        told, of_the_page = [], front.of_the_page(one["name"] for one in self._store.jobs())
+        for span, one in zip(spans, digest.stretches(asked, spans, room, of_the_page=of_the_page)):
             if span["meeting"] is not None:
                 notes, _ = self._store.notes.listed(job, meeting=span["meeting"])
                 one = {**one, "head": notes[0]["title"] if notes else None}

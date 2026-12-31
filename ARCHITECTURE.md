@@ -3065,14 +3065,15 @@ gives way in a longer one. That of a meeting is the title of its record. Where t
 the head is the title that stood on the screen for the longest time. That is the topmost row there,
 such as the bar with the tabs of a browser, which stays the same from page to page while the log has
 another title for each. So in a stretch of which the log has a part, the titles from the screen
-count only where they have more of the time than the windows of the log have together. Where
-something was left out for half of a stretch or more, it has no head, and the lists say that
-something that is not recorded could be seen: the seconds of the window before it would stand for
-all of it. "In front" would not be true on every system: where the whole picture is gray meanwhile,
-the log says that something was left out whichever window is in front. Everything goes by the rules
-of the text of a stretch, but for the time that counts alone and on the computer that speaks for it.
-The rows of all stretches of a day share one room of characters, and what one of them does not need
-the others get.
+count only where they have more of the time than the windows of the log have together. JobOS's own
+page (`front.of_the_page`) is the head only where nothing else was in front for half a minute:
+whoever looks at a recording does so beside their work. Where something was left out for half of a
+stretch or more, it has no head, and the lists say that something that is not recorded could be
+seen: the seconds of the window before it would stand for all of it. "In front" would not be true on
+every system: where the whole picture is gray meanwhile, the log says that something was left out
+whichever window is in front. Everything goes by the rules of the text of a stretch, but for the
+time that counts alone and on the computer that speaks for it. The rows of all stretches of a day
+share one room of characters, and what one of them does not need the others get.
 
 `jobos/server/work_cli.py` has the commands `jobos server work` and `jobos server piece`. The one
 prints a day, the hours of several days or a piece of work, and the other makes the changes that a

@@ -29,7 +29,7 @@ class Stretches(unittest.TestCase):
     maxDiff = None
 
     def told(self, *computers, room: int = 12000, each: int = digest.EACH,
-             parts: tuple = ()) -> list[dict]:
+             parts: tuple = (), **more) -> list[dict]:
         """What stands for these parts of the day: each is one stretch, or a list of them with the
         computer that speaks for each."""
         given = [{"meeting": None, "times": [[client, T0 + 60 * begins, T0 + 60 * ends]
@@ -38,7 +38,7 @@ class Stretches(unittest.TestCase):
                                for part in parts] or [[("c_1", 0, 1440)]])]
         what = asked(*computers)
         kept = copy.deepcopy((what, given))
-        found = digest.stretches(what, given, room, each)
+        found = digest.stretches(what, given, room, each, **more)
         self.assertEqual((what, given), kept, "what it is given stays as it was")
         self.assertEqual(len(found), len(given))
         used = [sum(len(row) + 1 for row in one["rows"]) for one in found]

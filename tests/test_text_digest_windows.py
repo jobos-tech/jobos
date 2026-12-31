@@ -4,7 +4,7 @@ windows that were in front."""
 
 import unittest
 
-from jobos.server import digest
+from jobos.server import digest, front
 from tests import test_text_digest_stretches as screens
 from tests.test_text_digest_stretches import shows
 from tests.test_work_cut import T0, meeting, spans
@@ -42,6 +42,9 @@ def seen(*parts, **more) -> dict:
     window, its application, the minutes, and the rows below the title on the screen."""
     return shows(*((minutes, screens.window(title, *rows)) for title, _, minutes, *rows in parts),
                  windows=fronts(*(part[:3] for part in parts)), **more)
+
+
+PAGE = "JobOS: Acme Ltd, Last 12 hours \u2014 Mozilla Firefox", "Firefox"
 
 
 class HeadsByTheLog(screens.Stretches):
@@ -119,6 +122,32 @@ class HeadsByTheLog(screens.Stretches):
         bare = {**read, "windows": []}
         self.assertEqual(self.told(bare), self.told({key: value for key, value in read.items()
                                                      if key != "windows"}))
+
+    def test_jobos_own_page_is_the_head_only_where_nothing_else_was_in_front(self):
+        """Who looks at a recording does it beside their work, and would find the time of that under
+        the name of the page. Something else counts from half a minute on, as in the rows."""
+        work = "JobOS: Acme Ltd, Work", "Firefox"
+        of_the_page = front.of_the_page(["Acme Ltd"])
+        for parts, head in (
+                (((*PAGE, 6), (*WIKI, 4), (*work, 5), (*SHEET, 2)),
+                 "Booking of returns - Wiki, Firefox, 4 min"),
+                (((*PAGE, 14), (*SHEET, 0.5)), "north-shelves.ods, LibreOffice Calc, 1 min"),
+                (((*PAGE, 14), (*SHEET, 0.4), (*WIKI, 0.4)),
+                 "JobOS: Acme Ltd, Last 12 hours, Firefox, 14 min"),
+                (((*PAGE, 4), (*work, 5)), "JobOS: Acme Ltd, Work, Firefox, 5 min"),
+                (((*PAGE, 9), (None, None, 4)), "JobOS: Acme Ltd, Last 12 hours, Firefox, 9 min"),
+                ((("JobOS: Globex, Work", "Firefox", 6), (*WIKI, 4)),
+                 "JobOS: Globex, Work, Firefox, 6 min")):
+            with self.subTest(head):
+                self.assertEqual(self.heads(titled(*parts), of_the_page=of_the_page), [head])
+
+    def test_beside_the_page_a_title_from_the_screen_counts_by_the_same_rule(self):
+        for minutes, head in ((5, "JobOS: Acme Ltd, Last 12 hours, Firefox, 6 min"), (7, "Mail")):
+            with self.subTest(minutes):
+                read = shows((6, screens.window("Tabs", "one")),
+                             (minutes, screens.window("Mail", "two")), windows=fronts((*PAGE, 6)))
+                self.assertEqual(self.heads(read, of_the_page=front.of_the_page(["Acme Ltd"])),
+                                 [head])
 
     def test_a_title_from_the_screen_counts_where_the_log_has_less_of_the_time(self):
         """The topmost row of a browser is the bar with its tabs, which stays the same while the log

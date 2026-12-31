@@ -84,6 +84,10 @@ as that row has with its line feed where it counts 99,999."""
 EACH = 1000
 """How many characters the rows of one stretch of work have at most (`stretches`)."""
 
+TOLD_FROM = 30
+"""How many seconds a title stands in a stretch of work at least to be told there with its
+minutes."""
+
 APART = 60
 """How many seconds may lie between two pictures of one scene, and between two scenes of one
 entry."""
@@ -338,7 +342,8 @@ def heading(pictures: list[dict], at: float, windows: list[dict] | None = None) 
                           for place in row.lines)}
 
 
-def stretches(asked: dict, spans: list[dict], room: int, each: int = EACH) -> list[dict]:
+def stretches(asked: dict, spans: list[dict], room: int, each: int = EACH,
+              of_the_page: Callable[[dict], bool] = lambda _: False) -> list[dict]:
     """What stands for stretches of work, such as `work_cut.cut` makes of a day: for each in its
     place the `head`, by which a person knows it again, and the `rows`, from which a reader can tell
     what was done.
@@ -346,8 +351,10 @@ def stretches(asked: dict, spans: list[dict], room: int, each: int = EACH) -> li
     The head is the title that stood there for the longest time, in `TITLE` characters at most. By
     the log that is the window that was in front the longest, with its application and its minutes
     (`offer.docx, Word, 48 min`). The title of a scene can be the head where the log has nothing, or
-    less of the time than the scenes without it (`_stands`). The head is None where nothing is
-    known, and of a meeting, whose record has a title that somebody gave it.
+    less of the time than the scenes without it (`_stands`). JobOS's own page, of which
+    `of_the_page` knows the windows (`front.of_the_page`), is the head only where nothing else was
+    in front for half a minute. The head is None where nothing is known, and of a meeting, whose
+    record has a title that somebody gave it.
 
     Where something was left out for half of the time or more, `left_out` is there and True, and
     there is no head: a window from before or after would stand for that time. Of what was open
@@ -376,7 +383,9 @@ def stretches(asked: dict, spans: list[dict], room: int, each: int = EACH) -> li
     titles = [_lasting([*((_Title(title), seconds) for *_, title, seconds in those if seconds),
                         *((_titled(window), seconds) for window, seconds in its)])
               for those, its in zip(seen, windows)]
-    stand = [_stands(span, own, its) for span, own, its in zip(spans, titles, windows)]
+    pages = [{_titled(window).window for window, _ in its if of_the_page(window)}
+             for its in windows]
+    stand = [_stands(*one) for one in zip(spans, titles, windows, pages)]
     if not (room and each):
         return [{**one, "rows": []} for one in stand]
     entries = [_Entry("", None, (False, 0), 0, 0,
@@ -384,8 +393,8 @@ def stretches(asked: dict, spans: list[dict], room: int, each: int = EACH) -> li
                for those in seen]
     _share([entries])
     told = [([f"  {int(seconds + 30) // 60} min  {title.told(TITLE)}"
-              for title, seconds in own.values() if seconds >= 30],
-             _news(entry.rows, own, its)) for entry, own, its in zip(entries, titles, windows)]
+              for title, seconds in those.values() if seconds >= TOLD_FROM],
+             _news(entry.rows, those, its)) for entry, those, its in zip(entries, titles, windows)]
     needs = [min(each, _length(first) + _length(row.told for row in rows)) for first, rows in told]
     return [{**head, "rows": _within(got, *one)}
             for head, one, got in zip(stand, told, _parts(needs, room))]
@@ -399,13 +408,17 @@ def _titled(window: dict) -> _Title:
 
 
 def _stands(span: dict, titles: dict[object, tuple[_Title, float]],
-            windows: list[tuple[dict, float]]) -> dict:
+            windows: list[tuple[dict, float]], pages: set[tuple[str, str | None]]) -> dict:
     """The `head` of a stretch by what stood over it, the longest first, and `left_out`.
 
     A title from the screens is the topmost row there, such as the bar with the tabs of a browser.
     That stays the same from page to page, while the log has another title for each. So the titles
     from the screens count only where all of them have more of the time than the windows of the log
-    have together."""
+    have together.
+
+    `pages` are the windows that showed JobOS's own page, as they are known again. Whoever looks at
+    a recording does so beside their work, so the page is the head only where nothing else is told
+    of the stretch."""
     if span["meeting"]:
         return {"head": None}
     left_out = sum(seconds for window, seconds in windows if window["left_out"])
@@ -421,7 +434,8 @@ def _stands(span: dict, titles: dict[object, tuple[_Title, float]],
     by_log = [one for one in every if one[0].name is not None]
     if 2 * sum(lasted for _, lasted in by_log) >= sum(lasted for _, lasted in every):
         every = by_log
-    title, seconds = max(every, key=lambda one: one[1], default=(None, 0))
+    others = [one for one in every if one[0].window not in pages and one[1] >= TOLD_FROM]
+    title, seconds = max(others or every, key=lambda one: one[1], default=(None, 0))
     if title is None or title.name is None:
         return {"head": title and _cut(title.text, TITLE)}
     # That module imports this one, so it is looked up when it is needed.

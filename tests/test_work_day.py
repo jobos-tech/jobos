@@ -185,6 +185,16 @@ class ADay(Tuesday):
         self.assertEqual([one["head"] for one in self.day()["unnamed"][3:]],
                          work_case.heads()[3:], "the log has nothing of the rest")
 
+    def test_a_look_at_jobos_own_page_names_no_time_in_which_something_else_was_done(self):
+        name, page = self.store.job("acme")["name"], work_case.WINDOWS["rules"]
+        for title, head in (
+                (f"JobOS: {name}, Work - Firefox", "Stock booking rules, Wiki, 18 min"),
+                ("JobOS: nobody, Work - Firefox", "JobOS: nobody, Work, Firefox, 29 min")):
+            with self.subTest(title), \
+                    mock.patch.dict(work_case.WINDOWS, {"rules": (title, *page[1:])}):
+                self.log_windows("09:00", "10:20")
+                self.assertEqual(self.day()["unnamed"][0]["head"], head)
+
     def test_the_last_moment_of_which_the_day_can_know(self):
         for now, until in ((at("11:00") + 0.7, at("11:00")), (at("24:00") + 5, at("24:00")),
                            (at("00:00") - 5, at("00:00"))):

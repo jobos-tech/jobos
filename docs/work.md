@@ -44,10 +44,11 @@ Times are acme's clock, Region/City.
 JobOS cuts a day by itself, from the recordings: where a meeting begins or ends, where nothing is
 counted for fifteen minutes or more, and where the words become others that stand on the screen and
 in the titles of your windows. Behind a stretch stands the window that was in front the longest,
-with its application and for how long it was there, or the title of the record of a meeting. The
-length in parentheses is what counts of a stretch, where that is less than lies between its two
-times. Two things that you do in one program can have nearly the same words, and JobOS takes them
-for one stretch then. The cut is only a proposal: you can name any time of the day.
+with its application and for how long it was there, or the title of the record of a meeting. JobOS's
+own page stands there only where no other window was in front for half a minute. The length in
+parentheses is what counts of a stretch, where that is less than lies between its two times. Two
+things that you do in one program can have nearly the same words, and JobOS takes them for one
+stretch then. The cut is only a proposal: you can name any time of the day.
 
 JobOS notes which window is in front on a Mac, on Windows, on Linux with X11 and, with its
 extension, on GNOME with Wayland ([What is noted of the
