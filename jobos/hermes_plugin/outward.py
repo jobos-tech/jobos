@@ -14,6 +14,7 @@ themselves.
 
 from __future__ import annotations
 
+import base64
 import itertools
 import json
 import re
@@ -22,6 +23,7 @@ import sys
 from typing import Any, Callable
 from urllib.parse import urlsplit
 
+from .powershell import ALIKE, Text
 from .tools import Server
 
 BEGINS = ("JobOS hands you a task ", "JobOS brings you the person's answer ",
@@ -106,12 +108,13 @@ ALONE = frozenset("--no-cli-pager --debug --quiet".split())
 those that take none."""
 
 STARTS = {"sudo": "ughpCrtTUDR", "doas": "uC", "env": "uC", "nohup": "", "setsid": "", "exec": "a",
-          "command": "", "nice": "n", "ionice": "cnp", "timeout": "ks", "time": "fo",
+          "command": "", "call": "", "nice": "n", "ionice": "cnp", "timeout": "ks", "time": "fo",
           "stdbuf": "ioe", "xargs": "InPLdEsa"}
 """Programs that start the one that is named behind them, each with those of its options that take
 the next word."""
 
 SHELLS = frozenset(("sh", "bash", "dash", "zsh", "ksh"))
+POWERSHELLS = frozenset(("powershell", "pwsh"))
 KEYWORDS = frozenset(("if", "then", "elif", "else", "while", "until", "do", "!", "{"))
 
 CURL_VALUES = "AbcCDeEHmoPQrtuUwxyYz"
@@ -121,6 +124,16 @@ _ENDING = re.compile(r"\.(?:bat|cmd|com|exe|ps1)$", re.IGNORECASE)
 _UNQUOTED = re.compile(r"(?<![^\s;|&(])(?:[a-z]:|\\)\\[^\s'\";|&<>()]+", re.IGNORECASE)
 """How the file of a program ends on Windows, and a path of Windows that stands without quotes."""
 
+_SWITCH = re.compile(r"(?:--?|/)([a-z?]+)$", re.IGNORECASE)
+_TAKES = re.compile(r"(?:config|cus|encodeda|ex|inp|o|psc|settings|v|w)[a-z]*$|ea$|ep$|if$")
+"""A switch of PowerShell, and those that take the next word and run nothing, however short."""
+
+_RUNS = re.compile(r"(?:/+[a-z][^/]*)*?/+[ckr](.*)$", re.IGNORECASE | re.DOTALL)
+_SIDE = r'(?:"[^"]*"|[^\s"])+'
+_IF = re.compile(rf"\bif\s+(?:/i\s+)?(?:not\s+)?(?:(?:exist|defined|errorlevel)\s+{_SIDE}|"
+                 rf"{_SIDE}\s*(?:==|\s(?:equ|neq|lss|leq|gtr|geq)\s)\s*{_SIDE})", re.IGNORECASE)
+"""The options of cmd up to the one behind which stands what it runs, and a condition in that."""
+
 _PYTHON = re.compile(r"(?:python[\d.]*w?|py)$")
 _MODULE = re.compile(r"-[^-WX]*?m(.*)$", re.DOTALL)
 _ASSIGNED = re.compile(r"\w+=")
@@ -129,6 +142,8 @@ _ADDRESS = re.compile(r"[a-z][a-z0-9+.-]*://", re.IGNORECASE)
 _HERE = re.compile(r"(?:localhost|127(?:\.\d+){3}|\[::1\])(?:[:/]|$)")
 _BODY = re.compile(r"^([^\n]*)<<-?[ \t]*(['\"]?)(\w+)\2([^\n]*)\n(.*?)^[ \t]*\3[ \t]*$",
                    re.MULTILINE | re.DOTALL)
+_LINES = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"|\\.", re.DOTALL)
+"""Where a backslash in front of a new line can join two lines: not between apostrophes."""
 _ENDS = set(";&|()\n")
 
 
@@ -173,8 +188,14 @@ def sends(text: str, own: Callable[[], int] = _nowhere) -> str:
     """The program in a command line that reaches somebody else, or nothing. It is found behind
     `sudo`, `env` and the like, behind a pipe, in a substitution and in what a shell is given to
     run."""
+    for given in _BODY.finditer(text):
+        for word in re.split(r"[;&|]", given[1])[-1].split():
+            if found := _in_windows(_name(word.strip("'\"")).lower(), given[5], own):
+                return found
     for words in _commands(text):
         for word in words:
+            if f"'{word}'" in text:     # where a shell runs nothing
+                continue
             inner = [word.partition("$(")[2], *word.split("`")[1::2]]
             if found := next(filter(None, (sends(one, own) for one in inner if one)), ""):
                 return found
@@ -183,20 +204,38 @@ def sends(text: str, own: Callable[[], int] = _nowhere) -> str:
     return ""
 
 
-def _commands(text: str) -> list[list[str]]:
+def _in_windows(name: str, text: str, own: Callable[[], int]) -> str:
+    """The same for a text that a shell of Windows is given, or nothing for any other program. In
+    cmd a command can stand behind a condition, and behind an `@`, which keeps it from being
+    shown."""
+    commands = []
+    if name in POWERSHELLS:
+        commands = Text(text).commands
+    elif name == "cmd":
+        commands = [[words[0].lstrip("@"), *words[1:]]
+                    for words in _commands(_IF.sub("&", text), cmd=True) if words]
+    return next(filter(None, (_sender(words, own) for words in commands)), "")
+
+
+def _commands(text: str, cmd: bool = False) -> list[list[str]]:
     """The commands of a line for a shell, each as its words without their quotes. What is handed to
-    a program as its input is none of them, unless that program is a shell."""
+    a program as its input is none of them, unless that program is a shell. In `cmd` no semicolon
+    ends a command, an apostrophe is no quote, and `^` stands where others have a backslash."""
     def body(found: re.Match) -> str:
         runs = not SHELLS.isdisjoint(re.findall(r"\w+", found[1].lower()))
         return f"{found[1]}{found[4]}\n{found[5] if runs else ''}"
-    text = _BODY.sub(body, text.replace("\\\n", " "))
+    escape, quotes = ("^", '"') if cmd else ("\\", "'\"")
+    text = text.replace("^\n", " ") if cmd else _LINES.sub(
+        lambda one: one[0] if one[0][0] == "'" else one[0].replace("\\\n", " "), text)
+    text = _BODY.sub(body, text)
     text = _UNQUOTED.sub(lambda path: path[0].replace("\\", "/"), text)
     lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()<>\n")
-    lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r", True, ""
+    lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r;"[:3 + cmd], True, ""
+    lexer.escape, lexer.quotes = escape, quotes
     try:
         tokens = list(lexer)
     except ValueError:      # a quote that nothing closes: a shell would wait, and this looks closer
-        return _commands(re.sub(r"['\"\\]", " ", text))
+        return _commands(re.sub(f"[{re.escape(quotes + escape)}]", " ", text), cmd)
     commands: list[list[str]] = [[]]
     names_a_file = False
     for token in tokens:
@@ -222,12 +261,15 @@ def _sender(words: list[str], own: Callable[[], int]) -> str:
     words = [word.strip("`") for word in words]
     while words:
         first, words = words[0], words[1:]
-        if first in KEYWORDS or _ASSIGNED.match(first):
+        if first.lower() in KEYWORDS or _ASSIGNED.match(first):
             continue
         shown = _name(first)
         name = shown.lower()        # a name in capitals is the same program on Windows and macOS
         if name in SHELLS or name == "eval":
             return sends(" ".join(words) if name == "eval" else _script(words), own)
+        if name in POWERSHELLS or name == "cmd":
+            given = _for_cmd(words) if name == "cmd" else _for_powershell(name, words)
+            return shown if given is None else _in_windows(name, given, own)
         if _PYTHON.match(name):
             words = _module(words)
             continue
@@ -258,6 +300,38 @@ def _script(words: list[str]) -> str:
         if not word.startswith("--") and "c" in word:
             return " ".join(words[at + 1:at + 2])
     return ""
+
+
+def _for_cmd(words: list[str]) -> str:
+    """What cmd is given to run with `/c` or `/k`, or nothing. Of several words, one with a blank
+    gets its quotes again: a program of Windows is started with a line and not with words."""
+    for at, word in enumerate(words):
+        if found := _RUNS.match(word):
+            given = [*filter(None, found.groups()), *words[at + 1:]]
+            return " ".join(f'"{one}"' if " " in one and len(given) > 1 else one for one in given)
+    return ""
+
+
+def _for_powershell(name: str, words: list[str]) -> str | None:
+    """What PowerShell is given to run, with `-Command`, in base64 with `-EncodedCommand`, or
+    without a switch. It takes a switch that is shortened, and one with a slash. Nothing for one
+    that runs a file, and None where nobody can tell what the text in base64 is."""
+    at = 0
+    while found := _SWITCH.match("".join(words[at:at + 1]).translate(ALIKE)):
+        switch, at = found[1].lower(), at + 1
+        if "commandwithargs".startswith(switch) or switch == "cwa":
+            return " ".join(words[at:])
+        if "encodedcommand".startswith(switch) or switch == "ec":
+            coded = "".join(words[at:at + 1])
+            try:
+                return base64.b64decode(coded, validate=True).decode("utf-16-le")
+            except ValueError:
+                return None
+        at += _TAKES.match(switch) is not None
+    # What stands here is a file behind `-File`, and without a switch the commands for Windows
+    # PowerShell, or a file for a newer one.
+    file = name == "pwsh" or "".join(words[at:at + 1]).lower().endswith(".ps1")
+    return "" if file else " ".join(words[at:])
 
 
 def _module(words: list[str]) -> list[str]:

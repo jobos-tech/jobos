@@ -206,8 +206,8 @@ class Install(unittest.TestCase):
         source = Path(hermes_plugin.__file__).parent
         self.assertEqual(self.tree(target), [
             "__init__.py", "clock.py", "evening.py", "following.py", "marks.py", "memory.py",
-            "outcomes.py", "outward.py", "plugin.yaml", "readers.py", "replies.py", "schemas.py",
-            "section.py",
+            "outcomes.py", "outward.py", "plugin.yaml", "powershell.py", "readers.py", "replies.py",
+            "schemas.py", "section.py",
             "skills/evening/SKILL.md", "skills/meeting/SKILL.md", "skills/reply/SKILL.md",
             "statements.py", "tasks.py", "tools.py", "usage.py", "weeks.py", "words.py",
             "work.py"])
