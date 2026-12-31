@@ -323,10 +323,12 @@ class Sentences(ast.NodeVisitor):
 
 def in_answers():
     """The sentences that the tools can say in an answer which is no error."""
-    all_of_them, others = Sentences(), ("evening", "following", "replies", "schemas", "section",
-                                        "usage")
+    all_of_them, others = Sentences(), ("evening", "following", "outward", "replies", "schemas",
+                                        "section", "usage")
     for file in sorted(Path(hermes_plugin.__file__).parent.glob("*.py")):
-        if file.stem not in others:     # of which none has a sentence for an answer
+        # None of the others has a sentence for an answer. What `outward` says is an error: Hermes
+        # gives it in the place of the answer of a tool that was not let through.
+        if file.stem not in others:
             all_of_them.visit(ast.parse(file.read_text(encoding="utf-8")))
     return [text for name, text in all_of_them.found if name not in all_of_them.raised] + [mcp.NOTE]
 
