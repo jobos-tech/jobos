@@ -20,8 +20,9 @@ PAGE = "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
 
 HELD_BACK = ("While JobOS records, macOS shows no banners of your other programs, mail and chats "
              "among them, until you allow it once.")
-WHERE = ("In System Settings, under Notifications, set \"when mirroring or sharing the display\" to "
-         "Allow Notifications. It counts at once, and also in a call in which you show your screen.")
+WHERE = ("In System Settings, under Notifications, set \"when mirroring or sharing the display\" "
+         "to Allow Notifications. It counts at once, and also in a call in which you show your "
+         "screen.")
 
 
 def at_the_setup(dirs: paths.Dirs, terminal, asks: bool) -> None:

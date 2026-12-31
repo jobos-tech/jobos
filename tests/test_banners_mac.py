@@ -13,7 +13,8 @@ HELD_BACK = ("While JobOS records, macOS shows no banners of your other programs
              "among them, until you allow it once.")
 QUESTION = "Open the page where you allow it?"
 WHERE = ('In System Settings, under Notifications, set "when mirroring or sharing the display" to '
-         "Allow Notifications. It counts at once, and also in a call in which you show your screen.")
+         "Allow Notifications. It counts at once, and also in a call in which you show your "
+         "screen.")
 OPENS = "opens x-apple.systempreferences:com.apple.Notifications-Settings.extension"
 
 

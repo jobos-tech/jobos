@@ -1,6 +1,6 @@
-"""The command that starts Hermes's gateway anew, wherever a text of JobOS names it: with the profile
-for which it is. Without one, Hermes takes the agent that the person has chosen for their commands,
-and the restart of another agent leaves the gateway with the plugin that it has
+"""The command that starts Hermes's gateway anew, wherever a text of JobOS names it: with the
+profile for which it is. Without one, Hermes takes the agent that the person has chosen for their
+commands, and the restart of another agent leaves the gateway with the plugin that it has
 (`jobos.hermes.gateway_restart`)."""
 
 import re
@@ -31,7 +31,8 @@ class Named(unittest.TestCase):
             path.read_text(encoding="utf-8"))], [])
 
     def test_the_look_sees_a_command_that_is_cut_by_the_end_of_a_line(self):
-        for text in ("do (hermes gateway restart)", 'x = ("to be (hermes "\n     "gateway restart)")',
+        for text in ("do (hermes gateway restart)",
+                     'x = ("to be (hermes "\n     "gateway restart)")',
                      "say(`run hermes gateway ` +\n  `start`)", 'f"hermes " f"gateway\nrestart"'):
             with self.subTest(text=text):
                 self.assertTrue(names_it_without_a_profile(text))

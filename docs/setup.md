@@ -131,8 +131,8 @@ With `--yes` neither you nor macOS is asked, and the command is named for all of
 
 On a Mac the setup also says, once, that macOS shows no banners of your other programs while JobOS
 records, and asks whether to open the page where you allow them ([Notifications on a
-Mac](#notifications-on-a-mac)). Enter is yes. With `--yes`, or where nobody can answer, it says where
-that page is.
+Mac](#notifications-on-a-mac)). Enter is yes. With `--yes`, or where nobody can answer, it says
+where that page is.
 
 Where the recorder starts at login, [JobOS's icon](icon.md) comes next. The setup says where the
 icon is, or what a Linux desktop lacks for it, and on a Mac where macOS asks whether JobOS may give
