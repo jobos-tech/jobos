@@ -585,7 +585,7 @@ class States(Answered):
             loose("14:00-14:20", "Mail - user@example.com", left=True),
             loose("17:40-18:25", words="unread")]),
         "2026-03-02": answer(unnamed=[loose("08:00-09:00", words="unread"),
-                                      loose("09:00-09:30", meeting="m_1")],
+                                      loose("09:00-09:30", meeting="m_1", words="unread")],
                              sentence=MISSING, unread=[[0, 1]]),
         "2026-03-03": answer([titled("Booking rules", span("08:00-10:00"))], sentence=MISSING),
         "2026-03-04": answer(

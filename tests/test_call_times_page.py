@@ -13,9 +13,16 @@ import unittest
 
 from jobos.server import transcribe
 from tests.test_page_browser import chrome
-from tests.test_page_stretch_browser import PLAYER, Watched, at
+from tests.test_page_stretch_browser import PLAYER, Stretched, Watched, at
 
 LAPTOP = 0      # the place of its bar
+
+LIST = """
+    /* What each meeting of the list says. */
+    function times() {
+      return listed().map(function (one) { return one.textContent; });
+    }
+"""
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -24,10 +31,7 @@ class OfACall(Watched):
     meeting has the recordings from 8:20 to 8:35, and of one from 8:46:20 to 8:52:40, whose meeting
     has those from 8:40 to 9:00. Somebody said something in the room before the first one."""
 
-    STEPS = PLAYER + """
-    function times() {
-      return listed().map(function (one) { return one.textContent; });
-    }
+    STEPS = PLAYER + LIST + """
     function sees() {
       return Object.assign(watching(), {
         chosen: listed().map(function (one) { return one.getAttribute("aria-current"); }),
@@ -159,6 +163,47 @@ class OfACall(Watched):
         [one] = self.seen["into"]["meetings"]
         self.assertTrue(one.startswith("20:26 to 20:28 "), one)
         self.assertEqual(self.seen["listens"]["chosen"][0], "true")
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class AroundMidnight(Stretched):
+    """By the clock of the page it is midnight at 12:00. One meeting has recordings from 11:40 to
+    12:05 and was over before midnight. One has recordings from 11:55 to 12:15 and began after it. A
+    third was at 5:54, and the pictures of its computer begin at 6:00."""
+
+    STEPS = LIST + """
+    await begun();
+    await sleep(500);
+    await pressed("earlier");
+    seen.evening = times();
+    await after(function () { listed()[0].click(); });
+    seen.chosen = stretch();
+    await pressed("later");
+    seen.morning = times();
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        with cls.store.transaction() as db:
+            for table in ("meetings", "calls"):
+                db.execute(f"DELETE FROM {table}")
+        for key, start, end, since, ended in (
+                ("twin", "5:50", "6:10", "5:54", "5:56:30"),
+                ("before", "11:40", "12:05", "11:46", "11:51:30"),
+                ("studio", "11:55", "12:15", "12:02:10", "12:06:40")):
+            cls.store.set_meetings("acme", cls.who[key], at(start), [
+                {"start": at(start), "end": at(end), "sound": "0" * 64}])
+            cls.store.calls.note(cls.who[key], {"since": at(since), "ended": at(ended)})
+
+    def test_a_day_has_the_meetings_that_went_on_in_it(self):
+        self.assertEqual([[text[:14] for text in self.seen[day]] for day in ("evening", "morning")],
+                         [["17:54 to 17:57", "23:46 to 23:52"], ["00:02 to 00:07"]])
+
+    def test_a_click_on_one_without_a_picture_chooses_no_moment_behind_it(self):
+        self.assertEqual({word: int(self.seen["chosen"]["words"][word]) for word in
+                          ("at", "from", "to")},
+                         {"at": at("5:54"), "from": at("5:54"), "to": at("5:56:30")})
 
 
 if __name__ == "__main__":
