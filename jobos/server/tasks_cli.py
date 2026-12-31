@@ -35,7 +35,7 @@ import unicodedata
 from collections.abc import Iterable
 
 from jobos import paths
-from jobos.server import clock, drafts, promises, run, tasks
+from jobos.server import chores, clock, drafts, promises, run, tasks
 from jobos.server.looks import NEVER, sentence
 from jobos.server.store import Store
 
@@ -336,6 +336,9 @@ def _task(args: argparse.Namespace) -> int:
     promised = promises.is_one(task)
     if promised:
         _promise(args.job, task, by)
+    elif chores.is_one(task):
+        _say(f"{_line(task['author'])}, noted {_when(task['asked']['sent'] / 1000, by)}:")
+        _quote(task["asked"]["text"])
     else:
         _conversation(task, by)
     if task["parts"]:
@@ -459,7 +462,7 @@ def _say_drafts(task: dict, by: clock.Clock) -> None:
         _say()
         _reply(task, ready, by)
     elif not needs and not task["drafts"] and task["part_of"] is None \
-            and not promises.is_one(task):
+            and not chores.no_reply(task):
         _say()
         _say("It has no draft yet.")
 

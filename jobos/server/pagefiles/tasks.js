@@ -525,7 +525,13 @@ function asks(task) {
 /* The first words of a task. Those of a message are what somebody wrote. A promise has the words of
    its statement, which nobody said like that, so they stand in no quotation marks. */
 function firstOf(task, most) {
-  return isPromise(task) ? shortened(task.text, most) || "(no words)" : begins(task.text, most);
+  return isWritten(task) ? begins(task.text, most) : shortened(task.text, most) || "(no words)";
+}
+
+/* Whether somebody wrote a task in a chat. The person promised it otherwise, or JobOS filed it
+   itself, such as a run of what repeats: where it comes from stands in the place of the author. */
+function isWritten(task) {
+  return !isPromise(task) && task.source !== "jobos";
 }
 
 /* Whether a task is something that the person promised, and no message. */
@@ -1759,7 +1765,7 @@ function told(row, task) {
   const promise = isPromise(task);
   view.task = textOf(task);
   offers(row, view.open, !gone);
-  offers(row, view.none, !promise);
+  offers(row, view.none, isWritten(task));
   if (promise && view.done && !view.other) {
     view.other = disowned(view, String(task.id));
     view.done.after(" ", view.other);
@@ -1768,7 +1774,7 @@ function told(row, task) {
   offers(row, view.own, !gone && task.state !== "yours");
   offers(row, view.again, opens(task));
   offers(row, view.dismiss, !gone || view.again && opens(task));
-  offers(row, view.chat.block, !promise);
+  offers(row, view.chat.block, isWritten(task));
   COUNTS.forEach(function (one, index) {
     const chosen = one.how === holds(task);
     if (view.chat.buttons.length) {
@@ -1807,7 +1813,7 @@ function told(row, task) {
   }
   anew(row, view.drafts, [task.drafts, task.lost, task.closed, task.part_of, dayOf()],
     function () { return draftsOf(task); });
-  if (asking() !== null && !promise) {
+  if (asking() !== null && isWritten(task)) {
     unlooked(row, task);
   }
   worked(row, task);
@@ -1954,6 +1960,9 @@ function turnsOf(view, number) {
 
 /* The message of a task, and what was said before it and after it. */
 function saidOf(view, task) {
+  if (!isWritten(task)) {
+    return [make("h3", "", "What is to be done"), passage("words", task.asked.text)];
+  }
   const parts = [make("h3", "", "The message"), task.asked
     ? shownOf(view, task.asked) : make("p", "none", "It is no longer in the records.")];
   [
@@ -2020,6 +2029,7 @@ function partsOf(view, task) {
     const title = line(part.title) === line(part.author) ? "" : line(part.title);
     const place = worded("a", "place", isPromise(part)
       ? ["You promised it"].concat(part.promised ? [", "].concat(madeIn(part.promised)) : [])
+      : !isWritten(part) ? [line(part.author)]
       : ["From ", { quoted: line(part.author) }].concat(title ? [" in ", { quoted: title }] : []));
     place.href = page.link("tasks", { task: part.id });
     list.appendChild(joined(make("li"), [make("span", "number", String(part.id)),
@@ -2065,7 +2075,7 @@ function draftsOf(task) {
       ? "what your agent said of it " : "its reply ") + at(task.lost) +
       ", with what it rested on."));
   }
-  if (!task.drafts.length && task.part_of === null && !isPromise(task)) {
+  if (!task.drafts.length && task.part_of === null && isWritten(task)) {
     parts.push(make("p", "none", "It has no draft yet."));
   }
   others.forEach(function (draft) {

@@ -36,6 +36,7 @@ from jobos.server import calendar_weeks
 from jobos.server import autopilot
 from jobos.server import workstreams
 from jobos.server import later
+from jobos.server import series
 from jobos.server.bot import desk, people
 
 PAIRING_SECONDS = 15 * 60
@@ -383,9 +384,9 @@ _STEPS = {
     # The tasks that an agent works, whose tables are new. A JobOS that does not know them would
     # leave the words of an agent there that a deletion takes from its task.
     20: [],
-    # The workstreams, which task is in which, and at which later time one is worked, whose tables
-    # are new. A JobOS that does not know them would leave a title there whose words a deletion
-    # takes from the tasks, and would give out at once what is to wait.
+    # The workstreams, which task is in which, at which later time one is worked, and what repeats,
+    # whose tables are new. A JobOS that does not know them would leave a title there whose words a
+    # deletion takes from the tasks, and would give out at once what is to wait.
     21: [],
 }
 """What brings a file from the schema before to each later one, in the order it is applied.
@@ -593,6 +594,7 @@ class Store:
         self.autopilot = autopilot.Autopilot(self)
         self.workstreams = workstreams.Workstreams(self)
         self.later = later.Later(self)
+        self.series = series.Series(self)
         self.front = front.Front(self)
         self.calendar = calendar_weeks.Weeks(self)
         self.people = people.People(self)
@@ -673,6 +675,7 @@ class Store:
             autopilot.install(db)
             workstreams.install(db)
             later.install(db)
+            series.install(db)
             db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)",
                        (str(SCHEMA),))
             db.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (str(SCHEMA),))

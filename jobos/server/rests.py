@@ -50,7 +50,7 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any, Collection, Iterable, Iterator
 
-from jobos.server import (addressing, clock, digest, meetings, promises, screen_text, scrub,
+from jobos.server import (addressing, chores, clock, digest, meetings, promises, screen_text, scrub,
                           statements, text_search, transcribe)
 from jobos.server.clock import Clock
 from jobos.server.notes import NotesError
@@ -564,7 +564,8 @@ def given(store: Store, root: Path, job: str, tasks: list[int], by: Clock,
                         "AND conversation = ? AND waiting = 0", (job, *place))["id"]
     known = secrets(store, job)
     asked = [{"number": one["id"], **_message(one["asked"] or _promise(one)),
-              **(_promised(one, known, by) if promises.is_one(one) else {})} for one in whole
+              **(_promised(one, known, by) if promises.is_one(one) else
+                 {"filed": one["author"]} if chores.is_one(one) else {})} for one in whole
              if [one["source"], one["conversation"]] == place]
     others = [one for one in _messages(store, job, whole[0])
               if one["id"] not in {its["id"] for its in asked}]
@@ -707,8 +708,10 @@ def _talk(said: list[dict], by: Clock) -> Iterator[dict]:
 
 
 def _told(message: dict, room: int, by: Clock) -> dict:
-    """A message as an agent is given it, with `room` characters of what can be read of it."""
-    whose = {"promised": message["promised"]} if "promised" in message else \
+    """A message as an agent is given it, with `room` characters of what can be read of it. A task
+    that nobody wrote in a chat has in the place of the `author` where the person `promised` it, or
+    for what JobOS `filed` it."""
+    whose = {key: message[key] for key in ("promised", "filed") if key in message} or \
         {"author": _cut(message["author"], NAME)}
     told = {"id": message["id"], **whose, "at": by.written(message["at"], _TIME)}
     for part in _PARTS:

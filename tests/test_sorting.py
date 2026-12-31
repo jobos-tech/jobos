@@ -424,6 +424,17 @@ class Asking(SortingCase):
         self.assertEqual(([one["title"] for one in self.streams().values()], len(self.calls())),
                          ([MOVE.title], 2))
 
+    def test_a_look_files_the_next_run_of_what_repeats_first(self):
+        """The agent is asked where the series belongs, once."""
+        self.store.series.add("acme", "Count the boxes.", "day", "08:00", None, "command")
+        self.assertEqual(len(self.look()), 1)
+        [before] = self.store.series.told("acme")
+        self.clock.now = before["next"]
+        self.agent.work()
+        self.assertEqual(len(self.look()), 1)
+        [after] = self.store.series.told("acme")
+        self.assertGreater(after["next"], before["next"])
+
     def test_a_server_that_ends_interrupts_the_question(self):
         self.answers({"waits": True})
         task, _ = self.hand()

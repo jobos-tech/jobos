@@ -254,7 +254,9 @@ class Sorting:
                               failed)
 
     def look(self, stop: threading.Event) -> None:
-        """Ask about every task that waits for that, one after the other, of each job in turn."""
+        """File the next run of what repeats, and ask about every task that waits for that, one
+        after the other, of each job in turn."""
+        self._store.series.look()
         while any([self._next(job, stop) for job in self._store.workstreams.jobs()]):
             pass
 

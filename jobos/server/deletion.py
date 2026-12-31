@@ -180,6 +180,8 @@ KEPT = {
                        "the chat; the title of a workstream goes out of that name with its words",
     "autopilot_log": "when a task was given to an agent and why, in words of JobOS alone",
     "autopilot_times": "at which later time a task is given to an agent, and by whose clock",
+    "autopilot_series": "what the person has their agent do again and again, in the words that "
+                        "they typed, and when",
     "changes": "what was changed on the page or by a command, by its name; it holds nothing of a "
                "recording",
     "deletions": "what was deleted, when and at whose word",

@@ -154,6 +154,7 @@ LOG = {
     "handed_over": "Handed over: {why}.",
     "put_off": "Put off: {why}.",
     "goes_on": "Goes on: {why}.",
+    "series": "Repeats: {why}.",
     "given": "Given to a chat: {why}.",
     "held": "Held back: {why}.",
     "again": "Asked once more: {why}.",
@@ -1300,8 +1301,12 @@ def _quoted(given: dict) -> str:
     stand on one line each and in quotes, because anybody can call themselves "The person"."""
     lines = []
     for one in given["tasks"]:
-        whose = f"which the person promised ({_one_line(one['promised'])})" if "promised" in one \
-            else f"asked by {_who(one)} in the chat {_one_line(given['chat']['title'])!r}"
+        if "promised" in one:
+            whose = f"which the person promised ({_one_line(one['promised'])})"
+        elif "filed" in one:
+            whose = one["filed"][:1].lower() + _one_line(one["filed"])[1:]
+        else:
+            whose = f"asked by {_who(one)} in the chat {_one_line(given['chat']['title'])!r}"
         lines += [f"Task {one['number']}, {whose}, {one['at']}:", *_lines(one["text"]),
                   *_beside(one)]
     if given["stands"]["what"]:

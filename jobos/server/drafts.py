@@ -44,7 +44,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Callable, Collection
 
-from jobos.server import addressing, changes, forgetting, promises, rests, tasks
+from jobos.server import addressing, changes, chores, forgetting, promises, rests, tasks
 from jobos.server.clock import Clock
 from jobos.server.refused import Refused
 
@@ -335,9 +335,9 @@ def _hold(store, db, job: str, asked: dict) -> list:
             task["part_of"] or task["id"] if promises.is_one(task) else task["id"]
             for task in found)]
     found.sort(key=promises.order)
-    promise = next(filter(promises.is_one, found), None)
-    if promise is not None and asked["outcome"] in _OF_A_REPLY:
-        raise Refused(409, "not_allowed", promises.no_message(promise))
+    if asked["outcome"] in _OF_A_REPLY and (no := next(filter(None, map(chores.no_reply, found)),
+                                                       "")):
+        raise Refused(409, "not_allowed", no)
     if len({_place(task) for task in found}) > 1:
         if asked["outcome"] in _JOINED:
             raise _bad("One result is for tasks of one chat, and these are of several")
@@ -741,8 +741,8 @@ def ask(store, job: str, task: int | str, word: str | None, now: float, way: str
         row = _found(store, job, task)
         if row["part_of"] is not None:
             row = _found(store, job, row["part_of"])
-        if promises.is_one(row):
-            raise Refused(409, "not_allowed", promises.no_message(row))
+        if no := chores.no_reply(row):
+            raise Refused(409, "not_allowed", no)
         if row["state"] in ("aside", "closed"):
             raise Refused(409, "closed", f"Task {row['id']} is off the list. Open it again, and "
                                          "then ask for a reply.")

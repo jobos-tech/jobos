@@ -217,7 +217,8 @@ def _asked(task: dict, by: Clock, now: float) -> list[tuple[int, str, str, str]]
             continue
         here = one["conversation"] == task["conversation"]
         said = task["asked"] if one is task else there.get(one["message"]) if here else None
-        when = _when(said["sent"] / 1000, by, now) if said else "" if here else "in another chat"
+        when = _when(said["sent"] / 1000, by, now) if said else \
+            "" if here or not one["conversation"] else "in another chat"
         found.append((one["id"], _line(one["author"], LINE), when, (said or one)["text"]))
     return found
 

@@ -102,10 +102,11 @@ def stands(task: Any) -> bool:
 
 
 def order(task: Any) -> tuple:
-    """By which of several tasks that are one thing the first one leads: a message before a promise,
-    because it has the chat, the older message before the newer one, and of two promises the one
-    that was noted first."""
-    return is_one(task), "" if is_one(task) else task["message"], task["id"]
+    """By which of several tasks that are one thing the first one leads: a message before what has
+    no chat, the older message before the newer one, a task that JobOS filed itself before a
+    promise, and of two promises the one that was noted first."""
+    return (is_one(task), not task["conversation"], "" if is_one(task) else task["message"],
+            task["id"])
 
 
 def no_message(task: Any) -> str:

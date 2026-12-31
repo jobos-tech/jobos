@@ -29,8 +29,9 @@ from jobos.server.refused import Refused
 PAST, AHEAD = 60.0, 366 * 24 * 3600.0
 """How many seconds a time may be past, and how many it may be ahead: a year, also a long one."""
 
-YOU, AGENT = "you", "agent"
-"""Who wants a task at its time."""
+YOU, AGENT, SERIES = "you", "agent", "series"
+"""Who wants a task at its time: the person, an agent, or what the person has repeated
+(`jobos.server.series`)."""
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS autopilot_times (
@@ -38,7 +39,7 @@ CREATE TABLE IF NOT EXISTS autopilot_times (
     job    TEXT NOT NULL REFERENCES jobs(slug),
     at     REAL NOT NULL,       -- the earliest moment at which the turn begins
     zone   TEXT NOT NULL,       -- by whose clock that was said: a time zone or an offset
-    who    TEXT NOT NULL,       -- you, agent
+    who    TEXT NOT NULL,       -- you, agent, series
     set_at REAL NOT NULL
 );
 """
@@ -46,7 +47,8 @@ CREATE TABLE IF NOT EXISTS autopilot_times (
 _TIME = re.compile(r"(\d{4}-\d{2}-\d{2})(?:T| +)(\d{2}:\d{2})(:\d{2})?"
                    r"(?: *(Z|[+-]\d{2}:\d{2})| +(\S+))?")
 
-_WANTS = {YOU: "you want it on", AGENT: "your agent looks again on"}
+_WANTS = {YOU: "you want it on", AGENT: "your agent looks again on",
+          SERIES: "it is repeated, and next on"}
 
 
 class Time(NamedTuple):
@@ -128,7 +130,13 @@ def _shown(by: clock.Clock, typed: datetime, shown: str) -> Time:
         first, second = (f"{shown} {clock._signed(wall - moment)}" for moment in moments)
         raise Refused(400, "twice", f"{shown} comes twice by {whose}. Write {first} for the first "
                                     f"or {second} for the second.")
-    return Time(float(moments[0]), by.name or clock._signed(wall - moments[0]))
+    return by_clock(by, float(moments[0]))
+
+
+def by_clock(by: clock.Clock, at: float) -> Time:
+    """A moment by a clock: by the name of its zone, or by its offset at that moment where it has
+    none."""
+    return Time(at, by.name or clock._signed(by.offset(at)))
 
 
 def said(time: Time, job: str) -> str:
@@ -171,7 +179,7 @@ class Later:
         with self.store.transaction() as db:
             now, number = self.store.clock(), pilot._task(job, task)["id"]
             time = read(clock.of(self.store, job), text, now)
-            why = self._why(job, YOU, time)
+            why = _why(job, YOU, time)
             waits = None if words else self._waits(job, number)
             if waits is None:
                 turn = pilot.hand_over(job, number, words, way, why=why, db=db)
@@ -213,7 +221,7 @@ class Later:
                                        (turn["id"],))
         if not row or row["at"] <= self.store.clock():
             return None
-        return autopilot.NotYet(self._why(job, row["who"], Time(row["at"], row["zone"])), row["at"])
+        return autopilot.NotYet(_why(job, row["who"], Time(row["at"], row["zone"])), row["at"])
 
     def told(self, job: str) -> list[dict]:
         """What waits for its time, the earliest first: the `task` and its `turn`, `at` which moment
@@ -235,6 +243,7 @@ class Later:
         return next((turn for turn in self.store.autopilot.waiting(job) if turn["task"] == task),
                     None)
 
-    @staticmethod
-    def _why(job: str, who: str, time: Time) -> str:
-        return f"{_WANTS[who]} {said(time, job)}"
+
+def _why(job: str, who: str, time: Time) -> str:
+    """Why a task waits for its time, for the log and for whoever shows the task."""
+    return f"{_WANTS[who]} {said(time, job)}"

@@ -81,7 +81,7 @@ import threading
 import time
 from typing import Any, Callable, Collection
 
-from jobos.server import addressing, changes, matching, promises
+from jobos.server import addressing, changes, chores, matching, promises
 
 SOURCES = ("teams",)
 """The applications a reader delivers from."""
@@ -1123,7 +1123,7 @@ class Tasks:
                         or state != "ended" and task["state"] == "working":
                     self.put(db, task["id"], "working", self.clock())
                 elif state == "ended" and task["state"] in ("new", "working"):
-                    if promises.is_one(task):
+                    if chores.no_reply(task):
                         self.put(db, task["id"], "yours", self.clock())
                     else:
                         self.put(db, task["id"], "closed", self.clock(), why="no_reply")
@@ -1292,7 +1292,7 @@ class Tasks:
         """Make a part of a task a task of its own, as `same` says it of each. A look that has it
         with the other one would join the two again, and has it no more."""
         self._moved(db, part["id"], at)
-        state = "yours" if promises.is_one(part) else \
+        state = "yours" if chores.no_reply(part) else \
             "new" if part["state"] in ("ready", "working") else part["state"]
         self.put(db, part["id"], state, at, part_of=None)
 
@@ -1589,6 +1589,8 @@ class Tasks:
         author has deleted `gone` is True, and it has nothing of what it held. `asked` is not
         among those: a task whose message was deleted is closed, and says why. A promise has no
         message, so `asked` is None and the two others are empty. Its words stand under `promised`.
+        A task that JobOS filed itself has its own words under `asked`, and the two others are empty
+        (`jobos.server.chores`).
         """
         from jobos.server import drafts     # which rests on this module
 
@@ -1606,7 +1608,8 @@ class Tasks:
             # Without one of the three nothing was ever said to rest on something.
             rests = (drafts.rests_on(self._connection, row["id"], 0)
                      if row["missing"] or row["to_do"] or row["note"] else [])
-        return {**_task(row, True), "asked": _asked(asked[0], row) if asked else None,
+        return {**_task(row, True),
+                "asked": _asked(asked[0], row) if asked else chores.asked(row),
                 "earlier": [_said(message) for message in reversed(earlier)],
                 "later": [_said(message) for message in later],
                 "parts": [_task(part, True) for part in parts], "rests_on": rests,
@@ -1650,9 +1653,10 @@ def _on_the_list(task: dict) -> dict:
 
 
 def _of_a_message(task: dict) -> dict:
-    """The task, where it is one of a message: a promise has no chat, and no reply goes there."""
-    if promises.is_one(task):
-        raise TasksError("not_allowed", promises.no_message(task))
+    """The task, where it is one of a message. A promise has no chat, and neither has a task that
+    JobOS filed itself, so no reply goes there."""
+    if no := chores.no_reply(task):
+        raise TasksError("not_allowed", no)
     return task
 
 

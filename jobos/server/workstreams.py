@@ -310,6 +310,16 @@ class Workstreams:
 
     # What the autopilot asks
 
+    def goes_on(self, db: sqlite3.Connection, job: str, task: int, before: int,
+                now: float) -> None:
+        """Have a task that JobOS filed itself be worked where the task `before` is, in the same
+        chat where that is one of its own. Nothing is said of it where nobody has said where that
+        belongs."""
+        if (place := self._place(before)) is not None:
+            self.store.autopilot.say(job, now, "placed", task,
+                                     f"it stays where task {before} was", db=db)
+            self._decide(db, job, task, place["workstream"], PAST, now, chat=place["chat"])
+
     def chat_of(self, pilot: autopilot.Autopilot, db: sqlite3.Connection, job: str,
                 task: int) -> sqlite3.Row | NotYet:
         """The chat of the workstream of a task, or its own. `NotYet` until the time of the task has

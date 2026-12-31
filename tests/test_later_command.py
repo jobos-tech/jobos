@@ -81,6 +81,80 @@ Times are acme's clock, UTC.
         self.assertIn("no task of that number", self.fails("acme", "not-needed", 999))
 
 
+class Repeated(Case):
+    """What repeats, in a terminal."""
+
+    def setUp(self):
+        super().setUp()
+        self.clock.now = NOW
+
+    def test_something_is_repeated_and_listed(self):
+        self.assertEqual(self.says("acme", "repeats"), "Nothing repeats in acme.\n")
+        self.assertEqual(
+            self.says("acme", "repeat", "--every", "weekday", "--at", "8:00", "Put 3 \x1b[2J in."),
+            """\
+Number 1 repeats every weekday at 08:00 UTC: Put 3 \\x1b[2J in.
+Next is task 1, Friday 2027-01-01 08:00, in 20 hours.
+Times are acme's clock, UTC.
+""")
+        said = self.says("acme", "repeat", "3", "reports", "--every", "fri", "--at", "12:00",
+                         "--zone", BERLIN)
+        self.assertIn(f"Number 2 repeats every Friday at 12:00 {BERLIN}: 3 reports\n"
+                      "Next is task 2, Friday 2027-01-01 11:00, in 23 hours.", said)
+        self.assertEqual(self.says("acme", "repeats"), f"""\
+What repeats in acme:
+
+   1  every weekday at 08:00 UTC: Put 3 \\x1b[2J in.
+      Next is task 1, Friday 2027-01-01 08:00, in 20 hours.
+   2  every Friday at 12:00 {BERLIN}: 3 reports
+      Next is task 2, Friday 2027-01-01 11:00, in 23 hours.
+
+`jobos server autopilot acme repeat NUMBER --end` ends one, and --every, --at, --zone and --text \
+change it.
+Times are acme's clock, UTC.
+""")
+        self.assertEqual(json.loads(self.says("acme", "repeats", "--json")),
+                         {"repeats": self.store.series.told("acme")})
+
+    def test_one_is_changed_and_ended_by_its_number(self):
+        self.says("acme", "repeat", "Count.", "--every", "day", "--at", "08:00")
+        self.assertIn("Number 1 repeats every Monday at 09:00 UTC: Count twice.\n"
+                      "Next is task 1, Monday 2027-01-04 09:00, in 3 days and 21 hours.",
+                      self.says("acme", "repeat", "1", "--every", "monday", "--at", "09:00",
+                                "--text", "Count twice."))
+        self.assertEqual(self.says("acme", "repeat", "1", "--end"),
+                         "Number 1 was ended, and does not repeat any more.\n")
+        self.assertEqual(self.says("acme", "repeats"), "Nothing repeats in acme.\n")
+        self.assertEqual(self.state(1), "closed")
+        self.assertIn("does not repeat any more", self.fails("acme", "repeat", "1", "--end"))
+
+    def test_how_the_run_ahead_stands(self):
+        self.says("acme", "repeat", "Count.", "--every", "day", "--at", "08:00")
+        self.clock.now = moment(2027, 1, 1, 8)
+        self.assertIn("Task 1 is due, and waits for its turn.", self.says("acme", "repeats"))
+        self.tasks.close("acme", 1, "dismissed")
+        self.assertIn("The next time is not set yet.", self.says("acme", "repeats"))
+
+    def test_what_is_not_understood_changes_nothing(self):
+        self.says("acme", "repeat", "Count.", "--every", "day", "--at", "08:00")
+        before = self.store.series.told("acme")
+        for words, says in (
+                (("Count.",), "has its days with --every and its time with --at"),
+                (("Count.", "--every", "day"), "its time with --at"),
+                (("Count.", "--at", "08:00"), "its days with --every"),
+                (("Count.", "--end"), "for the number of what repeats already"),
+                (("Count.", "--text", "More.", "--every", "day", "--at", "08:00"),
+                 "for the number of what repeats already"),
+                (("1", "--end", "--at", "09:00"), "--end stands alone"),
+                (("1",), "Say what is to be different"),
+                (("7", "--end"), "Nothing of that number repeats"),
+                (("Count.", "--every", "month", "--at", "08:00"), "by their names"),
+                (("Count.", "--every", "day", "--at", "soon"), "one of the day")):
+            with self.subTest(words=words):
+                self.assertIn(says, self.fails("acme", "repeat", *words))
+        self.assertEqual(self.store.series.told("acme"), before)
+
+
 class Listener(Listening):
     def setUp(self):
         super().setUp()

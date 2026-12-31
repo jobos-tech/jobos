@@ -1,12 +1,13 @@
 """The words of `jobos server autopilot JOB` on what is worked at a later time
-(`jobos.server.later`): `later`, `now` and `not-needed`, and the time of `work`."""
+(`jobos.server.later`): `later`, `now` and `not-needed`, and the time of `work`. And those on what
+repeats (`jobos.server.series`): `repeat` and `repeats`."""
 
 from __future__ import annotations
 
 import argparse
 import json
 
-from jobos.server import clock
+from jobos.server import clock, later
 from jobos.server.tasks_cli import _asked, _refused, _say, _say_whose, _summary
 
 FORM = "%A %Y-%m-%d %H:%M"
@@ -31,6 +32,22 @@ def add_words(words: argparse._SubParsersAction, guarded, opened) -> None:
         act = words.add_parser(word, help=about)
         act.add_argument("task", metavar="TASK")
         act.set_defaults(run=guarded(_refused(does)), opened=opened)
+    repeat = words.add_parser("repeat", help="have your agent do something again and again, or "
+                              "change or end that")
+    repeat.add_argument("words", metavar="TEXT|NUMBER", nargs="+", help="what is to be done, or "
+                        "the number of what repeats already")
+    repeat.add_argument("--every", metavar="DAYS", help="day, weekday, or days of the week, as in "
+                        "monday,thursday")
+    repeat.add_argument("--at", metavar="TIME", help="the time of the day, as in 08:00")
+    repeat.add_argument("--zone", metavar="ZONE", help="the time zone of that time, as in "
+                        "Europe/Berlin, where it is by another clock than that of the job")
+    repeat.add_argument("--text", metavar="TEXT", help="another text for that number")
+    repeat.add_argument("--end", action="store_true", help="end what repeats under that number")
+    repeat.set_defaults(run=guarded(_refused(_repeat)), opened=opened)
+    repeats = words.add_parser("repeats", help="what your agent does again and again")
+    repeats.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
+                         help="all of it, for a program")
+    repeats.set_defaults(run=guarded(_repeats), opened=opened)
 
 
 def work(args: argparse.Namespace) -> int | None:
@@ -87,3 +104,63 @@ def _not_needed(args: argparse.Namespace) -> int:
         task = pilot.store.tasks.close(args.job, args.task, "dismissed", way="command")
     _say(f"Task {task['id']} is closed: it is not needed.")
     return 0
+
+
+def _repeat(args: argparse.Namespace) -> int:
+    # A text that is a number and nothing else would say nothing.
+    number = args.words[0] if len(args.words) == 1 and args.words[0].isdigit() else None
+    if number is None and (args.end or args.text is not None):
+        raise ValueError("--end and --text are for the number of what repeats already, which "
+                         f"`jobos server autopilot {args.job} repeats` says")
+    if number is None and None in (args.every, args.at):
+        raise ValueError("What repeats has its days with --every and its time with --at")
+    if args.end and (args.every, args.at, args.zone, args.text) != (None,) * 4:
+        raise ValueError("--end stands alone")
+    given = {"every": args.every, "at": args.at, "zone": args.zone}
+    with args.opened(args.job) as pilot:
+        series, by = pilot.store.series, clock.of(pilot.store, args.job)
+        if args.end:
+            one = series.end(args.job, number, "command")
+            _say(f"Number {one['id']} was ended, and does not repeat any more.")
+            return 0
+        one = series.add(args.job, " ".join(args.words), **given, way="command") \
+            if number is None else series.change(args.job, number, "command", text=args.text,
+                                                 **given)
+        now = pilot.store.clock()
+    _say(f"Number {one['id']} repeats {one['says']}: {_asked(one['text'])}")
+    _say(_ahead(one, by, now))
+    _say_whose(by)
+    return 0
+
+
+def _repeats(args: argparse.Namespace) -> int:
+    with args.opened(args.job) as pilot:
+        found, now = pilot.store.series.told(args.job), pilot.store.clock()
+        by = clock.of(pilot.store, args.job)
+    if args.json:
+        print(json.dumps({"repeats": found}, indent=2))
+        return 0
+    found = [one for one in found if one["ended"] is None]
+    if not found:
+        _say(f"Nothing repeats in {args.job}.")
+        return 0
+    _say(f"What repeats in {args.job}:")
+    _say()
+    for one in found:
+        _say(f"{one['id']:>4}  {one['says']}: {_asked(one['text'])}")
+        _say(f"      {_ahead(one, by, now)}")
+    _say()
+    _say(f"`jobos server autopilot {args.job} repeat NUMBER --end` ends one, and --every, --at, "
+         "--zone and --text change it.")
+    _say_whose(by)
+    return 0
+
+
+def _ahead(one: dict, by: clock.Clock, now: float) -> str:
+    """Which run of a series is ahead."""
+    if one["task"] is None:
+        return "The next time is not set yet. The server does that while the autopilot is on."
+    if one["next"] is None or one["next"] <= now:
+        return f"Task {one['task']} is due, and waits for its turn."
+    return (f"Next is task {one['task']}, {by.written(one['next'], FORM)}, "
+            f"{later.far(one['next'] - now)}.")
