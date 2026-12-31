@@ -132,8 +132,13 @@ meeting is written at this rate (`transcribe.RATE`)."""
 
 QUIET = 2.0
 """How long a silence has to be, in seconds, for the built-in recognizer's voice detection to part
-two stretches of speech by it, and how long the one is that the model hears in its place
-(`_laid`)."""
+two stretches of speech by it."""
+
+PAUSE = 1.4
+"""How long the silence is, in seconds, that the model hears between two such stretches, in the
+place of the longer one (`_laid`). Of the lengths that were tried this one cost the fewest words.
+With 1.2 seconds the model still made one word of both sides here and there. With 1.7 and 2 it more
+often took the first word of a turn for another one of the same sound, as "for" for "four"."""
 
 ENDS = 0.4
 """How many seconds of its own sound a stretch of speech keeps at each end. The voice detection
@@ -577,7 +582,7 @@ class Stretch(NamedTuple):
 
 def _laid(samples: Any) -> tuple[Any, list[Stretch]] | None:
     """What the model is given to hear of a sound, and the stretches of speech that it consists of:
-    they follow each other with a silence of `QUIET` seconds between two, however long the one was
+    they follow each other with a silence of `PAUSE` seconds between two, however long the one was
     that parted them. None where the package has to do this itself: for a file that it decodes, and
     in a release that lacks the parts for it, which are none that the package documents.
 
@@ -598,7 +603,7 @@ def _laid(samples: Any) -> tuple[Any, list[Stretch]] | None:
     except (AttributeError, ImportError, TypeError):
         return None
     import numpy
-    silence = numpy.zeros(round((QUIET - 2 * ENDS) * RATE), dtype=numpy.float32)
+    silence = numpy.zeros(round((PAUSE - 2 * ENDS) * RATE), dtype=numpy.float32)
     parts, stretches, size = [samples[:0]], [], 0
     for one in found:
         if stretches:
@@ -617,16 +622,16 @@ def _put_back(words: list, stretches: Sequence[Stretch]) -> list[tuple[int, floa
     A word was said in the last stretch that had begun when the word ended. When it began says
     nothing: the model has no word for a silence, and where it writes on across one, it times the
     next word from the end of the one before. The end of a first word says nothing either where it
-    lies in the silence that was laid. The package divides a pause in front of a piece among its
-    first two words, and lets the first one end up to 1.4 seconds before the second one does. So
-    that one goes with the word behind it.
+    lies behind the last voice of its stretch. The package divides a pause in front of a piece among
+    the first two words, so the first one can end where nobody speaks. It goes with the word behind
+    it.
     """
     if not stretches:
         return [(0, float(word.start), float(word.end)) for word in words]
     places = [max(0, bisect_left(stretches, word.end, key=lambda one: one.heard) - 1)
               for word in words]
     first = stretches[places[0]]
-    if len(words) > 1 and words[0].end > first.heard + first.end - first.start:
+    if len(words) > 1 and words[0].end > first.heard + first.end - first.start - ENDS:
         places[0] = places[1]
     back = []
     for word, place in zip(words, places):

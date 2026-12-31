@@ -52,10 +52,10 @@ class Pauses(unittest.TestCase):
         self.hears[:] = pieces
         return self.engine.transcribe(sound_file(self.work / "far.wav", [1]))
 
-    def test_a_long_silence_is_heard_as_one_of_two_seconds(self):
+    def test_a_long_silence_is_heard_as_a_short_one(self):
         """Each second of the sound holds its own number, so what the model was given says from
-        where it was taken. It hears 1.2 seconds of nothing between two stretches. With the 0.4
-        that are left at both ends of a stretch that makes `QUIET`."""
+        where it was taken. It hears 0.6 seconds of nothing between two stretches. With the 0.4
+        that are left at both ends of a stretch that makes `PAUSE`."""
         self.speech[:] = [(1, 3), (9, 10), (13, 16)]
         path = sound_file(self.work / "far.wav",
                           [second for second in range(20) for _ in range(RATE)])
@@ -66,12 +66,12 @@ class Pauses(unittest.TestCase):
         self.assertEqual(
             [(round(32768 * number), len([*same]) / RATE)
              for number, same in itertools.groupby(heard.values)],
-            [(1, 1), (2, 1), (0, 1.2), (9, 1), (0, 1.2), (13, 1), (14, 1), (15, 1)])
+            [(1, 1), (2, 1), (0, 0.6), (9, 1), (0, 0.6), (13, 1), (14, 1), (15, 1)])
         self.assertEqual(heard.kind, "float32")
         # The package is not asked to take anything out of it.
         self.assertEqual(options, {"language": "en", "initial_prompt": "Acme",
                                    "word_timestamps": True})
-        self.assertEqual(engines.QUIET, 2.0)
+        self.assertEqual((engines.QUIET, engines.PAUSE), (2.0, 1.4))
 
     def test_a_sound_without_speech_is_given_to_the_model_as_nothing(self):
         """It still is given to the model: `jobos words` proves by a second of silence that the
@@ -89,21 +89,21 @@ class Pauses(unittest.TestCase):
 
     def test_the_words_are_put_back_to_where_they_were_said(self):
         self.speech[:] = [(1, 3), (9, 10), (13, 16)]
-        # To the model the stretches begin at 0, at 3.2 and at 5.4 seconds.
+        # To the model the stretches begin at 0, at 2.6 and at 4.2 seconds.
         self.assertEqual(self.said(
             Piece(0.4, 1.5, " Closing at six.", timed(
                 (0.4, 0.8, "Closing"), (0.8, 1.0, "at"), (1.0, 1.5, "six."))),
-            Piece(3.6, 4.0, " Eight.", timed((3.6, 4.0, "Eight."))),
-            Piece(5.8, 7.75, " Yes, today.", timed((5.8, 6.1, "Yes,"), (7.25, 7.75, "today.")))), [
+            Piece(3.0, 3.4, " Eight.", timed((3.0, 3.4, "Eight."))),
+            Piece(4.6, 6.55, " Yes, today.", timed((4.6, 4.9, "Yes,"), (6.05, 6.55, "today.")))), [
                 {"start": 1.4, "end": 2.5, "text": " Closing at six."},
                 {"start": 9.4, "end": 9.8, "text": " Eight."},
                 {"start": 13.4, "end": 15.35, "text": " Yes, today."}])
 
     def test_a_piece_is_cut_at_every_pause_that_it_runs_across(self):
         self.speech[:] = [(1, 3), (9, 10), (13, 16)]
-        self.assertEqual(self.said(Piece(0.4, 6.1, " Closing at six, eight, yes", timed(
-            (0.4, 0.8, "Closing"), (0.8, 1.0, "at"), (1.0, 1.5, "six,"), (3.6, 4.0, "eight,"),
-            (5.8, 6.1, "yes")))), [
+        self.assertEqual(self.said(Piece(0.4, 4.9, " Closing at six, eight, yes", timed(
+            (0.4, 0.8, "Closing"), (0.8, 1.0, "at"), (1.0, 1.5, "six,"), (3.0, 3.4, "eight,"),
+            (4.6, 4.9, "yes")))), [
                 {"start": 1.4, "end": 2.5, "text": " Closing at six,"},
                 {"start": 9.4, "end": 9.8, "text": " eight,"},
                 {"start": 13.4, "end": 13.7, "text": " yes"}])
@@ -112,9 +112,9 @@ class Pauses(unittest.TestCase):
         """The silence between these two is as short as one that parts them, and the model lets the
         one word end late and the other begin early. They lie 1.3 seconds apart."""
         self.speech[:] = [(1, 3), (4.2, 6)]
-        self.assertEqual(self.said(Piece(0.4, 4.0, " six, eight", timed(
-            (0.4, 1.95, "six,"), (3.25, 4.0, "eight")))), [
-                {"start": 1.4, "end": 2.95, "text": " six,"},
+        self.assertEqual(self.said(Piece(0.4, 3.4, " at six, eight", timed(
+            (0.4, 0.8, "at"), (0.8, 1.95, "six,"), (2.65, 3.4, "eight")))), [
+                {"start": 1.4, "end": 2.95, "text": " at six,"},
                 {"start": 4.25, "end": 5.0, "text": " eight"}])
 
     def test_a_word_that_was_timed_across_the_pause_was_said_behind_it(self):
@@ -122,8 +122,8 @@ class Pauses(unittest.TestCase):
         the silence is timed as if it had begun where the one before it ended. It is in the
         next turn, from where the speech begins again."""
         self.speech[:] = [(1, 3), (13, 16)]
-        self.assertEqual(self.said(Piece(0.4, 4.2, " There, we can", timed(
-            (0.4, 1.5, "There,"), (1.5, 3.7, "we"), (3.7, 4.2, "can")))), [
+        self.assertEqual(self.said(Piece(0.4, 3.6, " There, we can", timed(
+            (0.4, 1.5, "There,"), (1.5, 3.1, "we"), (3.1, 3.6, "can")))), [
                 {"start": 1.4, "end": 2.5, "text": " There,"},
                 {"start": 13.0, "end": 14.0, "text": " we can"}])
 
@@ -132,31 +132,33 @@ class Pauses(unittest.TestCase):
         over before it: that lies in the 0.4 seconds that a stretch has in front. A word before a
         pause can run out into it, and does not reach that far."""
         self.speech[:] = [(1, 3), (13, 16)]
-        for start, end, first, last in ((1.5, 3.2, 2.5, 3.0), (1.5, 3.25, 13.0, 13.05),
+        for start, end, first, last in ((1.5, 2.6, 2.5, 3.0), (1.5, 2.65, 13.0, 13.05),
                                         (0.0, 0.0, 1.0, 1.0)):
             with self.subTest(end=end):
                 self.assertEqual(self.said(Piece(start, end, " I", timed((start, end, "I")))),
                                  [{"start": first, "end": last, "text": " I"}])
 
-    def test_a_first_word_that_ends_in_the_laid_silence_goes_with_the_one_behind_it(self):
+    def test_a_first_word_that_ends_behind_the_last_voice_goes_with_the_one_behind_it(self):
         """Where the first two words of a piece have a pause in front, the package gives each a part
-        of it. The first one then ends where there is no sound. To the model the first stretch has
-        its last sound at 2.0 seconds here, and the second begins at 3.2."""
+        of it. The first one then ends where nobody speaks. To the model the first stretch has its
+        last voice at 1.6 seconds here and its last sound at 2.0, and the second begins at 2.6."""
         self.speech[:] = [(1, 3), (13, 16)]
-        self.assertEqual(self.said(Piece(1.4, 4.2, " Of course it", timed(
-            (1.4, 2.5, "Of"), (2.5, 3.7, "course"), (3.7, 4.2, "it")))),
-            [{"start": 13.0, "end": 14.0, "text": " Of course it"}])
+        for ends in (1.65, 2.3):
+            with self.subTest(ends=ends):
+                self.assertEqual(self.said(Piece(1.2, 3.6, " Of course it", timed(
+                    (1.2, ends, "Of"), (ends, 3.1, "course"), (3.1, 3.6, "it")))),
+                    [{"start": 13.0, "end": 14.0, "text": " Of course it"}])
         # A word that nothing follows in its piece ran out into the silence, and so did one that
-        # is not the first. One that ends with the last sound does not end in the silence.
+        # is not the first. One that ends with the last voice does not end behind it.
         self.assertEqual(self.said(Piece(1.4, 2.5, " Yes.", timed((1.4, 2.5, "Yes.")))),
                          [{"start": 2.4, "end": 3.0, "text": " Yes."}])
-        self.assertEqual(self.said(Piece(1.0, 4.2, " Oh, yes, it", timed(
-            (1.0, 1.4, "Oh,"), (1.4, 2.5, "yes,"), (3.6, 4.2, "it")))), [
+        self.assertEqual(self.said(Piece(1.0, 3.6, " Oh, yes, it", timed(
+            (1.0, 1.4, "Oh,"), (1.4, 2.5, "yes,"), (3.0, 3.6, "it")))), [
                 {"start": 2.0, "end": 3.0, "text": " Oh, yes,"},
                 {"start": 13.4, "end": 14.0, "text": " it"}])
-        self.assertEqual(self.said(Piece(1.4, 4.2, " Yes, it", timed(
-            (1.4, 2.0, "Yes,"), (3.6, 4.2, "it")))), [
-                {"start": 2.4, "end": 3.0, "text": " Yes,"},
+        self.assertEqual(self.said(Piece(1.2, 3.6, " Yes, it", timed(
+            (1.2, 1.6, "Yes,"), (3.0, 3.6, "it")))), [
+                {"start": 2.2, "end": 2.6, "text": " Yes,"},
                 {"start": 13.4, "end": 14.0, "text": " it"}])
 
     def test_the_last_word_of_a_turn_stays_there_when_the_next_piece_begins_with_it(self):
@@ -164,27 +166,27 @@ class Pauses(unittest.TestCase):
         one of the next thirty."""
         self.speech[:] = [(1, 3), (13, 16)]
         self.assertEqual(self.said(
-            Piece(0.4, 1.4, " It is picked up", timed(
-                (0.4, 0.6, "It"), (0.6, 0.8, "is"), (0.8, 1.2, "picked"), (1.2, 1.4, "up"))),
-            Piece(1.4, 4.2, " there. We can", timed(
-                (1.4, 1.7, "there."), (3.6, 3.8, "We"), (3.8, 4.2, "can")))), [
-                    {"start": 1.4, "end": 2.4, "text": " It is picked up"},
-                    {"start": 2.4, "end": 2.7, "text": " there."},
+            Piece(0.4, 1.2, " It is picked up", timed(
+                (0.4, 0.6, "It"), (0.6, 0.8, "is"), (0.8, 1.0, "picked"), (1.0, 1.2, "up"))),
+            Piece(1.2, 3.6, " there. We can", timed(
+                (1.2, 1.5, "there."), (3.0, 3.2, "We"), (3.2, 3.6, "can")))), [
+                    {"start": 1.4, "end": 2.2, "text": " It is picked up"},
+                    {"start": 2.2, "end": 2.5, "text": " there."},
                     {"start": 13.4, "end": 14.0, "text": " We can"}])
 
     def test_what_the_model_writes_over_the_rest_behind_the_last_word_is_nothing(self):
         """Where the model has ended with a whole sentence, the package gives it what is left of the
         sound in a window of its own: some tenths of a second behind the last word. The model takes
         that for silence and writes "Thank you" over it all the same. The sound that it hears here
-        is 5 seconds long."""
+        is 4.4 seconds long."""
         self.speech[:] = [(1, 3), (13, 14.8)]
-        for start, silent, kept in ((4.3, 0.7, False), (4.21, 0.61, False), (4.3, 0.6, True),
-                                    (4.19, 0.97, True)):
+        for start, silent, kept in ((3.7, 0.7, False), (3.61, 0.61, False), (3.7, 0.6, True),
+                                    (3.59, 0.97, True)):
             with self.subTest(start=start, silent=silent):
                 rest = Piece(start, start + 0.1, " Thank you.", timed(
                     (start, start, "Thank"), (start, start + 0.1, "you.")))
                 rest.no_speech_prob = silent
-                said = Piece(3.6, 4.2, " Goodbye.", timed((3.6, 4.2, "Goodbye.")))
+                said = Piece(3.0, 3.5, " Goodbye.", timed((3.0, 3.5, "Goodbye.")))
                 said.no_speech_prob = 0.9
                 self.assertEqual([one["text"] for one in self.said(said, rest)],
                                  [" Goodbye."] + [" Thank you."] * kept)
@@ -193,17 +195,17 @@ class Pauses(unittest.TestCase):
 
     def test_a_piece_without_the_times_of_its_words_is_put_back_by_its_own(self):
         self.speech[:] = [(1, 3), (13, 16)]
-        self.assertEqual(self.said(Piece(0.4, 1.5, " Six.", []), Piece(3.6, 4.0, " Eight.")), [
+        self.assertEqual(self.said(Piece(0.4, 1.5, " Six.", []), Piece(3.0, 3.4, " Eight.")), [
             {"start": 1.4, "end": 2.5, "text": " Six."},
             {"start": 13.4, "end": 13.8, "text": " Eight."}])
 
     def test_a_long_piece_of_a_call_that_goes_on_is_heard_with_the_same_pauses(self):
         self.speech[:] = [(1, 3), (9, 10)]
-        self.hears[:] = [Piece(0.4, 1.5, " Closing at six."), Piece(3.6, 4.0, " Eight. ")]
+        self.hears[:] = [Piece(0.4, 1.5, " Closing at six."), Piece(3.0, 3.4, " Eight. ")]
         self.assertEqual(self.engine.brief(bytes(2 * 12 * RATE), "en", ["Acme"]),
                          "Closing at six. Eight.")
         [((heard,), options)] = self.of("transcribe")
-        self.assertEqual(len(heard), 4.2 * RATE)
+        self.assertEqual(len(heard), 3.6 * RATE)
         self.assertEqual(options, {"language": "en", "initial_prompt": "Acme"})
 
     def test_a_file_that_the_package_decodes_is_left_to_it_whole(self):
