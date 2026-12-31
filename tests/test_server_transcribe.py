@@ -79,15 +79,19 @@ print(pieces.read_text() if pieces.exists() else "[]")
 '''
 
 
-def tone(path, far=False, near=False, seconds=4, titles=("far", "near")):
+def tone(path, far=False, near=False, seconds=4, titles=("far", "near"), begins=(0, 0),
+         stamps=""):
     """A sound segment as a recorder writes it. A side that is on carries a tone, a side
-    that is off silence."""
+    that is off silence. `begins` says when each side has its first packet, and `stamps` is a
+    filter for the times of the far side."""
     def source(on):
         return "sine=frequency=440:sample_rate=48000" if on else "anullsrc=r=48000:cl=mono"
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(
-        ["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", source(far),
-         "-f", "lavfi", "-i", source(near), "-t", str(seconds), "-map", "0:a", "-map", "1:a",
+        ["ffmpeg", "-y", "-v", "error",
+         "-itsoffset", str(begins[0]), "-f", "lavfi", "-i", source(far) + stamps,
+         "-itsoffset", str(begins[1]), "-f", "lavfi", "-i", source(near),
+         "-t", str(seconds), "-map", "0:a", "-map", "1:a",
          "-c:a", "libopus", "-b:a", "40k", "-application", "audio", "-ac", "1",
          "-metadata:s:a:0", "title=" + titles[0], "-metadata:s:a:1", "title=" + titles[1],
          "-flush_packets", "1", "-f", "matroska", "-cluster_time_limit", "1000", str(path)],
@@ -150,6 +154,30 @@ class Splitting(unittest.TestCase):
                     else:
                         self.assertEqual(peak(sound, 0, 4), 0)
 
+    def test_a_side_that_begins_later_is_silent_until_then(self):
+        """A microphone can take two seconds to give its first sound. The first file after a start
+        of the recorder then has the others from its beginning and the person from there on."""
+        for late in (0, 1):
+            begins = [0, 0]
+            begins[late] = 1.8
+            with self.subTest(begins):
+                sides = self.split(self.segment(far=True, near=True, begins=begins))
+                self.assertEqual(len(sides[0]), len(sides[1]))
+                self.assertAlmostEqual(len(sides[0]) / RATE, 4, delta=0.1)
+                self.assertEqual(peak(sides[late], 0, 1.75), 0)
+                self.assertGreater(peak(sides[late], 1.8, 1.85), 1000)
+                self.assertGreater(peak(sides[1 - late], 0, 0.05), 1000)
+
+    def test_what_came_late_in_the_middle_of_a_file_stands_where_its_samples_do(self):
+        """In a file from before both sides had one clock, a side can have come in pieces whose
+        times are late. None of its samples is missing, so their count is nearer to the truth."""
+        far, near = self.split(self.segment(far=True, near=True,
+                                            stamps=",asetpts='PTS+gte(T,1)*1.5/TB'"))
+        for tenth in range(24):
+            self.assertGreater(peak(far, tenth / 10, tenth / 10 + 0.1), 1000)
+        self.assertEqual(peak(far, 2.6, 4), 0, "the file ends after four seconds of its times")
+        self.assertGreater(peak(near, 0, 0.05), 1000)
+
     def test_a_segment_that_cannot_be_read_is_a_failure(self):
         broken = self.tmp / "broken.mkv"
         broken.write_bytes(b"not a Matroska file")
@@ -158,6 +186,18 @@ class Splitting(unittest.TestCase):
                 transcribe.split(path, self.work)
             self.assertEqual(str(caught.exception),
                              "The sound of this recording could not be read.")
+
+    def test_a_segment_without_a_sample_is_a_failure(self):
+        def empty(path, streams, work, ffmpeg):
+            raw = {side: work / f"{side}.raw" for side in streams}
+            for one in raw.values():
+                one.touch()
+            return raw
+
+        segment = self.segment(far=True, begins=(0, 1.8))
+        with (mock.patch.object(transcribe, "_decode", empty),
+              self.assertRaises(transcribe.Failure)):
+            transcribe.split(segment, self.work)
 
     def test_a_file_that_is_a_script_for_ffmpeg_adds_no_sound(self):
         """A paired computer decides what bytes its segments hold. Left to find out what a

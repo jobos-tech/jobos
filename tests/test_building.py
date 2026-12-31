@@ -12,6 +12,7 @@ import itertools
 import json
 import math
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -124,7 +125,7 @@ class Case(unittest.TestCase):
                 for row in self.rows("v")]
 
 
-PROBE = ("/programs/ffprobe -v error -show_entries stream=codec_type -of json "
+PROBE = ("/programs/ffprobe -v error -show_entries stream=index,codec_type,start_time -of json "
          "-f matroska -protocol_whitelist file -i {}")
 """How the player asks for the streams of a sound file."""
 
@@ -138,13 +139,14 @@ MAKE = (
     "[1:a:1]aresample=48000,aformat=channel_layouts=mono,atrim=start_sample=48000[s1x1];"
     "[2:a:0]aresample=48000,aformat=channel_layouts=mono,adelay=96000S:all=1[s2x0];"
     "[3:a:0]aresample=48000,aformat=channel_layouts=mono,adelay=336000S:all=1[s3x0];"
-    "[3:a:1]aresample=48000,aformat=channel_layouts=mono,adelay=336000S:all=1[s3x1];"
+    "[3:a:1]aresample=48000,aformat=channel_layouts=mono,adelay=422400S:all=1[s3x1];"
     "[silence][s1x0][s1x1][s2x0][s3x0][s3x1]"
     "amix=inputs=6:duration=first:normalize=0:dropout_transition=0[sound] "
     "-map 0:v:0 -map [sound] -c:v copy -c:a aac -b:a 96k -ac 1 -shortest "
     "-map_metadata -1 -map_chapters -1 -movflags +faststart -f mp4 TARGET")
 """How it has a file made of a picture, a sound file that began a second before it, one with a
-single stream two seconds after it, one that cannot be read, and one seven seconds after it."""
+single stream two seconds after it, one that cannot be read, and one seven seconds after it, whose
+second stream begins 1.8 seconds after its first."""
 
 
 class Player(Case):
@@ -153,7 +155,7 @@ class Player(Case):
     def test_what_the_player_starts_is_what_it_started_before(self):
         """The words of every program for one recording, against texts that were kept from before
         the building of a file took a function out of the making."""
-        streams = {-1: 2, 2: 1, 4: 0, 7: 2}
+        streams = {-1: ["0.0", "0.0"], 2: ["0.0"], 4: [], 7: ["0.0", "1.8"]}
         names = {str(self.place("v", T0)): "VIDEO"}
         for at in streams:
             names[str(self.place("a", T0 + at))] = f"SOUND{at:+d}"
@@ -161,9 +163,10 @@ class Player(Case):
 
         def asked(command, **_):
             started.append([names.get(word, word) for word in command])
-            count = streams[int(started[-1][-1].removeprefix("SOUND"))]
-            return mock.Mock(returncode=0, stdout=json.dumps(
-                {"streams": [{"codec_type": "audio"}] * count}))
+            starts = streams[int(started[-1][-1].removeprefix("SOUND"))]
+            return mock.Mock(returncode=0, stdout=json.dumps({"streams": [
+                {"index": index, "codec_type": "audio", "start_time": start}
+                for index, start in enumerate(starts)]}))
 
         def run(command, gone=None):
             names[command[-1]] = "TARGET"
@@ -186,16 +189,16 @@ class Player(Case):
     def test_the_sounds_are_laid_by_their_starts_and_one_without_streams_is_left_out(self):
         self.place("v", T0)
         paths = {at: self.place("a", T0 + at) for at in (-3, 0, 5)}
-        counted = []
+        asked = []
 
-        def count(path):
-            counted.append(path)
-            return {-3: 2, 0: 0, 5: 1}[next(at for at in paths if paths[at] == path)]
+        def streams(path):
+            asked.append(path)
+            return {-3: [0, 1.8], 0: [], 5: [0]}[next(at for at in paths if paths[at] == path)]
 
-        found = play.laid(self.archive, "acme", self.rows("v")[0], self.rows("a"), count)
-        self.assertEqual(found, [(paths[-3], -3, 2), (paths[5], 5, 1)])
-        self.assertEqual(counted, list(paths.values()), "each file is asked once, in its order")
-        self.assertEqual(play.laid(self.archive, "acme", self.rows("v")[0], [], count), [])
+        found = play.laid(self.archive, "acme", self.rows("v")[0], self.rows("a"), streams)
+        self.assertEqual(found, [(paths[-3], -3, [0, 1.8]), (paths[5], 5, [0])])
+        self.assertEqual(asked, list(paths.values()), "each file is asked once, in its order")
+        self.assertEqual(play.laid(self.archive, "acme", self.rows("v")[0], [], streams), [])
 
 
 STAND_IN = """import os
@@ -702,6 +705,10 @@ class Steps(Case):
         self.keys = {}          # what is said of a picture's packets, by its start
         self.forms = {}         # what is other than usual in the form of a piece, by its file
         self.stored = "0.000000,0.000000\n299.700000,299.700000\n"
+        self.streams = json.dumps({"streams": [     # what is said of the streams of a sound
+            {"index": 0, "codec_type": "audio", "start_time": "0.000000"},
+            {"index": 1, "codec_type": "audio", "start_time": "1.800000"}]})
+        self.commands = []      # with what the pieces were made
         for module, name, stand_in in (
                 (building, "worked", self.worked),
                 (building.programs, "find", lambda name: f"/programs/{name}"),
@@ -724,6 +731,7 @@ class Steps(Case):
             (where / name).write_bytes(stated(self.fails.get("length", 400)) + bytes(100))
         elif program == "ffmpeg":
             step = "piece"
+            self.commands.append(words)
             (where / name).write_bytes(stated(self.fails.get(name, 299.84)) + bytes(500))
         elif "-show_data_hash" in words:
             step, name = "form", command[command.index("-i") + 1]
@@ -739,7 +747,7 @@ class Steps(Case):
             name = Path(command[command.index("-i") + 1]).name
             start = ring.parse_name(name)[1] - T0
             (where / "out").write_text(self.keys.get(start, "0.000000,K__\n299.900000,___\n")
-                                       if step == "look" else "audio\naudio\n",
+                                       if step == "look" else self.streams,
                                        encoding="utf-8")
         self.did.append((step, name, seconds, most))
         return 1 if name in self.fails.get(step, ()) else 0
@@ -786,6 +794,16 @@ class Steps(Case):
             ("done", 2),
             ("spare", 2 * piece),
             ("join", "1.mp4", building.JOIN_SECONDS, most)])
+
+    def test_each_side_of_the_sound_is_laid_where_it_begins(self):
+        for streams, laid in ((self.streams, ["adelay=48000S:all=1", "adelay=134400S:all=1"]),
+                              ("", []), (self.streams[:40], [])):
+            with self.subTest(streams):
+                self.setUp()
+                self.streams = streams
+                self.place("a", T0 + 1)
+                self.build(0, 10_000, [0])
+                self.assertEqual(re.findall(r"adelay=[^\[]*", self.commands[0]), laid)
 
     def test_the_lists_of_a_join_have_the_length_of_every_piece_and_the_two_cuts(self):
         """The stretch ends with the second 143 of its last recording. A picture from after it is

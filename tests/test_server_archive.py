@@ -4,7 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from jobos.server.archive import Archive, ArchiveError, ffmpeg_input
+from jobos import ring
+from jobos.server.archive import Archive, ArchiveError, begins, ffmpeg_input
 
 NAME = "v-20260314T101500.mkv"
 CLIENT = "c_0123456789ab"
@@ -149,6 +150,36 @@ class InputOfFfmpeg(unittest.TestCase):
         self.assertEqual(ffmpeg_input(path),
                          ["-f", "matroska", "-protocol_whitelist", "file", "-i", str(path)])
         self.assertEqual(ffmpeg_input(str(path)), ffmpeg_input(path))
+
+
+class WhereTheSidesBegin(unittest.TestCase):
+    """What ffprobe says of the streams of a sound segment, as the readers of its samples need it."""
+
+    def begins(self, *starts, first="audio"):
+        return begins([{"index": index, "codec_type": "audio" if index else first,
+                        **({} if start is None else {"start_time": start})}
+                       for index, start in enumerate(starts)])
+
+    def test_each_stream_is_told_how_long_after_the_first_one_it_begins(self):
+        self.assertEqual(self.begins("0.000000", "1.800000"), {0: 0, 1: 1.8})
+        self.assertEqual(self.begins("2.500000", "1.000000"), {0: 1.5, 1: 0})
+        self.assertEqual(self.begins("-0.007000", "-0.007000"), {0: 0, 1: 0})
+        self.assertEqual(self.begins("0.000000"), {0: 0})
+        self.assertEqual(begins([]), {})
+
+    def test_a_stream_that_is_no_sound_counts_for_nothing(self):
+        self.assertEqual(self.begins("0.000000", "3.000000", "4.000000", first="video"),
+                         {1: 0, 2: 1})
+
+    def test_a_beginning_that_no_segment_has_is_not_believed(self):
+        """A paired computer decides what its files say, and whoever reads the samples puts silence
+        in front of them for as long as this is."""
+        self.assertEqual(self.begins("0", str(ring.PERIOD)), {0: 0, 1: ring.PERIOD})
+        for odd in (None, "N/A", "nan", "inf", "-inf", str(ring.PERIOD + 1), "1e300"):
+            with self.subTest(odd):
+                self.assertEqual(self.begins("0.000000", odd), {0: 0, 1: 0})
+                self.assertEqual(self.begins(odd, "0.000000"), {0: 0, 1: 0})
+        self.assertEqual(self.begins(None, "1.800000"), {0: 0, 1: 0}, "the only one that is there")
 
 
 if __name__ == "__main__":

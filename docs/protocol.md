@@ -752,6 +752,9 @@ Both tracks are Matroska files. The server reads them with `ffmpeg` and `ffprobe
   the person at the computer: the microphone. Every other stream is the far side: what the
   computer played, which in a call is the other people. With both, a transcript says who
   spoke. The recorders of JobOS write two mono Opus streams, titled `far` and `near`.
+  A side whose first packet has a later time stamp than that of the other side is silent until
+  then. From there on the server counts its samples: a gap between two later time stamps is not
+  filled.
 
 Meetings are found from how many bytes the far side of a period holds, against what the same
 client's silent periods hold. That presumes a codec that spends next to nothing on silence,

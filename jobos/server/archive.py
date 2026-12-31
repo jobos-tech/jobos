@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import math
 import os
 import re
 import shutil
@@ -355,6 +356,30 @@ def ffmpeg_input(path: Path | str) -> list[str]:
     begins like a playlist for one, and open the files and addresses that it names.
     """
     return ["-f", "matroska", "-protocol_whitelist", "file", "-i", str(path)]
+
+
+def begins(streams: list[dict]) -> dict[int, float]:
+    """How many seconds after the first of them each sound stream of a segment begins, by the
+    stream's index, from what ffprobe says of the streams (`index`, `codec_type`, `start_time`).
+
+    The sides of a recording keep to one clock, and a microphone can take two seconds to give its
+    first sound. ffmpeg hands out the samples of a stream from its first one on and says nothing of
+    that time, so whoever counts samples puts as much silence in front of them. Nothing is to be put
+    between them: in older recordings a side came late in the middle of a file, with late times, and
+    has every sample all the same.
+
+    A stream that says nothing of its beginning, or more than a segment lasts, begins with the
+    first one here. A paired computer decides what its files say."""
+    found = {}
+    for stream in streams:
+        if stream.get("codec_type") == "audio":
+            try:
+                found[stream.get("index")] = float(stream["start_time"])
+            except (KeyError, TypeError, ValueError):
+                found[stream.get("index")] = math.nan
+    first = min(found.values(), default=0.0)
+    return {index: at - first if at - first <= ring.PERIOD else 0.0
+            for index, at in found.items()}
 
 
 JPEG_COLORS = "out_color_matrix=bt601"

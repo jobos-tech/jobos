@@ -55,7 +55,7 @@ import jobos
 from jobos import files, paths, programs, ring
 from jobos.client import describe, pairing
 from jobos.server import battery, clock, engines, hearing, meetings, memory
-from jobos.server.archive import Archive, ffmpeg_input
+from jobos.server.archive import Archive, begins, ffmpeg_input
 from jobos.server.refused import Refused
 from jobos.server.store import Store
 
@@ -351,12 +351,13 @@ def shown(store: Store, root: Path | str, job: str, identifier: str,
 
 # The sound of a segment
 
-def _streams(path: str, ffprobe: str) -> dict[str, int]:
-    """The stream of each side in a sound segment, `{"far": index, "near": index}`. A side
-    the file does not have is left out, and a file that cannot be read has none."""
+def _streams(path: str, ffprobe: str) -> dict[str, tuple[int, float]]:
+    """The stream of each side in a sound segment, and how many seconds after the other one it
+    begins, `{"far": (index, seconds), "near": (index, seconds)}`. A side the file does not have is
+    left out, and a file that cannot be read has none."""
     try:
         done = engines.run([ffprobe, "-v", "error", "-show_entries",
-                            "stream=index,codec_type:stream_tags=title", "-of", "json",
+                            "stream=index,codec_type,start_time:stream_tags=title", "-of", "json",
                             *ffmpeg_input(path)])
         found = json.loads(done.stdout or "{}") if done.returncode == 0 else {}
     except FileNotFoundError:
@@ -364,18 +365,20 @@ def _streams(path: str, ffprobe: str) -> dict[str, int]:
                       "it.") from None
     except (OSError, ValueError):
         return {}
-    streams: dict[str, int] = {}
+    streams: dict[str, tuple[int, float]] = {}
+    late = begins(found.get("streams") or [])
     for index, side in meetings.sides(found.get("streams") or []).items():
-        streams.setdefault(side, index)
+        streams.setdefault(side, (index, late[index]))
     return streams
 
 
-def _decode(path: str, streams: dict[str, int], work: Path, ffmpeg: str) -> dict[str, Path]:
+def _decode(path: str, streams: dict[str, tuple[int, float]], work: Path,
+            ffmpeg: str) -> dict[str, Path]:
     """The sides of one segment as raw 16-bit sound in `work`; empty where ffmpeg cannot
     read the file."""
     command = [ffmpeg, "-v", "error", "-nostdin", "-y", *ffmpeg_input(path)]
     raw = {side: work / f"{side}.raw" for side in streams}
-    for side, index in streams.items():
+    for side, (index, _) in streams.items():
         command += ["-map", f"0:{index}", "-ac", "1", "-ar", str(RATE), "-f", "s16le",
                     str(raw[side])]
     try:
@@ -401,8 +404,9 @@ def split(path: Path | str, work: Path | str, ffmpeg: str = "ffmpeg",
     Returns their paths. Raises `Failure` where there is no sound that could be read.
 
     A segment that its writer could not close (it has no length in its header) is read to its last
-    packet. A side that the segment lacks, or has less of, is silent there, so the two files are of
-    one length and a moment has the same place in both.
+    packet. A side that the segment lacks, or has less of, is silent there, and so is one that
+    begins later than the other until it does (`archive.begins`). So the two files are of one length
+    and a moment has the same place in both.
 
     The segment is read as Matroska and nothing else (`archive.ffmpeg_input`), so what it holds
     cannot make ffmpeg open another file.
@@ -410,16 +414,19 @@ def split(path: Path | str, work: Path | str, ffmpeg: str = "ffmpeg",
     work = Path(work)
     streams = _streams(str(path), ffprobe)
     raw = _decode(str(path), streams, work, ffmpeg) if streams else {}
-    samples = max((one.stat().st_size // 2 for one in raw.values()), default=0)
-    if not samples:
+    counts = {side: one.stat().st_size // 2 for side, one in raw.items()}
+    if not any(counts.values()):
         raise Failure("The sound of this recording could not be read.")
+    late = {side: round(streams[side][1] * RATE) for side in counts}
+    samples = max(late[side] + count for side, count in counts.items())
     paths = {side: work / f"{side}.wav" for side in SIDES}
     for side, target in paths.items():
         with wave.open(str(target), "wb") as out:
             out.setnchannels(1)
             out.setsampwidth(2)
             out.setframerate(RATE)
-            written = 0
+            written = late.get(side, 0)
+            _silence(out, written)
             if side in raw:
                 with open(raw[side], "rb") as source:
                     for block in iter(lambda: source.read(2 * _BLOCK), b""):

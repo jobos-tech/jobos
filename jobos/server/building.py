@@ -286,11 +286,10 @@ class _Build:
                 after=None if after is None else math.ceil(picture["start"] + after))
         return before
 
-    def streams(self, sound: Path) -> int:
-        """How many sound streams a sound recording has, for `play.laid`: 0 for a file that cannot
-        be read as a recording."""
-        return self.told(*ffmpeg_input(sound), "-show_entries", "stream=codec_type",
-                         "-of", "csv=p=0").split().count("audio")
+    def streams(self, sound: Path) -> list[float]:
+        """When each sound stream of a sound recording begins, for `play.laid`: nothing for a file
+        that cannot be read as a recording."""
+        return play.starts(self.told(*ffmpeg_input(sound), *play.STREAMS))
 
     def part(self, name: str, piece: Piece, begins: float) -> _Part | None:
         """Make the piece of a picture recording, which is taken into its file from its second

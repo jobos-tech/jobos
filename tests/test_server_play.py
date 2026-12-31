@@ -179,20 +179,22 @@ class PlayCase(unittest.TestCase):
              str(path)], check=True)
         return path
 
-    def sound(self, start, far=None, near=None, seconds=5, sides=("far", "near"), **more):
+    def sound(self, start, far=None, near=None, seconds=5, sides=("far", "near"), begins=(0, 0),
+              **more):
         """An archived sound segment of `seconds` with a stream for each of `sides`. A side
-        is silent, or holds one tone that is given as `(begin, length)` in seconds."""
+        is silent, or holds one tone that is given as `(begin, length)` in seconds. `begins` says
+        when each side has its first packet, from which on its tone is counted."""
         path = self.place("a", start, **more)
         tones = {"far": far, "near": near}
         command = [FFMPEG, "-v", "error", "-y"]
-        for side in sides:
+        for side, first in zip(sides, begins):
             if tones[side] is None:
                 source = f"anullsrc=r={RATE}:cl=mono:d={seconds}"
             else:
                 begin, length = tones[side]
                 source = (f"sine=frequency=440:sample_rate={RATE}:duration={length},"
                           f"adelay={int(begin * 1000)},apad=whole_dur={seconds}")
-            command += ["-f", "lavfi", "-i", source]
+            command += ["-itsoffset", str(first), "-f", "lavfi", "-i", source]
         for index, side in enumerate(sides):
             command += ["-map", f"{index}:a", f"-metadata:s:a:{index}", f"title={side}"]
         subprocess.run([*command, "-c:a", "libopus", "-b:a", "40k", "-ac", "1", str(path)],
@@ -304,6 +306,14 @@ class Made(PlayCase):
         self.picture(T0)
         self.sound(T0 + 2, far=(0.5, 0.5))
         self.assertNear(heard(self.play(T0).path), [(2.5, 3.0)])
+
+    def test_a_side_that_begins_later_in_its_file_is_laid_that_much_later(self):
+        self.picture(T0)
+        self.sound(T0, far=(0.5, 0.3), near=(0.5, 0.5), begins=(0, 1.8))
+        self.assertNear(heard(self.play(T0).path), [(0.5, 0.8), (2.3, 2.8)])
+        self.picture(T0 + 600)
+        self.sound(T0 + 599, far=(0.5, 0.5), begins=(1.8, 0))
+        self.assertNear(heard(self.play(T0 + 600).path), [(1.3, 1.8)])
 
     def test_two_sound_files_that_overlap_the_recording_and_both_sides_are_one_stream(self):
         self.picture(T0)
@@ -477,8 +487,8 @@ class Command(unittest.TestCase):
         return play.command("ffmpeg", Path("v.mkv"), sounds, Path("out.mp4"))
 
     def test_every_input_is_named_as_matroska_and_as_a_local_file(self):
-        for sounds in ([], [(Path("a.mkv"), -1, 2)], [(Path("a.mkv"), 2, 1),
-                                                       (Path("b.mkv"), -3, 2)]):
+        for sounds in ([], [(Path("a.mkv"), -1, [0, 0])], [(Path("a.mkv"), 2, [0]),
+                                                            (Path("b.mkv"), -3, [0, 0])]):
             command = self.command(sounds)
             inputs = [index for index, word in enumerate(command) if word == "-i"]
             self.assertEqual(len(inputs), 1 + len(sounds))
@@ -491,7 +501,7 @@ class Command(unittest.TestCase):
         """Left to `-shortest` alone, an ffmpeg has gone on encoding silence without an end
         after the picture had ended. So the silence has a length, and one that no picture
         segment reaches: a segment ends at most `LATE_SECONDS` after its period."""
-        for sounds in ([], [(Path("a.mkv"), -1, 2)]):
+        for sounds in ([], [(Path("a.mkv"), -1, [0, 0])]):
             graph = self.command(sounds)[self.command(sounds).index("-filter_complex") + 1]
             self.assertEqual(graph.split(";")[0],
                              f"anullsrc=r={play.RATE}:cl=mono:d={play.SILENCE_SECONDS}[silence]")
@@ -500,12 +510,12 @@ class Command(unittest.TestCase):
         self.assertGreater(play.SILENCE_SECONDS, ring.PERIOD + timeline.LATE_SECONDS)
 
     def test_no_list_of_files_is_given_to_ffmpeg(self):
-        command = self.command([(Path("a.mkv"), -1, 2), (Path("b.mkv"), 2, 2)])
+        command = self.command([(Path("a.mkv"), -1, [0, 0]), (Path("b.mkv"), 2, [0, 0])])
         self.assertNotIn("concat", " ".join(command))
         self.assertEqual([word for word in command if word.endswith((".txt", ".ffconcat"))], [])
 
     def test_the_picture_is_copied_and_the_sound_is_one_aac_stream(self):
-        command = self.command([(Path("a.mkv"), 0, 2)])
+        command = self.command([(Path("a.mkv"), 0, [0, 0])])
         self.assertEqual(command[command.index("-c:v") + 1], "copy")
         self.assertEqual(command[command.index("-c:a") + 1], "aac")
         self.assertEqual(command[command.index("-ac") + 1], "1")

@@ -216,7 +216,7 @@ class ADeletion(CopyCase):
         """The two are named a second apart, and the picture can have ended before the stretch."""
         self.deliver(self.client, T0 + 1, T0 + 299, ring.AUDIO)
         self.deliver(self.client, T0, T0 + 5)
-        with mock.patch.object(play, "_streams", return_value=2):
+        with mock.patch.object(play, "_streams", return_value=[0, 0]):
             copy = self.copied(T0 + 2)
         self.assertEqual(self.delete(T0 + 10, T0 + 20)["unfinished"], 1)
         self.assertEqual(self.names(self.client), [ring.segment_name(ring.VIDEO, T0)])

@@ -43,7 +43,7 @@ from pathlib import Path
 from typing import BinaryIO, Callable, Collection
 
 from jobos import files, programs, ring
-from jobos.server.archive import Archive, ffmpeg_input
+from jobos.server.archive import Archive, begins, ffmpeg_input
 from jobos.server.store import Store
 from jobos.server.timeline import LATE_SECONDS, TimelineError, absent, holding
 
@@ -274,43 +274,55 @@ def _sounds(store: Store, job: str, segment: dict) -> list[dict]:
 
 
 def laid(archive: Archive, job: str, segment: dict, sounds: list[dict],
-         count: Callable[[Path], int]) -> list[tuple[Path, int, int]]:
+         streams: Callable[[Path], list[float]]) -> list[tuple[Path, int, list[float]]]:
     """The sound segments `sounds` as `command` takes them, to be laid under a picture segment: of
-    each its file, how many seconds after the picture it began, and how many sound streams it
-    has. `count` says the last of a file. One that has none is left out."""
+    each its file, how many seconds after the picture it began, and how many seconds after that
+    each of its sound streams begins. `streams` says the last of a file. One that has none is left
+    out."""
     found = []
     for sound in sounds:
         path = archive.path(job, sound["client"], sound["name"])
-        streams = count(path)
-        if streams:
-            found.append((path, sound["start"] - segment["start"], streams))
+        late = streams(path)
+        if late:
+            found.append((path, sound["start"] - segment["start"], late))
     return found
 
 
-def _streams(path: Path, ffprobe: str) -> int:
-    """How many sound streams a sound segment has: two as recorders write it, the far side
-    and the near one. 0 for a file that cannot be read as a recording."""
-    command = [ffprobe, "-v", "error", "-show_entries", "stream=codec_type", "-of", "json",
-               *ffmpeg_input(path)]
+STREAMS = "-show_entries", "stream=index,codec_type,start_time", "-of", "json"
+"""What ffprobe is asked of a sound segment, for `starts`."""
+
+
+def starts(said: str) -> list[float]:
+    """How many seconds after the first of them each sound stream of a segment begins, in the order
+    of the streams, from what ffprobe `said` to `STREAMS`. A recorder writes two, the far side and
+    the near one. There is none where it said nothing, as of a file that is no recording."""
+    try:
+        return list(begins(json.loads(said or "{}").get("streams") or []).values())
+    except ValueError:
+        return []
+
+
+def _streams(path: Path, ffprobe: str) -> list[float]:
+    """The `starts` of a sound segment."""
+    command = [ffprobe, "-v", "error", *STREAMS, *ffmpeg_input(path)]
     try:
         # A complaint names the path of the file, in an encoding that need not be the one that
         # Python takes here by itself. Nothing reads it.
         done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                               timeout=PROBE_SECONDS, **programs.quiet())
-        found = json.loads(done.stdout or "{}") if done.returncode == 0 else {}
     except FileNotFoundError:
         raise TimelineError("no_ffprobe", f"{ffprobe} was not found on the server; the sound "
                                           "of a recording is read with it") from None
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return 0
-    return sum(stream.get("codec_type") == "audio" for stream in found.get("streams") or [])
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return starts(done.stdout) if done.returncode == 0 else []
 
 
-def command(ffmpeg: str, picture: Path, sounds: list[tuple[Path, int, int]],
+def command(ffmpeg: str, picture: Path, sounds: list[tuple[Path, int, list[float]]],
             target: Path) -> list[str]:
     """What ffmpeg is started with to make `target` of a picture segment and its `sounds`:
     of each the path, how many seconds after the picture file it began (before it, where
-    the number is negative), and how many sound streams it has.
+    the number is negative), and how many seconds after that each of its streams begins.
 
     The sound is mixed onto silence that is longer than any picture segment
     (`SILENCE_SECONDS`), so there is sound for the whole picture whatever the files hold,
@@ -324,11 +336,9 @@ def command(ffmpeg: str, picture: Path, sounds: list[tuple[Path, int, int]],
     mixed = ["[silence]"]
     for number, (path, shift, streams) in enumerate(sounds, start=1):
         words += ffmpeg_input(path)
-        if shift < 0:
-            placed = f"atrim=start_sample={-shift * RATE}"
-        else:
-            placed = f"adelay={shift * RATE}S:all=1"
-        for stream in range(streams):
+        for stream, late in enumerate(streams):
+            begin = round((shift + late) * RATE)
+            placed = f"atrim=start_sample={-begin}" if begin < 0 else f"adelay={begin}S:all=1"
             graph.append(f"[{number}:a:{stream}]aresample={RATE},"
                          f"aformat=channel_layouts=mono,{placed}[s{number}x{stream}]")
             mixed.append(f"[s{number}x{stream}]")

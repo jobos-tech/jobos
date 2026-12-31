@@ -60,7 +60,7 @@ class AComplaintOfFfprobe(unittest.TestCase):
         Python's failed, and wrote a page of errors into the log for every such file."""
         path = self.tmp / "a.mkv"
         reads = ((meetings.measure, {"far": 300, "near": 40, "seconds": 2.0}, None),
-                 (play._streams, 2, 0),
+                 (play._streams, [0, 0], []),
                  (supervisor.track_bytes, {"far": 300, "near": 40}, None))
         with mock.patch.object(threading, "excepthook") as failed:
             for read, answer, nothing in reads:
