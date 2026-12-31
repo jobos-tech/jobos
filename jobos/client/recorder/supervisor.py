@@ -1047,8 +1047,9 @@ class Writer:
         # when it was started.
         self.unnamed: tuple[subprocess.Popen, set[str]] | None = None
         # The files of the track that had a later name than its own when the present encoder was
-        # started. The clock was set back since, and they are none of its files.
-        self.from_before: set[str] = set()
+        # started, with the time of their last write. The clock was set back since, and they are
+        # none of its files, until it comes to such a name itself and writes in its place.
+        self.from_before: dict[str, float] = {}
 
     # -- commands --------------------------------------------------------------------------
 
@@ -1245,9 +1246,11 @@ class Writer:
         names = self.names_its_film()
         if names:
             self._await_a_name()
-        there = set(self._track())
+        there = set(self._track()) if names else set()
         target = self.target()
-        self.from_before = {name for name in there if name > os.path.basename(target)}
+        self.from_before = {os.path.basename(path): mtime
+                            for path, _size, mtime in segments(self.cfg["root"], self.prefix)
+                            if os.path.basename(path) > os.path.basename(target)}
         command = self.video_command() if self.name == "video" else self.audio_command(target)
         feed = None if feeder else self.feeder_command()
         self.feeder = feeder
@@ -1458,7 +1461,7 @@ class Writer:
         """The files of this track as `listing` has them, without those from before the clock was
         set back (`from_before`)."""
         return [entry for entry in listing.segments(self.prefix)
-                if os.path.basename(entry[0]) not in self.from_before]
+                if self.from_before.get(os.path.basename(entry[0])) != entry[2]]
 
     def output_bytes(self, listing: Listing | None = None) -> int:
         """The size of this track's two newest segments together, or -1 when it has none.
@@ -2381,11 +2384,12 @@ class Ring:
         call is over, where the others in it have fallen silent, or where silence costs too much
         (`listening`)."""
         sound = self.writers[1]
-        if self.listening.file and self.listening.file.name in sound.from_before:
+        own, heard = [path for path, *_ in sound.own(listing)], self.listening.file
+        if heard and heard.name in sound.from_before and heard.path not in own:
             self.listening.close()
             self.listening = Listening(self.cfg["segment_seconds"], keeps=True)
         self.listening.call_ended = self.calls.ended
-        self.listening.hear(path for path, *_ in sound.own(listing))
+        self.listening.hear(own)
         ended, self.listening.ended = self.listening.ended, ""
         name, tried_at = self.tried
         if (ended and sound.alive() and sound.encoders[-1][1] <= ended

@@ -977,7 +977,7 @@ class Capture:
         if writer is not self.audio or writer.proc.poll() != 0:
             return ""
         newest = {file.track: file for file in ring.list_segments(self.cfg["root"])
-                  if file.name not in writer.from_before}.get(ring.AUDIO)
+                  if writer.from_before.get(file.name) != file.mtime}.get(ring.AUDIO)
         lasts = newest and listening.length(os.path.join(self.cfg["root"], newest.name))
         leapt = 0 if lasts is None else newest.mtime - newest.start - lasts
         if abs(leapt) <= shared.SLEPT_SECONDS:

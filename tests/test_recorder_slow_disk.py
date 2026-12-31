@@ -135,6 +135,7 @@ class WhatTheLogSaysOfTheEnd(unittest.TestCase):
             path.unlink()
         if older:
             (self.root / older).write_bytes(asleep.recording(10.0))
+            os.utime(self.root / older, (T0 + 3610, T0 + 3610))
         if written:
             path = self.root / ring.segment_name(ring.AUDIO, T0)
             path.write_bytes(asleep.recording(lasts))
@@ -160,7 +161,7 @@ class WhatTheLogSaysOfTheEnd(unittest.TestCase):
     def test_a_file_from_before_the_clock_was_set_back_is_not_measured(self):
         """It stays the newest by its name until the clock has come to it again."""
         name = ring.segment_name(ring.AUDIO, T0 + 3600)
-        self.writers["audio"].from_before = {name}
+        self.writers["audio"].from_before = {name: T0 + 3610.0}
         self.assertEqual(self.why(72.5, 82.75, older=name),
                          "JobOS ended it, because the clock of the sound had leapt by 10 s")
 

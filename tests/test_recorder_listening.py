@@ -966,6 +966,24 @@ class WhatTheRecorderDoes(recorders.Case):
         self.assertTrue(audio.begun())
         self.assertNotIn(100, self.finished())
 
+    def test_a_name_to_which_the_clock_comes_again_is_that_of_the_open_file(self):
+        """The files are cut at the full five minutes, so ffmpeg writes the new one in the place of
+        the old one."""
+        recorders.put(self.root, "a", T0 + 300, mtime=T0 + 400)
+        self.one_pass()
+        self.begins(100)
+        self.t = T0 + 290.0
+        self.assertEqual(self.one_pass()["writing"]["a"], ring.segment_name("a", T0 + 100))
+        self.t = T0 + 305.0
+        self.begins(300)
+        for _ in range(2):
+            self.assertEqual(self.one_pass()["writing"]["a"], ring.segment_name("a", T0 + 300))
+            heard = self.made.listening
+            self.assertEqual(heard.file.name, ring.segment_name("a", T0 + 300))
+            self.t += 5
+        self.one_pass()
+        self.assertIs(self.made.listening, heard, "what was heard of it is kept")
+
     def test_nor_do_such_files_hide_that_the_open_one_grows(self):
         """The two that were written last are counted for it. The writer would begin anew every few
         minutes for as long as the clock takes to come to that time again."""
