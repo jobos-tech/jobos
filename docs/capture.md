@@ -424,6 +424,15 @@ file came meanwhile, the feeder of the picture ends, because its film is over. T
 goes on and writes no silence: ffmpeg would put all of it at the beginning of the new file and move
 everything behind it. A feeder that stood still for more than a minute ends in any case.
 
+A pause ends both writers as soon as the recorder finds it, for which it looks four times a second
+between two passes. The command and the menu make a file for it, and on a disk that another program
+keeps busy the system can let them wait for seconds until that is there. This was measured in a
+virtual machine with Debian 13 and Xfce, whose disk took 100 writes and 80 MB a second, beside a
+program that wrote all the time. In half of twenty pauses nothing was recorded any more 2 seconds
+after `jobos client pause`, in fourteen 3 seconds after it, and in all of them 12 seconds after it.
+Counted from the moment at which the file was there, it was one second in nineteen of them and 4 in
+all. These figures are no promise.
+
 ### A computer that loses its power
 
 What is recorded is written to the disk every five seconds, and each file once more before it is
