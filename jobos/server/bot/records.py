@@ -1,15 +1,19 @@
-"""What was recorded for a job, for whoever asks in the bot: the record of the last day (`Digest`),
-and questions to the job's agent (`Ask`).
+"""What was recorded for a job, for whoever asks in the bot: two reports, the record of the last day
+(`Digest`), and questions to the job's agent (`Ask`).
 
 JobOS makes no answer of its own. The record of a day is a note that the agent wrote
-(`jobos.server.notes`), and is shown as it stands there. A question goes to the agent with
-`jobos.server.asking.Asking.ask`, which waits for the answer in a thread of the bot. Each person has
-a chat with the agent of their own, so nobody goes on from what somebody else asked.
-
-A chat begins with the button Ask and goes on with whatever its person writes, until they open the
-menu: an answer is shown as a question of the bot that may be answered and need not be (`Desk.ask`).
-Whoever may not see the tasks of the job asks in a chat in which the agent is refused these
+(`jobos.server.notes`), and is shown as it stands there. Everything else goes to the agent with
+`jobos.server.asking.Asking.ask`, which waits for the answer in a thread of the bot. Whoever may not
+see the tasks of the job asks in a chat in which the agent is refused these
 (`jobos.hermes_plugin.readers`).
+
+Each person has a chat with the agent of their own, so nobody goes on from what somebody else asked.
+It begins with the button Ask and goes on with whatever its person writes, until they open the menu:
+an answer is shown as a question of the bot that may be answered and need not be (`Desk.ask`).
+
+A report (`jobos.server.bot.reports`) takes a minute and some of the person's plan, so the agent
+writes one for a job at a time. Whoever asks for the same one meanwhile gets it too. One that was
+asked for by an admin goes to nobody else, because it can name a task.
 """
 
 from __future__ import annotations
@@ -17,10 +21,11 @@ from __future__ import annotations
 import re
 import secrets
 import threading
+from dataclasses import dataclass, field
 from datetime import date
 
 from jobos.server import asking, clock
-from jobos.server.bot import computers, times
+from jobos.server.bot import computers, reports, times
 from jobos.server.bot.feature import MENU, Bold, Button, Feature, Person, Press, Screen, in_rows
 
 WAITS = 600.0
@@ -36,6 +41,14 @@ ASK = ("What do you want to know about what was recorded? Write it here, with a 
 
 AT_WORK = "The agent looks into the record. That takes about half a minute as a rule."
 
+WRITES = "The agent writes {}. That takes about a minute as a rule."
+
+REPORTS = "report"
+"""The key of the chat with the agent in which the reports of a job are written."""
+
+REPORT_SECONDS = 600.0
+"""For how long the agent is at a report at the most. One of a Monday is about three days."""
+
 STILL = "The agent is at your last question still. Wait for its answer, or stop it."
 
 NO_WORDS = ("A picture alone is no question. Send it again, and write under it what you want to "
@@ -43,8 +56,29 @@ NO_WORDS = ("A picture alone is no question. Send it again, and write under it w
 
 BACK = (Button("Memory"), MENU)
 
+NO_REPORT = Screen(("That did not work. Ask for the report again.",), (BACK,))
+
 _HEADING = re.compile(r" {0,3}#{1,6} +(.+?)(?: +#+)? *")
 _BOLD = re.compile(r"(?<![\w*])\*\*(?=\S)([^*]+)(?<=\S)\*\*(?![\w*])")
+
+
+@dataclass
+class _Report:
+    """A report that the agent writes now."""
+
+    what: str
+    """`reports.PAST` or `reports.NEXT`."""
+    at: float
+    """When it was asked for."""
+    who: int
+    """Who asked for it first. They can stop it."""
+    least: str
+    """The least role that may see it."""
+    name: str = field(default_factory=lambda: secrets.token_hex(4))
+    readers: set[int] = field(default_factory=set)
+    """Everybody who asked for it."""
+    over: threading.Event = field(default_factory=threading.Event)
+    came: Screen = NO_REPORT
 
 
 class Memory(Feature):
@@ -61,9 +95,12 @@ class Memory(Feature):
         self._asked: dict[tuple[str, int], str] = {}
         """The question that the agent is at for somebody, by the job and the person: a name that no
         other question has, also after the server was started anew."""
+        self._reports: dict[str, _Report] = {}      # the one of each job that is written now
 
     def pressed(self, press: Press) -> Screen | str | None:
         what, _, rest = press.data.partition(":")
+        if what in reports.LABELS:
+            return self._report(press, what)
         if what == "digest":
             return self._digest(press.job)
         if what == "ask":
@@ -72,7 +109,61 @@ class Memory(Feature):
             return self._stop(press, rest)
         return Screen((Bold("Memory"), "\nWhat was recorded for this job, and what its agent "
                                        "finds there."),
-                      (*in_rows((Button("Digest", "digest"), Button("Ask", "ask"))), (MENU,)))
+                      (*in_rows((*(Button(label, name) for name, label in reports.LABELS.items()),
+                                 Button("Digest", "digest"), Button("Ask", "ask"))), (MENU,)))
+
+    # The reports
+
+    def _report(self, press: Press, what: str) -> Screen | str | None:
+        """Have the agent write a report, or have somebody wait for the one that it writes."""
+        hindered = self._asking.hindered(press.job)
+        if hindered:
+            return Screen((asking.sentence(**hindered),), (BACK,))
+        who, there = press.who, _Report(what, self.bots.store.clock(), press.who.number,
+                                        "admin" if press.who.may("admin") else "subscriber")
+        with self._guard:
+            first = self._reports.setdefault(press.job, there)
+            if first.what != what or not who.may(first.least) or who.number in first.readers:
+                return _instead(first, what, who)
+            first.readers.add(who.number)
+        press.desk.later(lambda: self._write(press, there) if first is there else
+                         self._wait_for(press, first), who)
+        return None
+
+    def _write(self, press: Press, report: _Report) -> None:
+        """Have the agent write a report, and show it in the place of the message that says so."""
+        by, job = clock.of(self.bots.store, press.job), press.job
+        label, on = reports.LABELS[report.what], None
+        try:
+            on = press.desk.show(press.who, Screen((WRITES.format(label),),
+                                                   ((_stopping(report.name),),)),
+                                 on=press.on, least=report.least)
+            if on is None:
+                return
+            self._present.ask(job)
+            self._asking.leave(job, REPORTS)
+            came = self._asking.ask(job, REPORTS, reports.asks(report.what, by, report.at),
+                                    seconds=REPORT_SECONDS, reads=report.least == "subscriber")
+            when = reports.of_when(report.what, by, report.at)
+            report.came = Screen(
+                (Bold(label), f"\n{when} {reports.UNCHECKED}\n\n",
+                 *marked(came.answer, reports.HEADS[report.what])) if came.answer else
+                (came.sentence.replace(asking.SAYS[asking.STOPPED][0], f"{label} was stopped."),),
+                (BACK,))
+        finally:
+            with self._guard:
+                del self._reports[job]
+            report.over.set()
+        press.desk.show(press.who, report.came, on=on, least=report.least)
+
+    @staticmethod
+    def _wait_for(press: Press, report: _Report) -> None:
+        """Show somebody the report that another one had asked for."""
+        on = press.desk.show(press.who, Screen((WRITES.format(reports.LABELS[report.what]),),
+                                               ((MENU,),)), on=press.on, least=report.least)
+        report.over.wait()
+        if on is not None:
+            press.desk.show(press.who, report.came, on=on, least=report.least)
 
     # The record of the last day
 
@@ -153,13 +244,19 @@ class Memory(Feature):
             with self._guard:
                 del self._asked[press.job, who.number]
 
-    def _stop(self, press: Press, question: str) -> str:
-        """Have the agent end this question. The button of an older one ends no other."""
+    def _stop(self, press: Press, name: str) -> str:
+        """Have the agent end the question or the report of this name. The button of an older one
+        ends no other."""
+        who, chat = press.who.number, ""
         with self._guard:
-            is_at_it = self._asked.get((press.job, press.who.number)) == question
-        if is_at_it and self._asking.interrupt(press.job, _chat(press.who)):
+            report = self._reports.get(press.job)
+            if self._asked.get((press.job, who)) == name:
+                chat = _chat(press.who)
+            elif report and (report.name, report.who) == (name, who):
+                chat = REPORTS
+        if chat and self._asking.interrupt(press.job, chat):
             return "The agent is told to stop."
-        return "That question is over."
+        return "That is over."
 
 
 def _chat(who: Person) -> str:
@@ -175,14 +272,25 @@ def _still(question: str) -> Screen:
     return Screen((STILL,), ((_stopping(question), MENU),))
 
 
-def marked(text: str) -> tuple[str, ...]:
+def _instead(report: _Report, what: str, who: Person) -> str:
+    """What somebody is told who asks for a report and does not get the one that is written."""
+    label = reports.LABELS[report.what]
+    if not who.may(report.least):
+        return "The agent writes a report for the owner or an admin now. Ask for yours in a minute."
+    if report.what != what:
+        return f"The agent writes {label} now. Ask for {reports.LABELS[what]} once that is there."
+    return f"The agent writes {label} already. It comes in this chat."
+
+
+def marked(text: str, heads: tuple[str, ...] = ()) -> tuple[str, ...]:
     """A text of the agent as the parts of a screen: its headings and its bold words are bold there,
-    and every other sign stays what it is, as in the lines of a program. A record was not written
-    for the bot, and a model does not always write what it was asked for."""
+    and so is a line with nothing but one of `heads`. Every other sign stays what it is, as in the
+    lines of a program. A record was not written for the bot, and a model does not always write what
+    it was asked for."""
     parts, is_code = [], False
     for line in text.split("\n") if text else ():
         is_code ^= line.lstrip().startswith("```")
-        heading = _HEADING.fullmatch(line)
+        heading = _HEADING.fullmatch(f"# {line}" if line.strip(" :*") in heads else line)
         pieces = [line] if is_code else ["", heading[1].replace("**", ""), ""] if heading \
             else _BOLD.split(line)
         parts += [*(Bold(piece) if at % 2 else piece for at, piece in enumerate(pieces)), "\n"]

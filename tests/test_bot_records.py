@@ -20,6 +20,7 @@ class Agent:
 
     def __init__(self):
         self.asked = []         # (chat, text, picture, reads) of each question
+        self.seconds = []       # how long each may take
         self.left = []          # the chats that were over
         self.ended = []         # the chats in which a question was stopped
         self.answers = []       # an answer, or a function that gives one, for each of the next
@@ -28,6 +29,7 @@ class Agent:
 
     def ask(self, job, chat, text, picture=None, seconds=asking.SECONDS, reads=False, first=False):
         self.asked.append((chat, text, picture, reads))
+        self.seconds.append(seconds)
         self.at = chat
         answer = self.answers.pop(0) if self.answers else "An answer."
         answer = answer() if callable(answer) else answer
@@ -74,11 +76,12 @@ class Buttons(Case):
     def test_whoever_reads_along_has_them(self):
         for who in (OWNER, ADMIN, READER):
             shown = self.opens(who)
-            self.assertEqual(shown.rows, [["Digest", "Ask"], ["Menu"]])
+            self.assertEqual(shown.rows,
+                             [["Past 24h", "Next 24h"], ["Digest", "Ask"], ["Menu"]])
             self.assertEqual(shown.marks, [("bold", "Memory")])
         self.write(KEEPER, "/menu")
         self.assertNotIn("Memory", self.last(KEEPER).buttons)
-        for data in ("mem:", "mem:digest", "mem:ask", "mem:stop:1"):
+        for data in ("mem:", "mem:past", "mem:next", "mem:digest", "mem:ask", "mem:stop:1"):
             self.assertEqual(self.press_data(KEEPER, data), bots.NOT_YOURS)
 
 
@@ -260,9 +263,9 @@ class Ask(Case):
             lambda: old.append(self.last(READER).buttons["Stop"]["callback_data"]) or "One.",
             lambda: old.append(self.press_data(READER, old[0])) or "Two."]
         self.asks()
-        self.assertEqual(self.press_data(READER, old[0]), "That question is over.")
+        self.assertEqual(self.press_data(READER, old[0]), "That is over.")
         self.write(READER, "And then?")
-        self.assertEqual((old[1], self.agent.ended), ("That question is over.", []))
+        self.assertEqual((old[1], self.agent.ended), ("That is over.", []))
         self.assertEqual(self.last(READER).text, "Two.")
 
     def test_nobody_ends_that_of_another(self):
@@ -270,7 +273,7 @@ class Ask(Case):
         self.agent.answers = [lambda: said.append(self.press_data(
             OWNER, self.last(READER).buttons["Stop"]["callback_data"])) or "One."]
         self.asks()
-        self.assertEqual((said, self.agent.ended), (["That question is over."], []))
+        self.assertEqual((said, self.agent.ended), (["That is over."], []))
 
     def test_while_the_agent_is_at_one_no_other_is_asked(self):
         seen = []
