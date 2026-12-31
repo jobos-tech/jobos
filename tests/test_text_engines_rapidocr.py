@@ -260,11 +260,11 @@ class WhereItIs(Case):
         self.assertEqual(self.choose()[1],
                          f"No text recognition is installed. Install it with: {LINE}")
 
-    def test_what_has_to_be_known_before_the_line_is_run_follows_it(self):
+    def test_what_has_to_be_known_before_the_line_is_run_stands_below_it(self):
         with mock.patch.object(engines, "_left_out", lambda: "It may lack a package."), \
                 mock.patch.object(engines, "before_install", lambda: "End the server first."):
-            self.assertEqual(self.choose()[1], "No text recognition is installed. Install it "
-                             f"with: {LINE} It may lack a package. End the server first.")
+            self.assertEqual(self.choose()[1], "No text recognition is installed. Install it with:"
+                             f"\n\n    {LINE}\n\nIt may lack a package. End the server first.")
 
     def test_a_package_that_does_not_say_its_version_is_named_without_one(self):
         engine = self.installed(metadata="Metadata-Version: 2.1\nName: rapidocr\n")
@@ -434,11 +434,12 @@ class NothingIsFetched(Case):
         self.assertNotWhole(engine, self.SENTENCE.replace("of rapidocr 3.10.1",
                                                           "of rapidocr 3.4.0"))
 
-    def test_what_has_to_be_known_before_the_line_is_run_follows_it_here_too(self):
+    def test_what_has_to_be_known_before_the_line_is_run_stands_below_it_here_too(self):
         engine = self.installed()
         self.models()[0].unlink()
         with mock.patch.object(engines, "before_install", lambda: "End the server first."):
-            self.assertNotWhole(engine, f"{self.SENTENCE} End the server first.")
+            self.assertNotWhole(engine, "The models of rapidocr 3.10.1 are not whole: install it "
+                                        f"again with:\n\n    {AGAIN}\n\nEnd the server first.")
 
 
 class Proving(Case):
@@ -495,8 +496,8 @@ class Proving(Case):
         with mock.patch.object(engines, "before_install", lambda: "End the server first."):
             self.assertEqual(self.refused(self.prove, engine),
                              "rapidocr 3.11.0 does not keep to one thread, so JobOS does not use "
-                             "it. JobOS is made for rapidocr 3.10.1; install that with: "
-                             f"{LINE} End the server first.")
+                             "it. JobOS is made for rapidocr 3.10.1; install that with:"
+                             f"\n\n    {LINE}\n\nEnd the server first.")
 
 
 class SeveralPackages(Line):

@@ -264,7 +264,7 @@ class Search(CommandCase):
             [said] = [line for line in self.printed("search", "acme", *words)
                       if line.startswith("The words on the screen")]
             self.assertTrue(said.startswith("The words on the screen are not read: no text "
-                                            "recognition is installed. Install it with: "), said)
+                                            "recognition is installed. Install it with:"), said)
 
     def test_what_stood_on_a_screen_drives_no_terminal(self):
         """Nor does the name of a computer, which that computer gives itself."""
@@ -481,9 +481,9 @@ class Text(CommandCase):
             self.assertEqual(json.loads("\n".join(self.printed("text", "--json"))),
                              {"engine": "rapidocr 3.10.1", "sentence": None})
             self.there = False
-            [said] = self.printed("text")
+            said = "\n".join(self.printed("text"))
             self.assertEqual(said, text_engines.standing({}, None, clock.by_zone("acme", None)))
-            self.assertIn("no text recognition is installed. Install it with: ", said)
+            self.assertIn("no text recognition is installed. Install it with:", said)
             answer = json.loads("\n".join(self.printed("text", "--json")))
             self.assertEqual(answer, {"engine": None, "sentence": text_engines.choose({})[1]})
             self.assertFalse(elsewhere.exists())

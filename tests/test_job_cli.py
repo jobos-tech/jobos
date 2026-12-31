@@ -294,7 +294,8 @@ class WhereTheZoneIsNotKnown(CommandCase):
             self.assertEqual(said, "Set for acme: the time zone.")
             self.assertTrue(lacks.startswith("This computer has no database of time zones, so "
                                              "JobOS could not check the name. "), lacks)
-            self.assertIn(f"beside JobOS: {engines.line_for('tzdata')}", lacks)
+            self.assertIn("is installed beside JobOS:", lacks)
+            self.assertIn(engines.line_for("tzdata"), lacks)
             # Said again to who sets it again, and to nobody who sets something else.
             self.assertEqual(self.set("--zone", "Nowhere/Else"),
                              f"Nothing to change for acme: it is all set so.\n{lacks}")

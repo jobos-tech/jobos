@@ -337,8 +337,13 @@ def _passes(args: argparse.Namespace) -> int:
 
 
 def _names(found: list[dict]) -> None:
-    """Print the names that `engines.listed` or `passes.listed` gave, in columns."""
+    """Print the names that `engines.listed` or `passes.listed` gave, in columns. What is said of
+    one in several lines, with a line to copy among them (`engines.with_line`), follows below."""
     wide = {column: max(len(line[column]) for line in found) for column in ("name", "source")}
+    below = [line["says"] for line in found if "\n" in (line["says"] or "")]
     for line in found:
+        says = "" if line["says"] in below else line["says"] or ""
         print(f"{line['name']:{wide['name']}}   {line['source']:{wide['source']}}   "
-              f"{'chosen' if line['chosen'] else '':6}   {line['says'] or ''}".rstrip())
+              f"{'chosen' if line['chosen'] else '':6}   {says}".rstrip())
+    for says in below:
+        print(f"\n{says}")

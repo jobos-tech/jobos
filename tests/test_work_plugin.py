@@ -471,8 +471,8 @@ class Notes(Case):
         _, why = text_engines.choose({})
         self.assertTrue(why.endswith("."))
         self.assertEqual(self.work()["note"], (
-            f"The words of the screens are not read: {why} What has no words cannot be named from "
-            "here, but a meeting that has a record can."))
+            f"The words of the screens are not read: {' '.join(why.split())} What has no words "
+            "cannot be named from here, but a meeting that has a record can."))
         self.assertEqual([what for _, what, _ in self.asked()], ["work"], "what waits is not asked")
 
     def test_nothing_reads_the_words_and_the_windows_are_known(self):

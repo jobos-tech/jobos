@@ -486,7 +486,9 @@ class Stands(Case):
                     done = self.run_command(*words)
                     self.assertEqual((done[0], self.asked()), (1, []))
                     self.assertIn(why, done[printed])
-                    self.assertIn(line, done[printed])
+                    # Alone: a word behind it would be a package more for uv.
+                    self.assertIn(f"what is missing:\n\n    {line}\n\nuv installs what that line "
+                                  "names and nothing else", done[printed])
 
     def test_what_jobos_was_installed_from_has_to_be_known(self):
         with installed({"url": "ftp://example.com/jobos.tar.gz", "archive_info": {}}):

@@ -600,12 +600,13 @@ class Listing(Home):
                  "says": None}])
         self.assertEqual(self.packages.notes("imported"), [], "the listing loads no engine")
 
-    def test_what_has_to_be_done_before_the_line_is_run_follows_it_on_its_line(self):
+    def test_what_has_to_be_done_before_the_line_is_run_stands_below_it(self):
+        lead, _, line = LACKS.partition(" uv ")
+        says = f"{lead}\n\n    uv {line}\n\n{built_in.ANEW}"
         with no_recognizer(built_in.ANEW):
-            self.assertEqual(self.lines()[0], f"faster-whisper   built in   chosen   {LACKS} "
-                                              f"{built_in.ANEW}")
-            self.assertEqual(json.loads(self.listing("--json"))[0]["says"],
-                             f"{LACKS} {built_in.ANEW}")
+            self.assertEqual(self.listing(), "faster-whisper   built in   chosen\n"
+                                             f"command          built in\n\n{says}\n")
+            self.assertEqual(json.loads(self.listing("--json"))[0]["says"], says)
 
     def test_a_chosen_engine_that_lacks_nothing_says_nothing(self):
         self.packages.add()
@@ -695,7 +696,7 @@ class Listing(Home):
         damaged = TypeError("Pair.__new__() missing 1 required positional argument: 'value'")
         for more in ((), ("--json",)):
             self.packages.restart()
-            with mock.patch.object(engines, "_points", side_effect=damaged):
+            with mock.patch.object(engines, "_points", side_effect=damaged), no_recognizer():
                 out = self.listing(*more, fails=f"jobos: {UNREAD}\n")
             if more:
                 self.assertEqual([line["name"] for line in json.loads(out)],

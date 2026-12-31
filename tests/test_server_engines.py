@@ -405,8 +405,9 @@ class BeforeTheLine(unittest.TestCase):
             self.assertEqual(self.said("linux", "3.13"), ANEW.replace("3.13", "3.99"))
             self.assertIsNone(self.said("linux", "3.99"))
 
-    def test_the_sentence_follows_the_line_in_what_the_engine_says_it_lacks(self):
-        line = f"No speech recognition is installed. Install it with: {UV}{REPOSITORY}"
+    def test_the_sentence_stands_below_the_line_in_what_the_engine_says_it_lacks(self):
+        """With a sentence behind it the line stands alone. Whoever copies it has no word more."""
+        lead, line = "No speech recognition is installed. Install it with:", f"{UV}{REPOSITORY}"
 
         def lacks(system, python):
             """What the engine says on that system, for a JobOS on that Python that uv
@@ -417,9 +418,9 @@ class BeforeTheLine(unittest.TestCase):
                     mock.patch.object(sys, "platform", system):
                 return engines.FasterWhisper({}).missing()
 
-        self.assertEqual(lacks("linux", "3.13"), line)
-        self.assertEqual(lacks("linux", "3.15"), f"{line} {ANEW}")
-        self.assertEqual(lacks("win32", "3.13"), f"{line} {HELD}")
+        self.assertEqual(lacks("linux", "3.13"), f"{lead} {line}")
+        self.assertEqual(lacks("linux", "3.15"), f"{lead}\n\n    {line}\n\n{ANEW}")
+        self.assertEqual(lacks("win32", "3.13"), f"{lead}\n\n    {line}\n\n{HELD}")
 
     def test_with_the_package_installed_nothing_is_said_at_all(self):
         with mock.patch.dict(sys.modules, {"faster_whisper": stand_in_package([])}), \

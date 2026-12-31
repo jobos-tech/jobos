@@ -87,10 +87,12 @@ class Line(unittest.TestCase):
             path.write_bytes(content if isinstance(content, bytes) else content.encode("utf-8"))
 
     def assertPrints(self, line, *after):
-        """The recognizer's line, and what the engine says of itself with that line in it."""
+        """The recognizer's line, and what the engine says of itself with that line in it. With
+        sentences `after` it the line stands alone: whoever copies it has no word more."""
         self.assertEqual(engines.install_line(), line)
-        self.assertEqual(engines.FasterWhisper({}).missing(), " ".join(
-            [f"No speech recognition is installed. Install it with: {line}", *after]))
+        self.assertEqual(engines.FasterWhisper({}).missing(),
+                         "No speech recognition is installed. Install it with:"
+                         + (f"\n\n    {line}\n\n{' '.join(after)}" if after else f" {line}"))
 
     def assertBrings(self, line):
         """The recognizer's line, which `jobos words install` can run here: so the engine names
@@ -164,7 +166,7 @@ class WhatIsBesideJobOS(Line):
         for held, said in ((receipt(JOBOS, '{ name = "jobos-pass-minutes" }'),
                             "No speech recognition is installed. `jobos words install` brings "
                             "it.\n"),
-                           (None, f"Install it with: {FORCED} {LEFT_OUT}\n")):
+                           (None, f"Install it with:\n\n    {FORCED}\n\n{LEFT_OUT}\n")):
             self.keep(held)
             out = io.StringIO()
             with mock.patch.dict(os.environ, {"JOBOS_HOME": str(self.tool / "home")}), \

@@ -623,12 +623,13 @@ class TheClockOfAJob(unittest.TestCase):
             self.assertGoesByThisComputer(by, FORWARD)
             self.assertEqual(by.said(), "Times are this computer's clock: it has no database of "
                                         "time zones and does not know Nowhere/Town.")
-            lacks = ("This computer has no database of time zones, so JobOS could not check the "
-                     "name. The page shows the job's times in it. The commands and the agent go "
-                     "by this computer's clock until the package tzdata is installed beside "
-                     f"JobOS: {engines.line_for('tzdata')}")
-            for left_out, before, said in ((None, None, lacks), ("One.", None, f"{lacks} One."),
-                                           ("One.", "Two.", f"{lacks} One. Two.")):
+            lead = ("This computer has no database of time zones, so JobOS could not check the "
+                    "name. The page shows the job's times in it. The commands and the agent go "
+                    "by this computer's clock until the package tzdata is installed beside JobOS:")
+            line = engines.line_for("tzdata")
+            for left_out, before, said in (
+                    (None, None, f"{lead} {line}"), ("One.", None, f"{lead}\n\n    {line}\n\nOne."),
+                    ("One.", "Two.", f"{lead}\n\n    {line}\n\nOne. Two.")):
                 with mock.patch.multiple(engines, _left_out=lambda: left_out,
                                          before_install=lambda: before):
                     self.assertEqual(by.lacking(), said)

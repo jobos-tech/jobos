@@ -759,9 +759,8 @@ ALONE = "They are read on this computer alone, and nothing of your recordings le
 
 def _line(plan: Plan) -> str:
     """The line with which a person installs it by hand, and what they have to know before."""
-    line = engines.line_for(*plan.packages, anew=plan.anew)
-    return " ".join(filter(None, [f"This line installs what is missing: {line}",
-                                  engines._left_out(), engines.before_install()]))
+    return engines.with_line("This line installs what is missing:",
+                             engines.line_for(*plan.packages, anew=plan.anew))
 
 
 def install(dirs: paths.Dirs, settings: dict, kinds: tuple[str, ...], terminal,

@@ -489,8 +489,16 @@ def told(statement: str, by_hand: str, by_command: str, *packages: str,
     that."""
     if hindrance() is None:
         return f"{statement}. {by_command}"
-    return " ".join(filter(None, [f"{statement}{by_hand} {line_for(*packages, anew=anew)}",
-                                  _left_out(), before_install()]))
+    return with_line(f"{statement}{by_hand}", line_for(*packages, anew=anew))
+
+
+def with_line(leads: str, line: str) -> str:
+    """`leads` and behind it the `line` of `line_for`, with what a person has to know before they
+    run that. Where there is something to know, the line stands alone between two empty ones, set in
+    as `install.ps1` does it. Whoever copies it to its end would else give uv the words behind it,
+    each as one more package."""
+    knows = " ".join(filter(None, [_left_out(), before_install()]))
+    return f"{leads}\n\n    {line}\n\n{knows}" if knows else f"{leads} {line}"
 
 
 BY_HAND = ". Install it with:"

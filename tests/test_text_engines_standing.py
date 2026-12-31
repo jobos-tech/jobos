@@ -63,15 +63,17 @@ class NotRead(Case):
                     self.assertEqual(self.standing(state), LACKS)
                     self.assertEqual(self.standing(state, "rapidocr"), LACKS)
 
-    def test_what_has_to_be_known_before_the_line_is_run_follows_it(self):
+    def test_what_has_to_be_known_before_the_line_is_run_stands_below_it(self):
         self.there = set()
+        lead, _, line = LACKS.partition(" uv ")
+        alone = f"{lead}\n\n    uv {line}\n\n"
         with mock.patch.object(engines, "_left_out", lambda: "It may lack a package."):
-            self.assertEqual(self.standing(), f"{LACKS} It may lack a package.")
+            self.assertEqual(self.standing(), f"{alone}It may lack a package.")
             with mock.patch.object(engines, "before_install", lambda: "End the server first."):
                 self.assertEqual(self.standing(),
-                                 f"{LACKS} It may lack a package. End the server first.")
+                                 f"{alone}It may lack a package. End the server first.")
         with mock.patch.object(engines, "before_install", lambda: "End the server first."):
-            self.assertEqual(self.standing(), f"{LACKS} End the server first.")
+            self.assertEqual(self.standing(), f"{alone}End the server first.")
 
     def test_the_engine_that_the_settings_name_cannot_be_used(self):
         """The sentence is that of `choose`, and goes before what the records hold."""

@@ -214,11 +214,10 @@ class Clock:
         one that is known all the same."""
         if self.name is None or self.known or _database():
             return None
-        lacks = ("This computer has no database of time zones, so JobOS could not check the name. "
-                 "The page shows the job's times in it. The commands and the agent go by this "
-                 "computer's clock until the package tzdata is installed beside JobOS: "
-                 + engines.line_for("tzdata"))
-        return " ".join(filter(None, [lacks, engines._left_out(), engines.before_install()]))
+        return engines.with_line(
+            "This computer has no database of time zones, so JobOS could not check the name. The "
+            "page shows the job's times in it. The commands and the agent go by this computer's "
+            "clock until the package tzdata is installed beside JobOS:", engines.line_for("tzdata"))
 
     def date(self, seconds: float) -> date:
         return self.at(seconds).date()
