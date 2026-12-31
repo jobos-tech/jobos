@@ -9,7 +9,7 @@ from unittest import mock
 
 from jobos import files, ring
 from jobos.server import cli as server_cli
-from jobos.server import clock, deletion, downloads_cli, meetings, transcribe
+from jobos.server import clock, deletion, downloads_cli, meetings, text_api, transcribe
 from jobos.server.archive import Archive
 from tests.care_records_case import P, T0
 from tests.test_server_meetings import Home, local
@@ -390,6 +390,19 @@ class TheList(TimeCase):
             found = meetings.listed(self.store, "acme", *asked)
             self.assertEqual(len(found), there, asked)
 
+    def test_they_come_in_the_order_in_which_they_began(self):
+        """The recordings of the one that began later begin earlier."""
+        other = self.paired("tower")
+        self.records({9: SOUND, 10: VOICE})
+        self.records({10: VOICE}, client=other)
+        self.call("11:07:20", "11:09:50")
+        self.call("11:05:10", "11:06:40", client=other)
+        self.watch.once()
+        text = text_api.told(self.store, "acme", {}, T0, T0 + 2 * 3600, T0 + 2 * 3600)
+        for found in (meetings.listed(self.store, "acme"), text["meetings"]):
+            self.assertEqual([times(one, "start", "began") for one in found],
+                             [("11:00:00", "11:05:10"), ("10:55:00", "11:07:20")])
+
     def test_one_whose_first_word_came_long_after_its_sound_is_found_by_it(self):
         self.records({period: SOUND for period in range(2, 14)})
         self.watch.once()
@@ -412,6 +425,57 @@ class TheList(TimeCase):
                          T0 + at("11:01:33"))
 
 
+class WhatAnAgentRead(TimeCase):
+    """The log of it names a meeting by when it began, as every list does."""
+
+    def setUp(self):
+        super().setUp()
+        self.other = self.paired("tower")
+        self.records({9: VOICE})
+        self.records({9: VOICE}, client=self.other)
+        self.call("11:01:33", "11:03:04")
+        self.call("11:02:10", "11:05:20", client=self.other)
+        self.watch.once()
+
+    def read(self, *clients):
+        """The transcripts of the meetings of these computers are given to an agent."""
+        for client in clients:
+            [one] = [one for one in self.store.meetings("acme") if one["client"] == client.id]
+            self.store.reads.leave("acme", "Hermes", "said", one["start"], one["end"], client.id)
+        self.store.reads.write()
+
+    def lines(self, of=None):
+        """The lines of the log, the newest first."""
+        return [(line["said"], *times(line, "first"), line["client"])
+                for day in self.store.reads.asked("acme", [0, 2 ** 33], of)["days"]
+                for line in day["lines"]]
+
+    def test_a_line_has_the_beginning_of_the_call(self):
+        self.read(self.client, self.client)
+        self.assertEqual(self.lines(), [("what was said in the meeting of {}, 2 times",
+                                         "11:01:33", self.client.id)])
+
+    def test_two_of_the_same_recordings_are_two_meetings(self):
+        self.read(self.client, self.other)
+        self.assertEqual(self.lines(), [
+            ("what was said in the meeting of {}", "11:02:10", self.other.id),
+            ("what was said in the meeting of {}", "11:01:33", self.client.id)])
+
+    def test_what_was_given_of_a_time_is_all_of_its_recordings(self):
+        """The transcript has what was said in the room before the call as well."""
+        self.read(self.client)
+        for since, ended, there in (("10:54:00", "10:55:00", 0), ("10:56:00", "10:57:00", 1),
+                                    ("11:09:00", "11:12:00", 1), ("11:10:00", "11:12:00", 0)):
+            self.assertEqual(len(self.lines((T0 + at(since), T0 + at(ended)))), there, since)
+
+    def test_one_that_is_not_there_any_more_keeps_the_time_of_its_recordings(self):
+        self.read(self.client)
+        with self.store.transaction() as db:
+            db.execute("DELETE FROM meetings")
+        self.assertEqual(self.lines(), [("what was said in the meeting of {}", "10:55:00",
+                                         self.client.id)])
+
+
 class TheMinutes(unittest.TestCase):
     """How a time in seconds is told in minutes, everywhere in the same way."""
 
@@ -423,6 +487,14 @@ class TheMinutes(unittest.TestCase):
             with self.subTest(ended=ended):
                 self.assertEqual(meetings.until(T0 + at(began), T0 + at(ended)), T0 + at(until))
                 self.assertEqual(meetings.minutes(T0 + at(began), T0 + at(ended)), minutes)
+
+    def test_so_is_that_of_a_stretch_without_words(self):
+        """It ends with its recording, which can be the last second of a period."""
+        hole = {"start": T0, "end": T0 + P - 1, "reason": "The recognizer ended."}
+        self.assertEqual(transcribe.lines({"turns": [], "missing": [hole]},
+                                          clock.Clock("acme", "UTC", True, lambda moment: 0)),
+                         ["10:15 to 10:20: this stretch could not be made into words: "
+                          "The recognizer ended."])
 
     def test_one_of_some_seconds_has_a_minute(self):
         self.assertEqual(meetings.until(T0 + at("10:26:05"), T0 + at("10:26:12")),

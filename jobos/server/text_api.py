@@ -112,7 +112,7 @@ def told(store: Store, job: str, settings: dict, start: float, end: float, now: 
                                  if key not in text_search.FOR_THE_CUT}
                                 for computer in asked["computers"]
                                 for meeting in computer["meetings"]),
-                               key=lambda meeting: meeting["start"]),
+                               key=lambda meeting: meeting["began"]),
             "reading": text_search.reading(store, job, settings, start, end, clients,
                                            windows=app is not None),
             **({} if app is None else {"application": app})}

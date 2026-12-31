@@ -1236,7 +1236,10 @@ def meetings(server: Server, clock: Clock, args: dict) -> dict:
     reading = {"reading": found["reading"]} if "reading" in found else {}
     if server.daily and found.get("rates") is True:
         reading["rates"] = True
-    listed = [_meeting(meeting, names, clock) for meeting in found["meetings"]]
+    # The server finds a meeting by the start of its recordings as well, and that can lie on the day
+    # before the one on which the meeting began. Of two days asked for one by one, one has it.
+    listed = [_meeting(meeting, names, clock) for meeting in found["meetings"]
+              if lasted(meeting)[0] < end]
     return {"job": server.job, "from_day": first.isoformat(), "to_day": last.isoformat(),
             **reading, "meetings": listed}
 

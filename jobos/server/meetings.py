@@ -676,10 +676,11 @@ def listed(store: Store, job: str, start: int | None = None, end: int | None = N
         raise _no_ffprobe(ffprobe)
     missing = engines.choose(settings or {})[1]
     known = store.meetings(job, None if start is None else start - LONGEST, end, open)
-    return [meeting for meeting in (given(store, one, missing, open) for one in known
-                                    if start is None or one["end"] > start)
-            if any((start is None or start <= at) and (end is None or at < end)
-                   for at in (meeting["start"], meeting["began"]))]
+    found = [meeting for meeting in (given(store, one, missing, open) for one in known
+                                     if start is None or one["end"] > start)
+             if any((start is None or start <= at) and (end is None or at < end)
+                    for at in (meeting["start"], meeting["began"]))]
+    return sorted(found, key=lambda meeting: meeting["began"])
 
 
 class Pass:

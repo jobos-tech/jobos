@@ -154,7 +154,7 @@ def _joins(line: dict, row: sqlite3.Row) -> bool:
                                            max(line["last"], row["last"]))
         elif line["what"] == "notes":
             line["first"] = line["last"] = None
-        elif line["what"] != "said" or line["first"] != row["first"]:
+        elif line["what"] != "said" or any(line[key] != row[key] for key in ("first", "client")):
             return False        # a meeting is told by its beginning, and can have become longer
         if line["client"] != row["client"]:
             line["client"] = None
@@ -270,7 +270,7 @@ class Reads:
         A line stands for reads that are equal and follow each other, and for pictures or notes that
         do: `times` is their number and `at` when the last of them was given. `said` is its sentence
         with `{}` in the place of the time, whose `form` says how it is written (`Kind`): from
-        `first` to `last`."""
+        `first` to `last`. The `first` of a meeting is when it began."""
         [[since]] = self._rows("SELECT MIN(at) FROM reads WHERE job = ?", (job,))
         rows = self._rows("SELECT at, agent, what, first, last, client FROM reads "
                           "WHERE job = ? AND at >= ? AND at < ? "
@@ -283,10 +283,18 @@ class Reads:
                 if not lines or not _joins(lines[-1], row):
                     lines.append(_line(row))
             days.append({"from": edges[day - 1], "to": edges[day], "agents": _summed(held),
-                         "lines": [_told(line) for line in lines[:room]],
+                         "lines": [_told(self._begun(line)) for line in lines[:room]],
                          "left_out": max(0, len(lines) - room)})
             room = max(0, room - len(lines))
         return {"since": since, "agents": _summed(rows), "days": days}
+
+    def _begun(self, line: dict) -> dict:
+        """A line as it is, and that of a meeting with the moment at which the meeting began, by
+        which every list has it. Its row has the start of the recordings: an agent is given what was
+        said in all of them, and that is found again by its time."""
+        if line["what"] != "said":
+            return line
+        return {**line, "first": self._store._began(line["client"], line["first"])}
 
     def of(self, job: str, first: float, last: float) -> dict:
         """How often something was read out of this time, `reads`, the names of the `agents` that
