@@ -89,14 +89,40 @@ class TheNumber(DayCase):
         self.assertEqual(self.works(), [taken[2]])
         self.assertEqual(self.taking.told("acme")["day"], {"taken": 2, "of": 2})
 
-    def test_a_program_that_hands_over_with_the_token_takes_nothing_by_itself(self):
-        self.autopilot.hand_over("acme", self.looked(agent="no"), None, "program")
-        self.assertEqual(self.taking.told("acme")["day"]["taken"], 0)
+    def taken(self):
+        """How many of today are taken, as it is shown."""
+        return self.taking.told("acme")["day"]["taken"]
 
     def test_what_was_taken_counts_whatever_came_of_it(self):
         tasks = [self.looked() for _ in range(3)]
         self.agent.will(tasks[0], {"outcome": "not_mine", "reason": "It takes a key."})
         self.assertEqual(self.works(), tasks[:2])
+
+    def test_what_is_to_begin_still_counts_and_what_never_began_does_not(self):
+        tasks = [self.looked() for _ in range(3)]
+        [first, _] = self.taking.take()
+        self.assertEqual((self.taking.take(), self.taken()), ([], 2))
+        self.autopilot.stop("acme", first, "page")
+        self.assertEqual(self.taken(), 1)
+        self.assertEqual(self.works(), tasks[1:])
+
+    def test_a_message_that_goes_on_in_a_turn_of_another_task_counts_once(self):
+        """Its own turn is over and never began, and the other task gets one of the same way."""
+        other = self.looked(agent="no")
+        self.looked()
+        [turn] = self.taking.take()
+        with self.store.transaction() as db:
+            self.autopilot._over(db, self.turn(turn), "stopped", self.clock.now, settled=True)
+            self.autopilot.hand_over("acme", other, None, self.turn(turn)["way"], db=db)
+        self.assertEqual((self.runs(), self.taken()), ([other], 1))
+
+    def test_what_was_cut_off_counts_for_the_day_on_which_it_began(self):
+        task = self.looked()
+        self.runs()
+        self.ends(task, how="failed", fault="no_credit")
+        self.assertEqual(self.taken(), 1)
+        self.clock.now = NEXT
+        self.assertEqual((self.taken(), self.runs(), self.taken()), (0, [task], 0))
 
     def test_the_day_is_that_of_the_clock_of_the_job(self):
         """In Auckland it is a quarter to three at night, and the day ends at eleven here."""
@@ -170,6 +196,13 @@ class ToldOfIt(DayCase):
         self.clock.now = NEXT
         self.works()
         self.assertEqual(self.held()[1:], [f"Held back: {FULL}, and 1 waits for tomorrow."])
+        self.clock.now = NEXT + DAY
+        self.due()
+        self.works()
+        self.assertEqual(len(self.held()), 2, "nothing waits on the third day")
+        self.due()
+        self.taking.take()
+        self.assertEqual(len(self.held()), 3)
 
     def test_what_is_held_back_rises_no_step(self):
         self.taking.set("acme", a_day=1)
@@ -178,13 +211,30 @@ class ToldOfIt(DayCase):
         self.later(2 * HOUR)
         self.assertEqual(self.taking.told("acme")["waits"][0]["urgency"], "low")
 
+    def takes_nothing(self):
+        """That a look finds nothing to take, and begins no write: the server looks every other
+        second."""
+        with mock.patch.object(self.store, "transaction", side_effect=AssertionError("it writes")):
+            self.assertEqual(self.taking.take(), [])
+
     def test_nothing_is_written_while_there_is_nothing_to_take(self):
+        self.takes_nothing()
         self.looked(), self.looked(), self.looked()
         self.works()
         self.taking.take()
-        before = self.store._connection.total_changes
-        self.taking.take()
-        self.assertEqual(self.store._connection.total_changes, before)
+        self.takes_nothing()
+
+    def test_nor_while_there_is_no_place_or_nobody_to_ask(self):
+        self.taking.set("acme", a_day=50)
+        self.looked()
+        self.autopilot.rest("acme", "no_credit")
+        self.takes_nothing()
+        self.autopilot.rest("acme", None)
+        self.assertEqual(len(self.runs()), 1)
+        for _ in range(AT_ONCE):
+            self.looked()
+        self.assertEqual(len(self.runs()), AT_ONCE - 1)
+        self.takes_nothing()
 
 
 class Ten(DayCase):

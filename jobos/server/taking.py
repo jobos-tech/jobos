@@ -106,7 +106,6 @@ CREATE TABLE IF NOT EXISTS autopilot_tasks (
     own_urgency TEXT,                   -- the same as the person has set it, NULL where unset
     own_size TEXT,
     first_at REAL,                      -- when the person put the turn that waited then first
-    taken_at REAL,                      -- when the autopilot took it by itself
     left_at REAL                        -- when somebody else than a look did something with it
 );
 CREATE INDEX IF NOT EXISTS autopilot_tasks_by_job ON autopilot_tasks (job);
@@ -476,11 +475,16 @@ class Taking:
         return sorted(waits, key=lambda one: one.place(now))
 
     def _taken(self, job: str, now: float) -> int:
-        """How many tasks the autopilot of a job has taken by itself in the day of this moment, by
-        the clock of the job. What came of them since changes nothing of that."""
+        """How many turns the autopilot of a job has begun by itself in the day of this moment, by
+        the clock of the job, and how many are to begin still. What came of them changes nothing of
+        that, and one that was cut off counts for the day of its first go. A turn that is over and
+        never began counts for none: the person has taken its task back, or its message goes on in a
+        turn of another task."""
         by = clock.of(self.store, job)
-        return self.store._one("SELECT COUNT(*) FROM autopilot_tasks WHERE job = ? "
-                               "AND taken_at >= ?", (job, by.day(by.date(now))[0]))[0]
+        return self.store._one(
+            "SELECT COUNT(*) FROM autopilot_turns WHERE job = ?1 AND way = 'program' AND "
+            "COALESCE(first_began, began, CASE state WHEN 'waits' THEN ?2 END) >= ?2",
+            (job, by.day(by.date(now))[0]))[0]
 
     def _full(self, job: str, now: float) -> autopilot.NotYet | None:
         """Why nothing more is taken by itself in this day, and until when, or None."""
@@ -518,12 +522,13 @@ class Taking:
         """Hand over the tasks that are due, whose turn it is and for which there is a place now. ->
         the numbers of their turns. The line is that of all jobs in which something can begin. What
         is held back has no place in it, and neither has what is more than a job takes in a day.
-        Where nothing is due this writes nothing."""
+        Where nothing is to be taken, this writes nothing."""
         now = self.store.clock() if now is None else now
-        due = self.jobs()
-        if not due:
-            return []
         pilot, turns = self.store.autopilot, []
+        due = [job for job in self.jobs() if not pilot.resting(job, now) and (
+            (full := self._full(job, now)) is None or full != self._said_full(job))]
+        if not due or pilot.free(now) <= 0:
+            return []
         with self.store.transaction() as db:        # what anybody did meanwhile holds
             line = [(one.place(now), job, one) for job in {*due, *pilot.jobs()}
                     if pilot.is_on(job) and not pilot.resting(job, now)
@@ -537,7 +542,6 @@ class Taking:
                     if not left[job]:
                         continue
                     left[job] -= 1
-                    self._note(db, job, one.task["id"], taken_at=now)
                     turns.append(pilot.hand_over(job, one.task["id"], None, "program",
                                                  _why(one, now), db=db))
                 places -= 1
@@ -545,12 +549,17 @@ class Taking:
                 self._say_full(db, job, now)
         return turns
 
+    def _said_full(self, job: str) -> autopilot.NotYet | None:
+        """What was said last of a day in which nothing more was taken."""
+        said = self._kept(f"autopilot-full:{job}")
+        return autopilot.NotYet(*said) if said else None
+
     def _say_full(self, db, job: str, now: float) -> None:
-        """Say once a day that no more is taken by itself today, as soon as something waits for the
-        next one."""
+        """Say that no more is taken by itself today, where something waits for the next day. `take`
+        looks no more at the job after that until then, so it is said once."""
         full, waits = self._full(job, now), len(self._due(job))
-        if full and waits and self._kept(f"autopilot-full:{job}") != full.until:
-            self._put(db, f"autopilot-full:{job}", full.until)
+        if full and waits:
+            self._put(db, f"autopilot-full:{job}", full)
             self.store.autopilot.say(job, now, "held", None, f"{full.why}, and {waits} "
                                      f"{'waits' if waits == 1 else 'wait'} for tomorrow", db=db)
 

@@ -548,6 +548,21 @@ class WhatTheyWrite(TakingCase):
                 self.ends(task, how="late")
                 self.assertEqual((self.state(task), self.drafts_of(task)), stands)
 
+    def test_replies_to_choose_from_come_back_all_or_none(self):
+        """Who has sent one of them has made the choice."""
+        choices = [{"label": "Thursday", "text": "I can come on Thursday."},
+                   {"label": "Friday", "text": "The room is booked, so Friday it is."}]
+        for sent, stands in ((None, ("ready", ["ready", "ready"])),
+                             (0, ("yours", ["sent", "superseded"])),
+                             (1, ("yours", ["superseded", "sent"]))):
+            with self.subTest(sent=sent):
+                task = self.looked(outcome="reply", choices=choices, to_do=TO_DO)
+                self.runs()
+                if sent is not None:
+                    self.writes_in(task, choices[sent]["text"])
+                self.ends(task, how="late")
+                self.assertEqual((self.state(task), self.drafts_of(task)), stands)
+
     def test_an_earlier_reply_is_none_that_they_sent(self):
         """The last reply took its place before the agent was given the task."""
         task = self.looked(outcome="reply", to_do=TO_DO)
