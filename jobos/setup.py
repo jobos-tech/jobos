@@ -614,10 +614,13 @@ class Setup:
         nobody is asked about it. Returns the command's status, which is 1 where the recorder
         does not run after that.
 
+        Where it runs on a Mac and macOS keeps the screen or the microphone from it, that is said
+        before the agents come, and macOS is asked as in a first run (`kept_by_macos`).
+
         Whoever named a server with --join, or another job with --job, wants this computer to
         record for that one. They are told how to end this pairing first, and no recorder is
-        started for a pairing that they want to leave: it would record the screen of the one job
-        for the other.
+        started for a pairing that they want to leave, nor macOS asked for it: it would record the
+        screen of the one job for the other.
 
         At its end it names what is missing on this computer, and says that there is
         nothing to set up only where that is nothing. One thing it offers instead of naming it: an
@@ -656,12 +659,33 @@ class Setup:
         lacks = self.missing_needs()
         if lacks is None:
             return 1
+        lacks = self.kept_by_macos(self.asks and not another) or lacks
         lacks = self.missing_beside(not another) or lacks or leave_out.extension_is_off(self.dirs)
         other = another and (", and `jobos client leave` ends this pairing first where this "
                              f"computer is to record for another {another}")
         nothing = "" if lacks else f"There is nothing{more} to set up. "
         self.terminal.say(f"{nothing}`jobos client status` says what the recorder is doing{other}.")
         return 0
+
+    def kept_by_macos(self, asks: bool) -> bool:
+        """Whether macOS keeps the screen or the microphone from the recorder that runs, as after a
+        Deny. What `jobos client status` says is said then. With `asks`, macOS is asked as in a
+        first run, and where it lets the recorder have the screen now, the recorder is waited for.
+        Behind a lock nobody can answer macOS, and the status names the command for later."""
+        if self.system != "darwin":
+            return False
+        status = self.status()
+        screen = _gate(status) == "consent_needed"
+        locked = _gate(status) == "locked" and status["capture"].get("consent") == "needed"
+        voice = describe.allowed(status).microphone != "granted"
+        if not (screen or locked or voice):
+            return False
+        self.started["client"] = "login" if self.starter.installed("client") else "hand"
+        for line in self.look()[1]:
+            self.terminal.say(line)
+        if asks and not locked and self.allow() and screen:
+            self.recording(asked=True)
+        return True
 
     def missing_needs(self) -> bool | None:
         """Name what the recorder needs and lacks on a computer that is set up, as `jobos client
@@ -1069,10 +1093,10 @@ class Setup:
         else:
             self.by_hand("client")
 
-    def recording(self) -> bool:
+    def recording(self, asked: bool = False) -> bool:
         """Steps 8 and 9: wait until the recorder records, and have the system asked on the
-        way where it lets no program see the screen unasked. Says what the recorder does, as
-        `jobos client status` would. True when it records.
+        way where it lets no program see the screen unasked, unless it was `asked` just now. Says
+        what the recorder does, as `jobos client status` would. True when it records.
 
         Nothing is waited for once the person has not allowed the recording: the recorder
         waits for the person then. Where they have allowed it, the recorder has a minute
@@ -1087,7 +1111,6 @@ class Setup:
             self.terminal.say("Waiting for the recorder to record.")
         if self.wait_for(self.recorder_runs, BY_HAND_SECONDS if by_hand else WAIT_SECONDS):
             self.ask_for_the_first_film()
-            asked = False
             deadline = self.clock() + WAIT_SECONDS
             while True:
                 status, now = self.status(), self.clock()
@@ -1224,9 +1247,11 @@ class Setup:
                 return self.wait_for(lambda: _gate(self.status()) != "consent_needed",
                                      BY_HAND_SECONDS)
         if self.system == "darwin":
-            # What macOS asks, and in whose name, is what the command says itself.
-            self.terminal.say("macOS has to be asked before a program may record the screen "
-                              "and the microphone.")
+            # What macOS asks, and in whose name, is what the command says itself. A recorder that
+            # records already lacks the microphone alone, and macOS may have had its answer.
+            if _gate(self.status()) == "consent_needed":
+                self.terminal.say("macOS has to be asked before a program may record the screen "
+                                  "and the microphone.")
         else:
             # The dialog covers the terminal, so the person reads this before it comes.
             self.terminal.say("The desktop has to be asked before a program may see the screen. It "

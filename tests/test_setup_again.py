@@ -9,8 +9,9 @@ import unittest
 from unittest import mock
 
 from jobos import connect, hermes, setup, words
+from jobos.client import cli as client_cli
 from jobos.client import leave_out, leave_out_cli, pairing, told
-from jobos.client.recorder import front, gnome_extension, needs
+from jobos.client.recorder import front, gnome_extension, macos, needs
 from jobos.server import engines
 from tests import test_setup as stand_ins
 
@@ -176,6 +177,117 @@ class WhereTheRecorderDoesNotRun(Again):
                         said.index(SCREENS.says))
         self.assertIn(NO_AGENT, said)
         self.assertNotIn(NOTHING, said)
+
+
+class OnAMacThatKeepsSomethingFromIt(Again):
+    """The person chose Deny, or left macOS's questions, and runs the setup once more, because that
+    is the command they know."""
+
+    system = "darwin"
+    SCREEN = [
+        "The recorder runs, but macOS does not let it record the screen. Allow it with: jobos "
+        "client allow",
+        "That asks about the application JobOS, which runs the recorder that starts at login. One "
+        "that was started with `jobos client run` has the permissions of its terminal instead: end "
+        "it there, and start it with `jobos client autostart on`."]
+    RECORDS = "The recorder is recording the screen and the sound."
+    ASKED = "macOS has to be asked before a program may record the screen and the microphone."
+    ALLOWED = "The stand-in for the system allows the recording."
+
+    def setUp(self):
+        super().setUp()
+        self.starts.entries.add("client")
+        self.recorder("consent_needed")
+        self.helper = self.tmp / "a helper"
+        self.helper.touch()
+        self.enterContext(mock.patch.object(macos, "app_program", lambda cfg: str(self.helper)))
+
+    def lacks_the_microphone(self, answer="denied"):
+        """The recorder records without it, and its status says so."""
+        self.recorder("recording")
+        self.recorder_says["capture"] |= {"allowed": {"microphone": answer}, "error": "No voice."}
+        self.recorder_writes()
+        return [self.RECORDS, "It reports: No voice."]
+
+    def test_it_says_what_the_status_says_and_has_macos_asked_as_in_a_first_run(self):
+        self.assertEqual(self.says(),
+                         [*self.SCREEN, self.ASKED, self.ALLOWED, self.RECORDS, STATUS])
+        self.assertEqual(self.allowed, ["consent_needed"])
+
+    def test_the_recorder_has_a_moment_after_the_answer_and_nobody_is_asked_again(self):
+        def allow(args):
+            self.allowed.append(args.then)
+            self.clock.after(5, lambda: self.recorder("recording"))
+            return 0
+
+        with mock.patch.object(client_cli, "_allow", allow):
+            said = self.says()
+        self.assertEqual(said, [*self.SCREEN, self.ASKED, "Waiting for the recorder to record.",
+                                self.RECORDS, STATUS])
+        self.assertEqual((self.allowed, self.clock.now),
+                         (["the setup goes on"], stand_ins.NOW + 5))
+
+    def test_who_denies_it_again_is_asked_once_and_not_waited_for(self):
+        self.allows = False
+        self.assertEqual(self.says(), [*self.SCREEN, self.ASKED, STATUS])
+        self.assertIn("the dialog was closed", self.err)
+        self.assertEqual((self.allowed, self.clock.now), (["consent_needed"], stand_ins.NOW))
+
+    def test_the_agent_comes_after_it(self):
+        self.no_agent()
+        said = self.says()
+        self.assertLess(said.index(self.RECORDS), said.index(NO_AGENT))
+
+    def test_a_recorder_in_a_terminal_needs_that_terminals_permission(self):
+        """Of the application's it has nothing, so macOS is not asked about that one."""
+        self.starts.entries.clear()
+        self.clock.after(20, lambda: self.recorder("recording"))
+        said = self.says()
+        self.assertEqual(said[:2], self.SCREEN)
+        self.assertIn(" that runs in a terminal has that terminal's permissions. ", said[2])
+        self.assertEqual(said[3:], ["", f"    '{self.helper}'", "", self.RECORDS, STATUS])
+        self.assertEqual(self.allowed, [])
+
+    def test_where_the_microphone_alone_is_missing_macos_is_asked_too(self):
+        for answer in ("denied", "unknown"):
+            with self.subTest(answer):
+                lines = self.lacks_the_microphone(answer)
+                self.assertEqual(self.says(), [*lines, self.ALLOWED, STATUS])
+        self.assertEqual(self.allowed, ["recording"] * 2)
+
+    def test_where_nobody_can_be_asked_the_sentence_stands_alone(self):
+        """It names the command. Behind a lock nobody can answer macOS either."""
+        for lines in (self.SCREEN, self.lacks_the_microphone):
+            lines = lines if isinstance(lines, list) else lines()
+            for options in ({"yes": True}, {"terminal": False}):
+                with self.subTest(lines[-1], **options):
+                    self.assertEqual(self.says(**options), [*lines, STATUS])
+        self.recorder("locked")
+        self.recorder_says["capture"]["consent"] = "needed"
+        self.recorder_writes()
+        *said, last = self.says()
+        self.assertTrue(said[-1].startswith("macOS does not let JobOS record the screen either"))
+        self.assertEqual((last, self.allowed), (STATUS, []))
+
+    def test_whoever_wants_to_record_for_another_job_hears_of_it_and_macos_is_not_asked(self):
+        """It would let the recorder record their screen for this one."""
+        *said, last = self.says(job="Globex")
+        self.assertEqual(said, self.SCREEN)
+        self.assertTrue(last.startswith(f"{STATUS[:-1]}, and `jobos client leave` ends "), last)
+        self.assertEqual(self.allowed, [])
+
+    def test_nothing_of_it_is_said_where_macos_keeps_nothing_and_on_another_system(self):
+        for kept in (self.lacks_the_microphone, lambda: self.recorder("consent_needed")):
+            kept()
+            for system in ("linux", "win32"):
+                with self.subTest(system):
+                    self.assertEqual(self.says(system=system), [NOTHING])
+        for gate in ("recording", "locked", "dark"):
+            self.recorder(gate)
+            self.checked.clear()
+            with self.subTest(gate):
+                self.assertEqual(self.says(), [NOTHING])
+        self.assertEqual(self.allowed, [])
 
 
 class WithoutTheExtensionOfGnome(Again):
