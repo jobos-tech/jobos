@@ -80,9 +80,11 @@ gone: no earlier text is kept. The removal asks nothing before, and takes along 
 [prepared](calendar.md#preparing-a-meeting) for a meeting and quotes the note, and the words of the
 replies to colleagues that rest on it. The command names both once they are gone. The record of a
 meeting that you remove is not written again by itself: it stays away until you ask your agent for
-it or the others have said a hundred words more in that meeting. Nothing limits how many notes a job
-has: every list and every search reads all of them. No note goes by its age but a `preparation`,
-which goes a week after its meeting.
+it or the others have said a hundred words more in that meeting. The record that comes then is of
+the whole meeting, also of what you had removed. To be rid of what was said there, [delete the
+stretch](privacy.md#deleting-a-stretch). Nothing limits how many notes a job has: every list and
+every search reads all of them. No note goes by its age but a `preparation`, which goes a week after
+its meeting.
 
 Notes are in the server's records, the file `server.db` under `data`. A transcript can be made
 again from the recording it came from. A note cannot: nothing makes it again from the
