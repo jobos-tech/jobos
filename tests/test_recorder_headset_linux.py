@@ -116,6 +116,14 @@ class DuringCallsAlone(recorders.Recording):
         self.tick()
         self.assertEqual((self.audio.renewed, self.video.renewed), (1, 0))
 
+    def test_one_late_answer_of_the_sound_server_does_not_open_it(self):
+        self.tick()
+        self.assertFalse(self.look())
+        late = subprocess.TimeoutExpired("pactl", 2)
+        with mock.patch.object(calls_linux, "listed", side_effect=late):
+            self.assertFalse(self.look())
+            self.assertTrue(self.look(), "after two in a row nobody can tell who listens")
+
     def test_it_is_closed_ten_seconds_after_the_last_look_that_found_one(self):
         self.tick()
         self.look("teams")

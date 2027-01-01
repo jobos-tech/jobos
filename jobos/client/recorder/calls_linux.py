@@ -40,24 +40,30 @@ class Users:
 
     def __init__(self) -> None:
         self.monitors: dict[object, bool] = {}      # by the number of a source, whether it is one
+        self.found: tuple[set[str], set[str]] | None = None     # at the last look, None without one
         self.asked_again = 0.0
 
     def now(self, own: Collection[int]) -> tuple[set[str], set[str]] | None:
         """The programs that listen to a microphone and those that play, None where nobody can tell.
-        `own` are the processes of the recorder, which do not count."""
+        `own` are the processes of the recorder, which do not count. A busy computer can be late
+        with one answer, so what the look before it found counts once more then."""
         if time.monotonic() < self.asked_again:
             return None
+        before, self.found = self.found, None
         try:
             recording, playing = listed("source-outputs"), listed("sink-inputs")
             if any(row.get("source") not in self.monitors for row in recording):
                 # The sound server gives no number twice.
                 self.monitors = {row.get("index"): str(row.get("name")).endswith(".monitor")
                                  for row in listed("sources")}
-        except (OSError, ValueError, subprocess.SubprocessError):
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            if before and isinstance(error, subprocess.TimeoutExpired):
+                return before
             self.asked_again = time.monotonic() + AGAIN_SECONDS
             return None
         listening = [row for row in recording if self.monitors.get(row.get("source")) is False]
-        return _programs(listening, own), _programs(playing, own)
+        self.found = _programs(listening, own), _programs(playing, own)
+        return self.found
 
 
 def _programs(streams: list[dict], own: Collection[int]) -> set[str]:

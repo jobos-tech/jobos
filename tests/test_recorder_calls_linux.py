@@ -114,6 +114,27 @@ class WhatIsAsked(Case):
                 self.assertEqual((set(), set()), self.now())
 
 
+    def test_after_one_late_answer_what_the_look_before_found_still_counts(self):
+        """On a busy computer `pactl` was not done within two seconds, once. That was taken for a
+        sound server that cannot be asked, and the microphone of Bluetooth headphones was open for
+        forty seconds of music."""
+        late = subprocess.TimeoutExpired("pactl", 2)
+        self.lists["sink-inputs"] = [stream("vlc", 600)]
+        for _ in range(3):
+            self.fails = None
+            self.assertEqual((set(), {"vlc"}), self.now())
+            self.fails = late
+            self.assertEqual((set(), {"vlc"}), self.now())
+        self.assertIsNone(self.now(), "two in a row")
+        self.fails = None
+        self.assertIsNone(self.now())
+        self.assertEqual([], self.asked)
+        self.t += 30
+        self.assertEqual((set(), {"vlc"}), self.now())
+        self.fails = FileNotFoundError("pactl")
+        self.assertIsNone(self.now(), "no answer is late where there is no program to ask")
+
+
 class TheCaptureModule(Case):
     def test_it_leaves_out_the_ffmpeg_of_the_sound(self):
         self.lists["source-outputs"] = [stream("ffmpeg", 700), stream("chrome", 501)]
