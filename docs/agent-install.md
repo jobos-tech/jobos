@@ -78,7 +78,7 @@ missing in what you have read, your reader has cut the file: fetch it whole, wit
 
 This records nothing. Each script says at its top what it does, and what it installs first if
 missing: uv, and on some Windows computers Python. Tell the person so before, and that your program
-may ask them and call the line dangerous: it runs a script from the web. The answer is theirs.
+may warn them of the line: it runs a script from the web. The answer is theirs. Run it as it stands.
 
 The script ends with the command that sets the computer up: do not run it yet. If it names `jobos`
 by its full path, your shell does not find the name. Use that path in the commands below.
@@ -102,22 +102,22 @@ no more is missing than the setup brings: a Mac's helper application, or ffmpeg 
 
 ## 5. Set the computer up
 
-This starts the recording. Run it only after the person's yes, with the job's name for `Acme`:
+This one command brings the server, the recorder and their start at every login, and the recording
+begins. Do none of that by hand. Run it only after the person's yes, with the job's name for `Acme`:
 
 ```
 jobos setup --job Acme --yes --no-wait
 ```
 
-It asks nothing itself: `--yes` starts JobOS now and at every login, and installs [the extension of
-GNOME](leave-out.md#gnome-with-wayland). But on Wayland and macOS the system asks the person. Tell
-them so before you run it, and leave the answer to them. GNOME's dialog says that an app wants to
-share the screen, without naming JobOS. Tell them to press Share and nothing else: a single screen
-is chosen already, and a click on it undoes that. Of several they choose those to record. macOS asks
-[for the microphone and for the screen](../helpers/macos/README.md#permissions). The command waits
-for the answer: let it run for ten minutes. After a no, or no answer, run `jobos client allow` once
-the person wants it. That asks again, or on a Mac after a Deny opens the list in which they turn
-JobOS on. There it does not wait without a terminal, and says what to answer. After a minute or two
-of recording macOS asks for notifications, top right: the mouse on it, Options, then Allow.
+It asks nothing itself, and installs [the extension of GNOME](leave-out.md#gnome-with-wayland) too.
+But on Wayland and macOS the system asks the person. Tell them so before, and leave the answer to
+them. GNOME's dialog says that an app wants to share the screen, without naming JobOS. Tell them to
+press Share and nothing else: a single screen is chosen already, and a click on it undoes that. Of
+several they choose those to record. macOS asks [for the microphone and for the
+screen](../helpers/macos/README.md#permissions). The command waits for the answer: let it run for
+ten minutes. After a no, or no answer, run `jobos client allow` once the person wants it. That asks
+again, or on a Mac after a Deny opens the list in which they turn JobOS on. After a minute or two of
+recording macOS asks for notifications, top right: the mouse on it, Options, then Allow.
 
 If they want the words read, run `jobos words install` next, for one of the two with `screens` or
 `calls` behind it. If it names a line with `winget`, the person runs it, because Windows asks for
