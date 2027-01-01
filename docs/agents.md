@@ -434,8 +434,8 @@ minutes. The fifth says that the daily pass is the skill `jobos:evening`, which 
 before it makes one. The next two say that a number which you name can be that of a task, and that
 the agent loads the skill `jobos:reply` before it writes a reply to a colleague. The last two are on
 [JobOS's page](page.md): that it is on this computer and on no website, with the command that opens
-it, and that you do there what JobOS refuses to an agent, such as setting [how you
-write](job.md#what-you-set-for-a-job) or saying [yes to a step of the
+it and the one that pauses the recording, and that you do there what JobOS refuses to an agent, such
+as setting [how you write](job.md#what-you-set-for-a-job) or saying [yes to a step of the
 autopilot](autopilot.md#what-it-asks-and-your-yes). A run that Hermes begins by the clock is not
 told these two. Where JobOS sends you the replies, eight sentences stand in the place of the two on
 a task and a reply: what such a message is, that your answer in this chat can be about one, that a

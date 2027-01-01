@@ -1221,9 +1221,10 @@ class Section(Memory):
            "minutes that is `jobos_activity` with `minutes` of 15 or less.")
     OPENS = ("JobOS's page, with the recordings, the tasks and the settings, is on this computer "
              "and on no website: `jobos server page --open` opens it in the person's browser, and "
-             "so does JobOS's icon. What JobOS refuses to an agent, such as to set \"How you "
-             "write\" or to say yes to a step of the autopilot, they do there: name the place, and "
-             "look for no way around.")
+             "so does JobOS's icon, which also pauses the recording, as `jobos client pause --for "
+             "1h` does on the computer that records. What JobOS refuses to an agent, such as to "
+             "set \"How you write\" or to say yes to a step of the autopilot, they do there: name "
+             "the place, and look for no way around.")
     ABOUT = ("This agent works for the job Acme Ltd, whose short name on the JobOS server is "
              "`acme`. The `jobos_` tools look into the recordings, the meetings and the notes "
              "of this job and of no other. "

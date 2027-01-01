@@ -127,12 +127,14 @@ class WhereThePageIs(OfTheServer):
                 told = self.told({"platform": "cron"} | other)
                 self.assertTrue(told.endswith(section.REPLY), told)
 
-    def test_the_command_is_the_one_that_tells_an_agent_no_address(self):
+    def test_its_command_is_the_one_that_tells_an_agent_no_address(self):
         """Without `--open` an agent is given an address that only looks."""
-        [command] = re.findall(r"`jobos ([^`]+)`", section.OPENS)
-        args = cli.build_parser().parse_args(command.split())
-        self.assertEqual((args.command, args.action, args.open, args.read_only),
+        opens, pauses = (cli.build_parser().parse_args(command.split())
+                         for command in re.findall(r"`jobos ([^`]+)`", section.OPENS))
+        self.assertEqual((opens.command, opens.action, opens.open, opens.read_only),
                          ("server", "page", True, False))
+        self.assertEqual((pauses.command, pauses.action, pauses.duration),
+                         ("client", "pause", "1h"))
 
     def test_what_it_calls_refused_is_refused_to_an_agent_and_done_on_the_page(self):
         """An agent that did not know it looked for another way, and read a sign-in off the screen.

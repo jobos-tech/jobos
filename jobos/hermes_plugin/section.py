@@ -102,12 +102,14 @@ their chat with the agent, and no turn of the agent sent it: the agent may never
 
 OPENS = ("JobOS's page, with the recordings, the tasks and the settings, is on this computer and "
          "on no website: `jobos server page --open` opens it in the person's browser, and so does "
-         "JobOS's icon. What JobOS refuses to an agent, such as to set \"How you write\" or to say "
-         "yes to a step of the autopilot, they do there: name the place, and look for no way "
-         "around.")
+         "JobOS's icon, which also pauses the recording, as `jobos client pause --for 1h` does on "
+         "the computer that records. What JobOS refuses to an agent, such as to set \"How you "
+         "write\" or to say yes to a step of the autopilot, they do there: name the place, and "
+         "look for no way around.")
 """What the section says of the server's page in a chat that is neither on it nor on a phone. A
 model that was asked for the page and did not know this searched the web, and gave the address of
-somebody else's site. With `--open` the command opens the page on which the person can change
+somebody else's site. One that was asked to stop the recording for an hour sent the person to that
+page, where nothing does it. With `--open` the command opens the page on which the person can change
 things, and tells an agent no address. What is refused is said beforehand (`STYLE_IS_THEIRS` in
 `jobos.server.job_settings`, `NOT_BY_AN_AGENT` in `jobos.server.autopilot_cli`): a model that
 learned it from the refusal tried other ways, down to a sign-in that it read off the screen."""
