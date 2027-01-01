@@ -329,9 +329,19 @@ class Films(Deletes):
       await minute();
       return Object.assign(shown(), { films: reels.length, runs: film.plays });
     }
+    /* The time of the page runs on while the browser waits for the server, and by how much is
+       chance. So what the steps need is waited for. */
+    async function stretched(from, to, key) {
+      await open(null, key, from, to);
+      await until("the chosen stretch", function () { return !byId("stretch").hidden; });
+    }
+    async function played() {
+      byId("play").click();
+      await until("the film", function () { return film.plays; });
+    }
     /* A stretch is watched, and then another computer's recordings are deleted, and then the file
        that plays. */
-    await open(null, "before", "11:00", "11:20");
+    await stretched("11:00", "11:20", "before");
     await plays(watch, 2);
     asked.length = 0;
     seen.watched = [await passes()];
@@ -343,15 +353,18 @@ class Films(Deletes):
     /* What plays from a moment, and what stands at its end. */
     await looks("client=" + WHO.before + "&at=" + at("11:11"));
     reels.length = 0;
-    byId("play").click();
+    await played();
     await sleep(2000);
     asked.length = 0;
     seen.played = [await passes()];
     await deletes("11:11", "11:14");
     seen.played.push(await passes());
     await looks("client=" + WHO.laptop + "&at=" + at("8:59:50"));
-    byId("play").click();
-    await sleep(20000);
+    await played();
+    await sleep(10000);
+    await until("the end of the film", function () {
+      return !film.plays && byId("trouble").textContent;
+    });
     asked.length = 0;
     seen.ended = [shown(), await passes()];
     now(/*NOW*/ + 8.75 * 3600);     /* The last hours begin where that film ends. */
@@ -362,7 +375,7 @@ class Films(Deletes):
 
     /* All of a stretch is deleted while it is watched, and the person reads further down. */
     now(/*NOW*/);
-    await open(null, "laptop", "8:20", "8:40");
+    await stretched("8:20", "8:40", "laptop");
     await plays(watch, 2);
     byId("turns").scrollIntoView();
     seen.reads = shown();
