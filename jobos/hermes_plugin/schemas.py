@@ -141,7 +141,8 @@ SEARCH = {
         "properties": {
             "words": {
                 "type": "string",
-                "description": "The words to look for, with a blank between two.",
+                "description": ("The words to look for, with a blank between two. Give them each "
+                                "time."),
             },
             "from": {
                 "type": "string",
@@ -168,7 +169,9 @@ SEARCH = {
                                 "other arguments stay as they were."),
             },
         },
-        "required": ["words"],
+        # A call without an argument named here Hermes refuses before JobOS sees it, also one that
+        # has the words under another name (`tools.looked_for`). The tool itself says what it needs.
+        "required": [],
     },
 }
 
@@ -296,7 +299,7 @@ SAID = {
                                 "Default: up to now."),
             },
         },
-        "required": ["words"],
+        "required": [],
     },
 }
 
