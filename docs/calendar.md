@@ -100,11 +100,13 @@ block on the picture beside its day and its time, and where these do not agree n
 the agent has to look again. That finds most wrong times, and not every one.
 
 From the bot, with the real Telegram, `gpt-6-luna` read a week twice on Debian 13. All 11 entries
-were right each time, 39 and 33 seconds after the press.
+were right each time, 39 and 33 seconds after the press. In the Calendar application of macOS 27.3.1
+Anthropic's Sonnet 5.6 read one week twice. All 13 entries were right each time, 27 and 16 seconds
+after the press, for 4 to 5 cents.
 
-Not tried: the programs of Outlook and Teams, the calendar of a Mac, a calendar in another language
-than English or with dark colors, and other models. Compare the first week that your agent has read
-with your calendar before you rely on it.
+Not tried: the programs of Outlook and Teams, a calendar in another language than English or with
+dark colors, and other models. Compare the first week that your agent has read with your calendar
+before you rely on it.
 
 ## Being told that a meeting begins
 

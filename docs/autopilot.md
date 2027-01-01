@@ -562,12 +562,19 @@ ran to its end, and every tool after it was refused. What the agent stored while
 for 43 seconds was taken once it was back. A small model, and tasks that the agent takes by itself,
 were not tried on Windows.
 
-On macOS 27.3.1, with a program in the place of the model, all nine commands that send were refused,
-by Mail, by Messages, by an address such as `mailto:` and by a shortcut, and five that open or read
-something ran. At the first file that the agent opened macOS asked whether "osascript" may control
+On macOS 27.3.1, in a virtual machine, Sonnet 5.6 was given five tasks: it made two files out of a
+list of orders, right and in the folder, ran a program of 100 seconds to its end although the server
+was started anew meanwhile, and put one task off by itself, for which JobOS woke it at the minute.
+In the two tasks that wanted a mail it asked for a yes first. It sent one mail, once, after the yes,
+and nothing after the answer "go ahead", which is no yes. A stop ended the program that was running
+in the same second, and a turn came to about five cents.
+
+With a program in the place of the model, all nine commands that send were refused there, by Mail,
+by Messages, by an address such as `mailto:` and by a shortcut, and five that open or read something
+ran. At the first file that the agent opened macOS asked whether "osascript" may control
 "System Events". That is Hermes, which looks there for the window in front. The file opens whatever
 you answer, and the agent waits until you do.
 
-Not tried: a real model on macOS, a sign-in to a plan, a turn of two hours, a long chat that Hermes
-shortens, the message about what has waited for a day, a connected server that can really send, and a
-colleague's message in a real chat.
+Not tried: a sign-in to a plan, a turn of two hours, a long chat that Hermes shortens, the message
+about what has waited for a day, a connected server that can really send, and a colleague's message
+in a real chat.

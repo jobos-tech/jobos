@@ -251,10 +251,12 @@ application answered with Sonnet 5.6. It wrote the record of a day and those of 
 them by itself four minutes after the call, and nothing in them was made up. A question on the
 server's page was not tried on Windows with a model.
 
-On macOS 27.3.1 the setup installed a stock Hermes and gave it the job, and Hermes ran in the
-background after the yes to the records. With a program in the place of the model it answered on the
-server's page there and worked tasks that were handed to it. No model of a provider has answered in
-Hermes on a Mac.
+On macOS 27.3.1 the setup installed a stock Hermes, gave it the job and, after the yes to the
+records, ran it in the background. With Sonnet 5.6, by a key and not by a plan, it read one week of
+the Mac's calendar twice, all 13 entries right, suggested three replies in one call, right and after
+5 to 18 seconds, wrote the record of a call of six minutes, true to what was said, and worked tasks
+that were handed to it ([What was tried](autopilot.md#what-was-tried)). On the server's page it
+answered four questions about that call, all right, and said to two others that nothing was found.
 
 Three of Claude's models suggested replies on Debian 13, with a key: each was asked 11 times, in a
 new chat, what to say to a question whose answer stood in the calls of that day. Opus 5.6 and Sonnet
