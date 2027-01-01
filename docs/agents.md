@@ -55,7 +55,7 @@ its own. A session started afterward has eighteen tools:
 | `jobos_search` | when given words stood on the screens, the newest place first and those that show JobOS's own page last: its time, its window, the lines with the words, and the moment of the picture in which they were read |
 | `jobos_screen` | the screen of a computer at a moment, or as it is now, as a JPEG file that the agent looks at with its image tool |
 | `jobos_meetings` | the meetings found in the job's recordings on a day or over several days, whether one may still be going on, where the transcript of each stands, whether the job's notes hold a record of it, and whether it was read for statements |
-| `jobos_said` | when given words were said in the job's meetings, the newest place first: its time, its meeting and up to three of the turns with the words |
+| `jobos_said` | when given words were said in the job's meetings, the newest place first: its time, its meeting, up to three of the turns with the words, and the two turns that came next |
 | `jobos_transcript` | what was said in one meeting, or so far in one that may still be going on, turn by turn, with `me` for the microphone and `them` for what the computer played; a long one in parts |
 | `jobos_recall` | the job's notes and statements, found by words, kind or age, the newest first, a long list in parts; one of them whole, a long note in parts |
 | `jobos_remember` | writes a note of the job: the record of a meeting, the record of a day, or a fact |
@@ -99,9 +99,12 @@ its last five to ten minutes can be missing.
 
 `jobos_said` finds words in the transcripts of the meetings, and its `note` says how many of the
 meetings have none, and of how many some words are still to come. A meeting that may still be going
-on is searched as far as its words are there, and the note says up to when. A recognizer mishears a
-word now and then, and then no place has all the words that the agent asks for. It is told in that
-case where each of them was said by itself. A later meeting can change what an older one said and
+on is searched as far as its words are there, and the note says up to when. An answer seldom has the
+words of its question. So each place also has the two turns that came next, unless nobody spoke for
+a minute, and it says so where these are still to come, as in the middle of a call. Otherwise the
+agent could take the question for one that nobody answered. A recognizer mishears a word now and
+then, and then no place has all the words that the agent asks for. It is told in that case where
+each of them was said by itself. A later meeting can change what an older one said and
 have only one of these words, as in "then we move the start of the pilot". So the agent is also told
 where a word was said again after the newest place that has them all. In both cases that is two
 places for each word and four words at the most, those that were said the least often.

@@ -28,13 +28,14 @@ class TheRequest(Asked):
                                (62.9, "me", "So two budgets."), (900, "me", "The budget is out."))
         first = {
             "client": self.studio.id, "meeting": meeting, "from": T0 + 5.2, "to": T0 + 66.9,
-            "at": T0 + 5.2, "more_turns": 1,
+            "at": T0 + 5.2, "more_turns": 1, "then_missing": None,
+            "then": [turn(T0 + 62.9, "me", "So two budgets.")],
             "turns": [turn(T0 + 5.2, "them", "The budget has to be with me by Friday.", 5.8),
                       turn(T0 + 30, "me", "And the budget of June?"),
                       turn(T0 + 45, "them", "Budgets, yes.")]}
         last = {"client": self.studio.id, "meeting": meeting, "from": T0 + 900, "to": T0 + 904,
                 "at": T0 + 900, "turns": [turn(T0 + 900, "me", "The budget is out.")],
-                "more_turns": 0}
+                "more_turns": 0, "then": [], "then_missing": None}
         missing = {"meetings": 2, "without": 1, "in_part": 0, "open": 0, "open_until": [],
                    "sentence": engines.choose(self.service.settings)[1]}
         self.assertEqual(self.get("said", words="budget"),

@@ -54,6 +54,9 @@ recognizer of the person's own can give a whole meeting as one turn."""
 ALONE, NEWEST = 4, 2
 """Of how many words it is told where each was said by itself, and how many places of each."""
 
+LACKS = {True: "are still to come", False: "could not be made out of the recording"}
+"""What is told of words that are missing behind a place, by whether they are still to come."""
+
 LOOKED = 16
 """How many words of a question are looked for by themselves. Each costs the server a search, and a
 question can have hundreds."""
@@ -331,12 +334,19 @@ def _place(place: dict, called: dict[str, str], clock: Clock) -> dict:
 
 def _talk(place: dict, called: dict[str, str], clock: Clock, words: str) -> dict:
     """A place that a search for these words found in a meeting, as the agent is told of it. Its
-    turns are the lines of `jobos_transcript`, which gives the whole for its `meeting`."""
+    turns, and those that were said next, are the lines of `jobos_transcript`, which gives the whole
+    for its `meeting`. An older server does not say what was said next."""
+    def told(turns: list[dict]) -> list[str]:
+        return [tools._line(turn | {"text": _part(turn["text"], words)}, clock) for turn in turns]
+
+    missing = place.get("then_missing")
     return {"computer": called.get(place["client"], place["client"]), "meeting": place["meeting"],
             "from": tools._local(place["from"], clock), "to": tools._local(place["to"], clock),
-            "turns": [tools._line(turn | {"text": _part(turn["text"], words)}, clock)
-                      for turn in place["turns"]],
-            "more_turns": place["more_turns"]}
+            "turns": told(place["turns"]), "more_turns": place["more_turns"],
+            **({"then": told(place["then"])} if "then" in place else {}),
+            **({"then_missing": f"The words from {clock.written(missing['start'], '%H:%M:%S')} on "
+                                f"{LACKS[missing['waits']]}: this is no silence."}
+               if missing else {})}
 
 
 def _part(text: str, words: str) -> str:

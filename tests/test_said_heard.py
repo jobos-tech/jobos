@@ -130,7 +130,7 @@ class WordsSoFar(SaidCase):
         [place] = self.places("telescope")
         self.assertEqual(place, {
             "client": self.studio.id, "meeting": meeting, "from": T0 + 221, "to": T0 + 225,
-            "at": T0 + 221, "more_turns": 0,
+            "at": T0 + 221, "more_turns": 0, "then": [], "then_missing": None,
             "turns": [said_turn(T0 + 221, "them", "The telescope is on the roof.")]})
         self.assertEqual(self.told("telescope")[1], [1, 1, 1])
         self.assertEqual(self.told("zebra"), ([], [1, 1, 1]))
@@ -181,8 +181,82 @@ class WordsSoFar(SaidCase):
         self.assertEqual(self.places("one", after=first["next"]), older)
         added, joined, *rest = self.places("one")
         self.assertEqual((added["turns"][0]["text"], rest), ("One more.", older))
-        self.assertEqual(joined, {**newest, "to": T0 + 303, "turns": [
+        self.assertEqual(newest["then_missing"], {"start": T0 + 300, "waits": True})
+        self.assertEqual(joined, {**newest, "to": T0 + 303, "then_missing": None, "turns": [
             said_turn(T0 + 290, "them", "One of them sent the pay ment home.", 13)]})
+
+
+class WhatIsStillToCome(SaidCase):
+    """Where the words after a place are not there, it says so. Whoever reads it would take a
+    question without an answer for one that nobody answered."""
+
+    def next(self):
+        """What follows the question, and from when on words are missing there and whether they are
+        still to come, in seconds from `T0`."""
+        [place] = self.places("copies", clients=[self.studio.id])
+        missing = place["then_missing"]
+        return ([one["text"] for one in place["then"]],
+                missing and (missing["start"] - T0, missing["waits"]))
+
+    def asked(self, at, *recordings):
+        """A question at this second of the first recording, and the recordings after that one."""
+        return self.heard(T0, [(at, "them", "How many copies?")], *recordings)
+
+    def test_the_recording_with_the_next_words_waits(self):
+        _, files = self.asked(290, None)
+        self.assertEqual(self.next(), ([], (P, True)))
+        self.hear(files[1], (3, "me", "Two hundred."))
+        self.assertEqual(self.next(), (["Two hundred."], None))
+
+    def test_one_of_the_two_turns_is_there(self):
+        _, files = self.heard(T0, [(280, "them", "How many copies?"), (290, "me", "Let me see.")],
+                              None)
+        self.assertEqual(self.next(), (["Let me see."], (P, True)))
+        self.hear(files[1], (3, "me", "Two hundred."))
+        self.assertEqual(self.next(), (["Let me see.", "Two hundred."], None))
+
+    def test_both_turns_are_there_and_nothing_else_is_asked_for(self):
+        self.heard(T0, [(280, "them", "How many copies?"), (285, "me", "Let me see."),
+                        (290, "me", "Two hundred.")], None)
+        self.assertEqual(self.next(), (["Let me see.", "Two hundred."], None))
+
+    def test_after_a_minute_in_which_nobody_spoke_nothing_is_to_come(self):
+        """The question ends 60 seconds before the recording that waits, or a little more."""
+        for at, missing in ((236, (P, True)), (235.9, None)):
+            with self.subTest(at=at):
+                self.studio = self.paired(f"computer {at}")
+                self.asked(at, None)
+                self.assertEqual(self.next(), ([], missing))
+
+    def test_while_the_call_goes_on_its_next_recording_has_not_arrived(self):
+        """All that arrived is heard. Once the call is over, nobody waits for more."""
+        meeting, _ = self.asked(290)
+        self.goes_on(meeting)
+        self.assertEqual(self.store.meeting("acme", meeting)["state"], "ready")
+        self.assertEqual(self.next(), ([], (P, True)))
+        self.goes_on(meeting, False)
+        self.assertEqual(self.next(), ([], None))
+
+    def test_what_lies_behind_a_recording_that_waits_is_not_what_was_said_next(self):
+        """A recorder that is started again begins a short one."""
+        made = [self.recorded(start, ended, track=ring.AUDIO) for start, ended in (
+            (T0, T0 + 300), (T0 + 300, T0 + 320), (T0 + 320, T0 + 600))]
+        self.meeting(T0, lasts=600, state="waiting")
+        self.hear(made[0], (290, "them", "How many copies?"))
+        self.hear(made[2], (1, "them", "Thank you."))
+        self.assertEqual(self.next(), ([], (P, True)))
+        self.hear(made[1], (3, "me", "Two hundred."))
+        self.assertEqual(self.next(), (["Two hundred.", "Thank you."], None))
+
+    def test_a_recording_that_could_not_be_heard_is_no_silence_either(self):
+        _, files = self.asked(290, None, [(1, "me", "Goodbye.")])
+        for _ in range(2):
+            self.store.heard.failed(files[1], "It was cut off.")
+        self.assertEqual(self.next(), ([], (P, False)))
+
+    def test_a_recording_that_waits_before_the_place_changes_nothing(self):
+        self.heard(T0, None, [(10, "them", "How many copies?"), (20, "me", "Two hundred.")])
+        self.assertEqual(self.next(), (["Two hundred."], None))
 
 
 class ACallThatGoesOn(SaidCase):

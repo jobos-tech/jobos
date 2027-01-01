@@ -48,6 +48,9 @@ place with them."""
 TURNS = 3
 """How many turns are given of a place."""
 
+THEN = 2
+"""How many of the turns that come next are given beside them."""
+
 _ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/said")
 _NEXT = re.compile(r"([0-9]{1,15}):(c_[0-9a-f]+):([0-9]{8}T[0-9]{4}-[0-9a-f]+)")
 
@@ -95,7 +98,13 @@ def search(store: Store, root: Path | str, job: str, settings: dict, question: s
     - `from` and `to`, when its first turn with a word begins, and when the last of them has ended;
     - `turns`, `TURNS` of these at the most in the order of time: those that bring a word which none
       before them had, then the earliest of the others. Each has `start`, `end`, `side` and `text`;
-    - `more_turns`, how many others there are, and `at`, when the first one that is given begins.
+    - `more_turns`, how many others there are, and `at`, when the first one that is given begins;
+    - `then`, what was said next: the `THEN` turns of the meeting at the most that follow the last
+      of `turns`, in the same form. They need not have a word, and can lie after `end`. One that
+      begins more than `TOGETHER` seconds after those before it ended is none of them;
+    - `then_missing`, None where there are no more of these. It is there where words are missing in
+      which one could have been said: `start` is from when on they are, and `waits` says whether
+      they are still to come.
 
     `next` is None where there is no older place. Otherwise it is a word that has the older ones
     given as `after`, together with the same question. It names the last place that was given, so
@@ -234,8 +243,8 @@ def _places(store: Store, root: Path | str, meeting: dict, words: list[str], pla
         if not document:
             return None
         read[meeting["id"]] = named
-        return [_place(meeting, talk) for talk in _talks(document.get("turns") or [], words, first,
-                                                         last)]
+        turns, holes = document.get("turns") or [], _holes(meeting, document)
+        return [_place(meeting, turns, talk, holes) for talk in _talks(turns, words, first, last)]
     except Refused:
         raise
     except (OSError, AttributeError, KeyError, TypeError, ValueError, OverflowError):
@@ -272,12 +281,12 @@ def _lacks(store: Store, root: Path | str, meeting: dict, plain: list[bytes]) ->
 
 
 def _talks(turns: list[dict], words: list[str], first: float,
-           last: float) -> list[list[tuple[dict, set[str]]]]:
+           last: float) -> list[list[tuple[int, set[str]]]]:
     """The stretches of talk in which every word was said between `first` and `last`: of each the
-    turns that have one of the words, with the words that they have."""
-    talks: list[list[tuple[dict, set[str]]]] = []
+    turns that have one of the words, by their places in `turns`, with the words that they have."""
+    talks: list[list[tuple[int, set[str]]]] = []
     ended = -math.inf
-    for turn in turns:
+    for number, turn in enumerate(turns):
         if turn["end"] <= first or turn["start"] >= last:
             continue
         text = notes.compared(turn["text"])
@@ -289,21 +298,53 @@ def _talks(turns: list[dict], words: list[str], first: float,
             raise ValueError("a turn has a time that is no moment")
         if turn["start"] - ended > TOGETHER:
             talks.append([])
-        talks[-1].append((turn, has))
+        talks[-1].append((number, has))
         # The beginning counts too: a file that somebody changed can have a turn end before it.
         ended = max(ended, turn["start"], turn["end"])
     return [talk for talk in talks if set().union(*(has for _, has in talk)) == set(words)]
 
 
-def _place(meeting: dict, talk: list[tuple[dict, set[str]]]) -> dict:
+def _holes(meeting: dict, document: dict) -> list[dict]:
+    """The stretches of a meeting whose words are not in its transcript, in the order of time, each
+    with its `start`, its `end` and whether it `waits` to be made into words. What a meeting that
+    may still be going on, or of which the last recordings wait, has after its words is one too."""
+    holes = list(document.get("missing") or ())
+    if meeting["open"] or meeting["state"] != "ready":
+        holes.append({"start": document["said_until"], "end": math.inf, "waits": True})
+    return holes
+
+
+def _next(turns: list[dict], last: int, holes: list[dict]) -> tuple[list[dict], dict | None]:
+    """The turns that follow the one at the place `last` in `turns`, as `then` has them, and the
+    hole in which there can be another one, None where there is none."""
+    ended, then = max(turns[last]["start"], turns[last]["end"]), []
+    hole = next((hole for hole in holes if hole["end"] > ended), None)
+    for turn in turns[last + 1:last + 1 + THEN]:
+        if (not (math.isfinite(turn["start"]) and math.isfinite(turn["end"]))
+                or turn["start"] - ended > TOGETHER or hole and turn["start"] >= hole["start"]):
+            break
+        then.append(turn)
+        ended = max(ended, turn["start"], turn["end"])
+    full = len(then) == THEN or not hole or hole["start"] - ended > TOGETHER
+    return then, None if full else hole
+
+
+def _place(meeting: dict, turns: list[dict], talk: list[tuple[int, set[str]]],
+           holes: list[dict]) -> dict:
     """A stretch of talk as the answer has it."""
     bring, others, known = [], [], set()
-    for number, (_, has) in enumerate(talk):
+    for number, has in talk:
         (others if has <= known else bring).append(number)
         known |= has
-    given = [talk[number][0] for number in sorted([*bring, *others][:TURNS])]
-    return {"client": meeting["client"], "meeting": meeting["id"], "from": talk[0][0]["start"],
-            "to": max(turn["end"] for turn, _ in talk), "at": given[0]["start"],
-            "turns": [{key: turn[key] for key in ("start", "end", "side", "text")}
-                      for turn in given],
-            "more_turns": len(talk) - len(given)}
+    given = sorted([*bring, *others][:TURNS])
+    then, hole = _next(turns, given[-1], holes)
+
+    def told(those: list[dict]) -> list[dict]:
+        return [{key: turn[key] for key in ("start", "end", "side", "text")} for turn in those]
+
+    said = [turns[number] for number, _ in talk]
+    return {"client": meeting["client"], "meeting": meeting["id"], "from": said[0]["start"],
+            "to": max(turn["end"] for turn in said), "at": turns[given[0]]["start"],
+            "turns": told([turns[number] for number in given]),
+            "more_turns": len(talk) - len(given), "then": told(then),
+            "then_missing": hole and {key: hole[key] for key in ("start", "waits")}}
