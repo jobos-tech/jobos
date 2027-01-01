@@ -80,7 +80,7 @@ class OnAMac:
         said = {one: self.says_macos.get(one, "refused") for one in listed["asked"]}
         for one in listed["events"]:
             said[one] = self.says_macos.get(one, "open" if one in self.running else "gone")
-            if asks and said[one] == "open":
+            if asks and said[one] == "open" and one in self.running:
                 self.asks.append(one)
                 click = self.clicks.get(one, "allowed")
                 if isinstance(click, type):
@@ -156,7 +156,7 @@ class TheCommands(OnAMac, Commands):
             "records.",
             f"Leave the private windows of {THREE} out of the recording?",
             "1 Yes, leave them out. 2 No, record them like any other window.",
-            f"macOS asks about {THREE} now.", LEFT_OUT.format(THREE),
+            f"macOS asks now about each of {THREE} that is open.", LEFT_OUT.format(THREE),
             "Safari tells only a screen reader which of its windows are private."])
         self.assertTrue(said.endswith(f"\n{AGAIN}"), said)
         self.assertEqual(self.in_force(), ({}, [BRAVE, CHROME, EDGE]))
@@ -178,10 +178,19 @@ class TheCommands(OnAMac, Commands):
             "JobOS can leave the private windows of Chrome out. For that it asks the browser which "
             "windows are private,", "macOS asks you once whether JobOS may do that.",
             "Leave the private windows of Chrome out of the recording?",
-            "macOS asks about Chrome now.", LEFT_OUT.format("Chrome")])
+            "If Chrome is open, macOS asks about it now.", LEFT_OUT.format("Chrome")])
         self.assertNotIn("Edge", said)
         self.assertEqual(self.in_force()[1], [BRAVE, CHROME, EDGE],
                          "one that is installed later is asked too")
+
+    def test_nobody_is_told_that_macos_asks_now_about_one_that_is_closed(self):
+        """Of one that does not run the application says what the recorder heard last."""
+        self.has, self.running, self.says_macos = [CHROME], [], {CHROME: "open"}
+        said = one_row(self.at_a_terminal("", ""))
+        self.assertEqual(self.asks, [])
+        self.assertInOrder(said, [
+            "If Chrome is open, macOS asks about it now.", "macOS asks you once about Chrome, the "
+            "first time that it runs while JobOS records."])
 
     def test_a_mac_without_one_of_them_is_asked_about_safari_alone(self):
         self.has = []
@@ -192,7 +201,8 @@ class TheCommands(OnAMac, Commands):
         self.running = [CHROME]
         said = one_row(self.at_a_terminal("", ""))
         self.assertEqual(self.asks, [CHROME])
-        self.assertInOrder(said, ["macOS asks about Chrome now.", LEFT_OUT.format("Chrome"),
+        self.assertInOrder(said, ["If Chrome is open, macOS asks about it now.",
+                                  LEFT_OUT.format("Chrome"),
                                   "macOS asks you once about Edge and Brave, the first time that "
                                   "each of them runs while JobOS records. Until you have answered, "
                                   "JobOS records none of its windows."])
@@ -588,7 +598,7 @@ class TheSetup(OnAMac, test_setup.Computer):
         self.running = [CHROME]
         out = one_row(self.a_person_answers(None))
         self.assertInOrder(out, [
-            "macOS asks you once for each of them", "macOS asks about Chrome now.",
+            "macOS asks you once for each of them", "If Chrome is open, macOS asks about it now.",
             LEFT_OUT.format("Chrome"), "macOS asks you once about Edge and Brave, the first time "
             "that each of them runs while JobOS records."])
         self.assertEqual(self.asks, [CHROME])

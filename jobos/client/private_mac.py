@@ -303,7 +303,8 @@ def left_out(names: list[str]) -> str:
 
 def _has_macos_ask(dirs: paths.Dirs, terminal, names: list[str]) -> dict[str, str]:
     """Have macOS ask about those of these browsers that run, where it has not yet, and answer what
-    holds for each after that."""
+    holds for each after that. Of one that does not run the application says what the recorder
+    heard last, so the person is not told that macOS asks about it in any case."""
     from jobos.client.recorder import macos, supervisor
 
     app = macos.app_program(supervisor.load_config(supervisor.settings_path()))
@@ -315,9 +316,10 @@ def _has_macos_ask(dirs: paths.Dirs, terminal, names: list[str]) -> dict[str, st
         return {name: said.get(one, "gone") for one, name in leave_out.by_event().items()}
 
     said = states(False)
-    runs = [name for name in names if said[name] == OPEN]
-    if runs:
-        terminal.say(f"macOS asks about {front.named(runs)} now.")
+    new = [name for name in names if said[name] == OPEN]
+    if new:
+        terminal.say(f"macOS asks now about each of {front.named(new)} that is open."
+                     if len(new) > 1 else f"If {new[0]} is open, macOS asks about it now.")
         said = states(True)
     return {name: OPEN if state == "gone" else state for name, state in said.items()}
 
