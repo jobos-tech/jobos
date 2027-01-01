@@ -133,8 +133,9 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     for name, does_it, about in (
             ("withdraw", _withdraw, "take a statement out of every list, and keep it"),
             ("restore", _restore, "bring back a statement that was withdrawn"),
-            ("remove", _remove, "remove a statement for good, with what it said before and the "
-                                "words of the replies that rest on it")):
+            ("remove", _remove, "remove a statement for good, with what it said before, the words "
+                                "of the replies that rest on it and what was prepared for a "
+                                "meeting from it")):
         one = does.add_parser(name, help=about)
         one.add_argument("job")
         one.add_argument("statement", metavar="ID", help=_ID)

@@ -286,12 +286,13 @@ def removed(store: Any, db: sqlite3.Connection, job: str, stated: Iterable[str] 
     """Take the words out of the replies that rest on statements or notes which a person removes by
     themselves, in the transaction that removes them. -> `replies`, `of` and `tasks`, as
     `gone_with` gives them, each where there are some. What was prepared for a meeting and quotes
-    one of them goes as well."""
+    one of them goes as well, and `prepared` has the titles of it."""
     stated, noted = tuple(stated), tuple(noted)
-    store.preparations.removed(db, job, *stated, *noted)
+    prepared = store.preparations.removed(db, job, *stated, *noted)
     gone = gone_with(db, job, [], stated, noted)
     take_out(store, db, gone, store.clock())
-    return {key: gone[key] for key in ("replies", "of", "tasks") if gone[key]}
+    gone["prepared"] = prepared
+    return {key: gone[key] for key in ("replies", "of", "tasks", "prepared") if gone[key]}
 
 
 def forget_words(store: Any, job: str, task: int | None, now: float, way: str) -> dict:

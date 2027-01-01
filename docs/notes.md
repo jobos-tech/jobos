@@ -76,8 +76,11 @@ jobos server note remove acme n_a4ef12e2a694
 ```
 
 print a note under its title and its kind, and remove one. A note that is removed or replaced is
-gone: no earlier text is kept. Nothing limits how many a job has: every list and every search reads
-all of them. No note goes by its age but a `preparation`, which goes a week after its meeting.
+gone: no earlier text is kept. The removal asks nothing before, and takes along what was
+[prepared](calendar.md#preparing-a-meeting) for a meeting and quotes the note, and the words of the
+replies to colleagues that rest on it. The command names both once they are gone. Nothing limits how
+many notes a job has: every list and every search reads all of them. No note goes by its age but a
+`preparation`, which goes a week after its meeting.
 
 Notes are in the server's records, the file `server.db` under `data`. A transcript can be made
 again from the recording it came from. A note cannot: nothing makes it again from the

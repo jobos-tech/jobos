@@ -102,8 +102,9 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     show.add_argument("--json", action="store_true")
     show.set_defaults(run=guarded(_refused(_show)))
 
-    remove = note_actions.add_parser("remove", help="remove a note, and the words of the replies "
-                                                    "that rest on it")
+    remove = note_actions.add_parser("remove", help="remove a note, the words of the replies that "
+                                                    "rest on it and what was prepared for a "
+                                                    "meeting from it")
     remove.add_argument("job")
     remove.add_argument("note", metavar="ID",
                         help="its identifier, as `jobos server note list` shows it")

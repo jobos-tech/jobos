@@ -399,8 +399,9 @@ class Notes:
                 return identifier
 
     def remove(self, job: str, identifier: str) -> dict:
-        """Remove a note of the job. Returns it whole, as it was, and where replies to colleagues
-        rest on it how many lost their words with it (`forgetting.removed`)."""
+        """Remove a note of the job. Returns it whole, as it was, with what went because it rests
+        on it: the words of replies to colleagues, and what was prepared for a meeting
+        (`forgetting.removed`)."""
         from jobos.server import forgetting     # which imports this module
 
         replied = {}

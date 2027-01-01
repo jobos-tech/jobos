@@ -172,13 +172,13 @@ class Preparations:
         return [{"id": row["note"], "title": row["name"]} for row in db.execute(
             f"{_ROW} WHERE p.job = ? AND p.made >= ? ORDER BY p.made", (job, since))]
 
-    def removed(self, db: sqlite3.Connection, job: str, *identifiers: str) -> None:
+    def removed(self, db: sqlite3.Connection, job: str, *identifiers: str) -> list[str]:
         """Take those out that quote one of these notes and statements, which are removed in the
-        same transaction."""
-        self.remove(db, job, [
-            row["note"] for row in db.execute(
-                "SELECT note, rests_on FROM preparations WHERE job = ?", (job,))
-            if not set(identifiers).isdisjoint(json.loads(row["rests_on"]))])
+        same transaction. -> The titles of their notes, the oldest first."""
+        gone = [row for row in db.execute(f"{_ROW} WHERE p.job = ? ORDER BY p.made", (job,))
+                if not set(identifiers).isdisjoint(json.loads(row["rests_on"]))]
+        self.remove(db, job, [row["note"] for row in gone])
+        return [row["name"] for row in gone]
 
     def expire(self) -> int:
         """Delete those whose meeting was more than `KEEP_SECONDS` ago, in every job. One of which

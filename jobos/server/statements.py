@@ -1015,10 +1015,11 @@ class Statements:
         changes.made(db, now, way, f"statement_{what}", row["job"], row["id"])
 
     def remove(self, job: str, identifier: str) -> dict:
-        """Remove a statement for good, with what it was before. Returns it as it was, and where
-        replies to colleagues rest on it how many lost their words with it (`forgetting.removed`).
-        Only a command can do it, so it leaves no line. Nothing of the statement can be read in the
-        files of the records then, once their log is emptied (`Store.settle`)."""
+        """Remove a statement for good, with what it was before. Returns it as it was, with what
+        went because it rests on it: the words of replies to colleagues, and what was prepared for
+        a meeting (`forgetting.removed`). Only a command can do it, so it leaves no line. Nothing of
+        the statement can be read in the files of the records then, once their log is emptied
+        (`Store.settle`)."""
         from jobos.server import forgetting     # which imports this module
 
         with self._store.transaction() as db:

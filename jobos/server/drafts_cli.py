@@ -201,9 +201,10 @@ def _forget(args: argparse.Namespace) -> int:
 
 
 def losing(lost: dict, on: str) -> list[str]:
-    """What goes of the replies and of what was said of their tasks, in a sentence for each of the
-    two that has something. `lost` has `replies`, `of` and `tasks` as `forgetting.gone_with` gives
-    them, and `on` is what they rest on."""
+    """What goes of the replies, of what was said of their tasks and of what was prepared for
+    meetings, in a sentence for each that has something. `lost` has `replies`, `of` and `tasks` as
+    `forgetting.gone_with` gives them, and `prepared` as `forgetting.removed` does. `on` is what
+    they rest on."""
     said, replies = [], lost.get("replies", 0)
     if replies:
         of, one = lost["of"], replies == 1
@@ -212,6 +213,10 @@ def losing(lost: dict, on: str) -> list[str]:
     if tasks := lost.get("tasks"):
         said.append(f"What was said of {_tasks(tasks)} goes, because it rests on {on}. "
                     f"The {_tasks_stay(tasks)}")
+    if prepared := lost.get("prepared"):
+        said.append(f"What was prepared for {len(prepared)} meeting"
+                    f"{'' if len(prepared) == 1 else 's'} goes, because it quotes {on}: "
+                    f"{'; '.join(prepared)}. It can be made again from what is left.")
     return said
 
 

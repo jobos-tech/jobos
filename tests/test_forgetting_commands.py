@@ -176,15 +176,42 @@ class RemovedByItself(CommandCase, Case):
         [pilot] = self.stated(self.met(), PILOT)
         task = self.task()
         self.reply(task, {"kind": "statement", "statement": pilot["id"], "quote": "x"})
+        self.prepared("Review", pilot["id"])
         status, out, _ = self.command("statement", "remove", "acme", pilot["id"])
         self.assertEqual((status, out.splitlines()[1:]), (0, [
-            f"1 reply loses its words, because it rests on this. Its task stays: {task}."]))
+            f"1 reply loses its words, because it rests on this. Its task stays: {task}.",
+            "What was prepared for 1 meeting goes, because it quotes this: Review, 2026-12-28. It "
+            "can be made again from what is left."]))
+
+    def prepared(self, title: str, *rests_on: str) -> None:
+        """What an agent drafted for a meeting, and quotes these notes and statements."""
+        self.now += 1
+        self.store.preparations.keep("acme", title, None, f"{title}, 2026-12-28", "Say this.",
+                                     rests_on, 0)
+
+    def test_what_was_prepared_for_a_meeting_is_named_with_the_note_that_it_quotes(self):
+        first, second, third = (self.written("fact", f"The {word}")["id"]
+                                for word in ("yards", "crew", "count"))
+        self.reply(task := self.task(), {"kind": "note", "note": first, "quote": "x"})
+        self.prepared("Stand-up", second, first)
+        self.prepared("Review", first)
+        self.prepared("Shelves", second)
+        said = [self.command("note", "remove", "acme", note)[1].splitlines()[1:]
+                for note in (third, first, second)]
+        self.assertEqual(said, [
+            [], [f"1 reply loses its words, because it rests on this. Its task stays: {task}.",
+                 "What was prepared for 2 meetings goes, because it quotes this: Stand-up, "
+                 "2026-12-28; Review, 2026-12-28. It can be made again from what is left."],
+            ["What was prepared for 1 meeting goes, because it quotes this: Shelves, 2026-12-28. "
+             "It can be made again from what is left."]])
+        self.assertEqual(self.store.preparations.every("acme"), [])
 
     def test_the_help_says_it_before(self):
         for kind in ("note", "statement"):
             out = " ".join(self.command(kind, "--help")[1].split())
             with self.subTest(kind=kind):
                 self.assertIn("the words of the replies that rest on it", out)
+                self.assertIn("what was prepared for a meeting from it", out)
 
 
 class AtARecordedComputer(Deletes):
