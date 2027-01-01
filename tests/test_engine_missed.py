@@ -421,6 +421,17 @@ class Missed(unittest.TestCase):
                            twice(evenly(0.2, 4.5, said), follows=later)[1]),
                 [QUESTION, said, "I can print it then."])
 
+    def test_the_sentence_begins_with_a_word_that_both_hearings_have(self):
+        """The first time the sound begins at the end of the word before, and the model can take
+        what is left of that for a word of its own. From five seconds earlier it hears it whole."""
+        more = "So that we have one day more."
+        rest = evenly(5.7, 7.4, more)
+        tail = [evenly(0.1, 5.5, f"While {SAID}"), rest, FOLLOWS]
+        again = twice(evenly(0.6, 5.5, SAID), rest)[1]
+        for heard in ([piece((24, 29.6, "I"))], []):
+            self.assertEqual(self.texts([ASKED, *heard, MORE, LAST], tail, again),
+                             [QUESTION, SAID, more, LATER])
+
     def test_the_sentence_behind_it_stays_as_it_was(self):
         """The model writes on into it, and can write it worse the second time. A mark that closes
         a sentence can have another one behind it. Without a mark the last lost word closes it."""

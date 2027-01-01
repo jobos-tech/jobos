@@ -1040,10 +1040,11 @@ class FasterWhisper:
         make the last word again, or the sentence that follows. The two have to agree in `SAME` of
         these words, and those to account for half of the voice.
 
-        The first of the two goes in up to where it meets again what the model wrote before: the
-        next known word behind the end of the sentence, or behind the last lost word where no mark
-        closes the sentence. From there on all stays as it was. Where they do not meet, nobody knows
-        what would have to give way, and nothing goes in.
+        The first of the two goes in from the first word on that both have or that was known, up to
+        where it meets again what the model wrote before: the next known word behind the end of the
+        sentence, or behind the last lost word where no mark closes the sentence. From there on all
+        stays as it was. Where they do not meet, nobody knows what would have to give way, and
+        nothing goes in.
         """
         begin, end, voice = place
         hearings, last = [], 0.0
@@ -1066,9 +1067,11 @@ class FasterWhisper:
         if (len(both) < self.SAME * max(len(new), len(also))
                 or sum(_needs(words[new[at]]) for at in both) < voice / 2):
             return pieces
-        # The last word before the place, where the model wrote it once more.
+        # What the first hearing alone has in front of the sentence can be the rest of the last word
+        # before the place, which the model takes for a word of its own, or that word once more.
+        shared = {new[at] for at in both}
         first = next(at for at in range(len(words))
-                     if at not in known or earlier[known[at]].end > begin)
+                     if at in shared or at in known and earlier[known[at]].end > begin)
         # The same word at another time is another one, unless one that follows in both has the same
         # time: the model can time the first word of a sentence over the noise in front of it. One
         # that ended before the word in front of it began would come to stand before that word.
