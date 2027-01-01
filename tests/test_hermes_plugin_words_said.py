@@ -514,6 +514,8 @@ class WhatTheModelReads(unittest.TestCase):
                      "itself",
                      "A place has nine `turns` at most: up to three with the words, and after each "
                      "the two that came next, unless nobody spoke for a minute.",
+                     "`me` is the person at the recorded computer, and `them` everybody else, "
+                     "never the person.",
                      "`left_out` is how many between them are not shown",
                      "So take a question for unanswered only where these turns or "
                      "jobos_transcript show that nobody answered.",
