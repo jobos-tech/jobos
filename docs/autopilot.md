@@ -404,9 +404,9 @@ A turn that has run for two hours is stopped in the same way.
   there again. If nothing comes for two hours, you read that nobody knows what came of it. Look into
   the chat first: the agent may have done all of it or half. JobOS never begins such a turn a second
   time by itself.
-- **Hermes cannot work at all,** because it is gone, or its model needs a sign-in or is not
-  available from its provider. The task is yours again with that reason. The other tasks wait, and
-  the page and the command say why nothing begins.
+- **Hermes cannot work at all,** because it is gone, or its model needs a sign-in or a key, or is
+  not available from its provider. The task is yours again with that reason. The other tasks wait,
+  and the page and the command say why nothing begins.
   JobOS tries again after a while, and at once when you hand over a task.
 - **Hermes's gateway was started before an update of JobOS.** It keeps the tools of that time, and
   they can let through what your agent sends without your yes. So nothing begins until you start the

@@ -385,10 +385,12 @@ the chat.
 
 Where no answer comes, the view says what to do about it, with the command where there is one: no
 agent has the job, the agent has lost JobOS's tools or works for another job, its model needs a
-sign-in, its provider does not have the model, its plan or its credit is used up, its service takes
-no more requests for the moment, or the computer may be offline. JobOS tells these apart by the
-words of Hermes Agent 1.1.2. For anything else it says that the agent ended without an answer, and
-names the command with which Hermes says more in a terminal.
+sign-in or a key, its provider does not have the model, its plan or its credit is used up, its
+service takes no more requests for the moment, or the computer may be offline. JobOS tells these
+apart by the words of Hermes Agent 1.1.2. Where the agent's settings name another provider than that
+of a plan, the command for the sign-in is Hermes's own, `hermes model`, which also asks for a key.
+For anything else the view says that the agent ended without an answer, and names the command with
+which Hermes says more in a terminal.
 
 Tried on Debian 13 with Xfce, with Hermes Agent 1.1.2 and OpenAI's `gpt-6.2-sol`, beside a server
 that ran as a service and had recorded an hour of a made desktop with its words. Of seven questions

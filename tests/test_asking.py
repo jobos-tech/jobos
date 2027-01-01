@@ -564,6 +564,38 @@ class Failures(Case):
                 self.ask("fails late")
                 self.assertEqual(self.over()["does"], command)
 
+    def test_whoever_has_another_provider_than_a_plan_is_not_sent_to_the_sign_in_of_one(self):
+        """That sign-in would put the plan in the place of their provider. The settings name it, and
+        where they name none the plans are offered."""
+        said = {True: ("Your agent's model needs a sign-in: there is none, or it was refused. This "
+                       "signs your agent in:", "jobos hermes sign-in"),
+                False: ("Your agent's model needs a key or a sign-in at its provider: there is "
+                        "none, or it was refused. This asks you for a new one:",
+                        "hermes -p default model")}
+        (self.place / "fails.txt").write_text(SEEN["no_sign_in"][4], encoding="utf-8")
+        for settings, plan in (
+                ("model:\n  default: gpt-6-sol\n  provider: openai-codex\n", True),
+                ("model:\n  provider: ChatGPT\n", True), ("model:\n  provider: xai-oauth\n", True),
+                ("model:\n  provider: claude-subscription-directsdk-experimental\n", True),
+                ("model:\n  provider: auto\n", True), ("model:\n  provider: ''\n", True),
+                ("model:\n  default: gpt-6-sol\n", True), ("model: gpt-6-sol\n", True), ("", True),
+                ("other:\n  provider: openrouter\n", True),
+                ("model:\n  provider: openrouter\n", False),
+                ("model:\n  provider: 'openai-api'   # by use\n", False),
+                ("model:\n  provider: anthropic\n", False), ("model:\n  provider: nous\n", False),
+                ("model:\n  provider: custom\n  base_url: http://192.0.2.10:8000/v1\n", False)):
+            with self.subTest(settings=settings):
+                (self.home / "config.yaml").write_text(settings, encoding="utf-8")
+                self.ask("fails late")
+                found = self.over()
+                self.assertEqual((found["says"], found["does"]), said[plan])
+        self.assertEqual(self.asking.ask("acme", "bot", "fails late").sentence,
+                         " ".join(said[False]))
+        # With the same settings, what is no matter of a key has the sentence that it had.
+        (self.place / "fails.txt").write_text(SEEN["no_credit"][0], encoding="utf-8")
+        self.ask("fails late")
+        self.assertEqual(self.over()["says"], asking.SAYS["no_credit"][0])
+
     def test_a_model_that_its_provider_does_not_have_is_named(self):
         """On the page and to whoever waits for the answer, as the bot does. Hermes can have no name
         for it either."""

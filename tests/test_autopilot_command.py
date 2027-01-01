@@ -388,7 +388,8 @@ What waits, in the order in which it begins:
         self.autopilot.rest("acme", "no_sign_in")
         self.assertTrue(self.says("acme").startswith(
             "The autopilot of acme is on. Your agent works the tasks that you hand to it. Nothing "
-            "begins just now: your agent's model needs a sign-in. JobOS tries again at 2026-12-24 "
+            "begins just now: your agent's model needs a sign-in or a key. JobOS tries again at "
+            "2026-12-24 "
             "14:46.\n"))
         self.autopilot.rest("acme", "gone")
         self.assertIn("begins just now: Hermes is not on this computer any more.\n",

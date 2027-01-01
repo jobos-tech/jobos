@@ -179,6 +179,8 @@ SAYS = {
                   "this job again:", INSTALL),
     "no_sign_in": ("Your agent's model needs a sign-in: there is none, or it was refused. This "
                    "signs your agent in:", SIGN_IN),
+    "no_key": ("Your agent's model needs a key or a sign-in at its provider: there is none, or it "
+               "was refused. This asks you for a new one:", MODEL),
     "no_model": ("Your agent's model is not available from its provider. This chooses another one:",
                  MODEL),
     "no_credit": ("The plan or the credit of your agent's model is used up for now. Ask again when "
@@ -587,10 +589,16 @@ class Asking:
 
     def _says(self, why: str, job: str, more: str = "") -> dict:
         """The sentence for a word of `SAYS`, with what is to be said besides, and the command
-        behind it. Both are empty without a word."""
-        from jobos import hermes
+        behind it. Both are empty without a word. Where the agent's settings name a provider that is
+        none of a plan, `no_sign_in` is said as `no_key`: the sign-in of JobOS leads to a plan."""
+        from jobos import accounts, hermes
+        from jobos.server import agent_state
+
         says, command = SAYS.get(why, ("", None))
         agent = self._agent(job) if command else None
+        if why == "no_sign_in" and agent and not accounts.is_of_a_plan(
+                agent_state._under(Path(agent["home"]), "model").get("provider")):
+            says, command = SAYS["no_key"]
         if why == "old_gateway":
             says = says.replace("anew:", f"anew{hermes.in_its_terminal()}:")
         return {"says": says.replace("JOB", job) + more, "does": {

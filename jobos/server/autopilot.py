@@ -115,7 +115,7 @@ RESTS = {
     "other_job": (HOUR, "your agent looks into another job"),
     "old_gateway": (None, "Hermes's gateway has not loaded JobOS's present tools and is to be "
                           "started anew ({restart})"),
-    "no_sign_in": (HOUR, "your agent's model needs a sign-in"),
+    "no_sign_in": (HOUR, "your agent's model needs a sign-in or a key"),
     "no_model": (HOUR, "your agent's model is not available from its provider"),
     "no_credit": (HOUR, "the plan or the credit of your agent's model is used up"),
     "busy": (HOUR / 6, "the service of your agent's model takes no more requests for the moment"),

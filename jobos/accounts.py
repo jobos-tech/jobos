@@ -437,6 +437,13 @@ def _now(asked: _Hermes) -> _Now:
                 tuple(dict.fromkeys(name for name in names if name != provider)))
 
 
+def is_of_a_plan(provider: object) -> bool:
+    """Whether `sign-in` leads to the provider that an agent's settings name: to that of a plan, and
+    also where they name none. Any other one takes a key or has a sign-in of its own, and
+    `hermes model` asks for that."""
+    return _taken_for(provider) in {"", "auto", *(plan.provider for plan in PLANS.values())}
+
+
 def _taken_for(typed: object) -> str:
     """The provider that Hermes takes a name in its settings for. It heeds no capital letters and
     no blanks around the name."""
