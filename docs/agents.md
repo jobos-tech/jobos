@@ -248,8 +248,11 @@ meeting, suggested three replies in one call with the screen beside them, worked
 handed to it ([What was tried](autopilot.md#what-was-tried)), and wrote the records of two calls and
 of a day by itself. Where [Smart App Control](install.md#smart-app-control) was on, Hermes's signed
 application answered with Sonnet 5.6. It wrote the record of a day and those of two calls, one of
-them by itself four minutes after the call, and nothing in them was made up. A question on the
-server's page was not tried on Windows with a model.
+them by itself four minutes after the call, and nothing in them was made up. Hermes from its own
+installer suggested five replies in one call with the same model, by a key and not by a plan, two of
+them with a picture of the screen, and wrote the record of that call three minutes after its end. On
+the server's page it answered three questions, about that call and about the programs that had been
+in front. All of this was right, held against what had been said and shown.
 
 On macOS 27.3.1 the setup installed a stock Hermes, gave it the job and, after the yes to the
 records, ran it in the background. With Sonnet 5.6, by a key and not by a plan, it read one week of
@@ -438,7 +441,10 @@ On Windows 11 and on macOS 27.3.1 a program stood in the place of the provider. 
 ran, a question reached it about a second after the press on Windows and half a second after it on
 the Mac, and Stop ended the work there within a second. The first question after a start of Windows
 needed 10 to 22 seconds for that. Where no gateway ran, the first answer took 51 seconds on Windows
-and 6 to 12 on the Mac.
+and 6 to 12 on the Mac. With Sonnet 5.6 the page had its answers 4 to 7 seconds after the question
+on the Mac, six of six right, and on Windows two of three after 5 and 8. The third took 43, because
+JobOS waits up to half a minute until it has read what was recorded last, and many recordings were
+waiting then.
 
 Not tried: a sign-in to a plan, and a question about a message or a reply.
 

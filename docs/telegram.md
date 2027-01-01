@@ -399,14 +399,15 @@ Anything else that you write is a question, and you can send a picture with it. 
 front is a correction, such as `!The date is the 14th.` Every later answer in this meeting goes by
 it. Corrections are for the owner and the admins.
 
-How long an answer takes depends on your agent's model. In a trial with OpenAI's `gpt-6.2-sol` it
-came 7 to 11 seconds after the key, and the first one of a call after up to 17. In a virtual machine
-with Windows 11 and four processors three answers took 26 to 28 seconds. Hermes was started for each
-of these answers, which took some 2 of the seconds on Debian and 18 on Windows. JobOS asks Hermes's
-gateway since then, which runs in the background already, so no answer waits for that start. The
-first question after each start of the computer takes some seconds longer, because the gateway then
-loads a part of itself: on Windows the model had it after 4 seconds, and later ones after half a
-second to one and a half.
+How long an answer takes depends on your agent's model. In three calls on Debian 13 with the real
+Telegram, each with another model (`gpt-6.2-sol`, `gpt-6-luna` and Sonnet 5.6), a reply came 5 to 10
+seconds after the key, and one with the screen after 3 to 8. Thirteen of the fifteen replies were
+right, and all fifteen with the screen. On macOS 27.3.1 Sonnet 5.6 took 5 to 18 seconds. In a
+virtual machine with Windows 11 and four processors it had the first reply of a call ready after 7
+seconds, the next ones after 4 to 5, and those with the screen after 7 to 8. The way from Telegram
+to a phone is not in the figures of the Mac and of Windows. JobOS asks Hermes's gateway, which runs
+in the background already, so no answer waits for a start of Hermes. The first question after each
+start of the computer takes some seconds longer, because the gateway then loads a part of itself.
 
 The agent is told to guess nothing. Where your records do not have the answer, "Say" gains you time
 and "For you" says what is missing. When no answer comes, the bot says so, and that nothing was
