@@ -399,9 +399,9 @@ front is a correction, such as `!The date is the 14th.` Every later answer in th
 it. Corrections are for the owner and the admins.
 
 How long an answer takes depends on your agent's model. In a trial with OpenAI's `gpt-6.2-sol` it
-came 7 to 11 seconds after the key, and the first one of a call after up to 17. On Windows 11 with
-four processors three answers took 26 to 28 seconds, because Hermes begins slowly there while a call
-is recorded and heard.
+came 7 to 11 seconds after the key, and the first one of a call after up to 17. In a virtual machine
+with Windows 11 and four processors three answers took 26 to 28 seconds. Some 18 of them went by
+until Hermes had started, which takes nearly as long there without a call.
 
 The agent is told to guess nothing. Where your records do not have the answer, "Say" gains you time
 and "For you" says what is missing. When no answer comes, the bot says so, and that nothing was
