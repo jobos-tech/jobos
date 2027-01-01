@@ -22,7 +22,8 @@ JOB = "/v1/owner/jobs/acme/"
 
 SAID = ("JobOS's page is being opened in the browser, with a sign-in in its address that is for "
         "the person alone. Until the browser is signed in, nothing is given of what is on the "
-        "screen from that moment on. Ask again once the page is open, or in {}.")
+        "screen from that moment on. Tell the person so now, and do not wait for it: once the page "
+        "is open, or in {}, this can be asked again.")
 
 UP_TO = ("frame?at={}", "play?at={}", "activity?start=0&end={}", "search?words=x&end={}",
          "front?start=0&end={}")
