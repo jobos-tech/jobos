@@ -198,6 +198,11 @@ STAND_IN_REMOVED is what the installed `jobos` says to `update --removed`, and S
 the file into which it writes the receipt that it was given there. Without the first it does not
 know these words, as an older JobOS does not.
 
+`winget` brings the file STAND_IN_BRINGS, if that is named. uv puts the programs of STAND_IN_SCRIPTS
+into the environment of the tool. The `python` among them starts JobOS's module for the command,
+which leaves the files of STAND_IN_EXCHANGED in the place of `jobos.exe`. An upgrade writes those of
+STAND_IN_RENEWS into STAND_IN_TOOL_BIN, as uv does where the number of the version is another.
+
 Every answer is written in UTF-8, whatever the encoding of the console is, as uv writes its own
 on every system. STAND_IN_NOTICE is what stands before the name of a directory in uv's answer.
 """
@@ -236,6 +241,15 @@ def install():
         commit.write(holds)
 
 
+def copies(variable, target):
+    """Put the files of the directory that this variable names, if it names one, into another."""
+    if variable in os.environ:
+        import shutil
+        os.makedirs(target, exist_ok=True)
+        for file in os.scandir(os.environ[variable]):
+            shutil.copy2(file.path, os.path.join(target, file.name))
+
+
 if name in ("curl", "wget"):
     # What was fetched is uv's installer, for a shell: it starts this program as one.
     print('"$STAND_IN_PYTHON" -I -S "$STAND_IN_PROGRAM" installer')
@@ -256,6 +270,7 @@ elif words[:2] == ["tool", "upgrade"]:
     if anew:
         install()
         print("Modified jobos environment")
+    copies("STAND_IN_RENEWS", os.environ["STAND_IN_TOOL_BIN"])
     print("Nothing to upgrade")
 elif words[:2] == ["tool", "install"]:
     import shutil
@@ -267,6 +282,7 @@ elif words[:2] == ["tool", "install"]:
     if anew or not os.path.isdir(tool):
         os.makedirs(tool, exist_ok=True)
         install()
+    copies("STAND_IN_SCRIPTS", os.path.join(tool, "Scripts"))
     for made in os.scandir(os.environ["STAND_IN_MADE"]):
         command = os.path.join(os.environ["STAND_IN_TOOL_BIN"], made.name)
         if os.path.exists(command) and not ours:
@@ -276,6 +292,13 @@ elif words[:2] == ["tool", "install"]:
     with open(receipt, "w", encoding="utf-8") as written:
         written.write('[tool]\\nrequirements = [{ name = "jobos", url = "%s" }]\\n' % words[-1])
     print("Installed 1 executable: jobos")
+elif name == "winget":
+    if "STAND_IN_BRINGS" in os.environ:
+        os.makedirs(os.path.dirname(os.environ["STAND_IN_BRINGS"]), exist_ok=True)
+        open(os.environ["STAND_IN_BRINGS"], "w").close()
+elif name == "python":
+    copies("STAND_IN_EXCHANGED", os.environ["STAND_IN_TOOL_BIN"])
+    os.unlink(os.path.join(os.environ["STAND_IN_TOOL_BIN"], "jobos.exe"))
 elif name == "cmd":
     print("a line that is the answer to no question")
 elif name == "uname":
@@ -1102,8 +1125,9 @@ class InstallSh(SecondRun, Stage):
                            f"{self.tools}/jobos --version failed", self.installed)
 
 
-@unittest.skipUnless(POWERSHELL, "needs PowerShell")
-class InstallPs1(SecondRun, Stage):
+class PowerShellStage(Stage):
+    """The computer for `install.ps1`, on which Smart App Control is off or not there."""
+
     script = "install.ps1"
 
     @property
@@ -1125,6 +1149,19 @@ class InstallPs1(SecondRun, Stage):
             env["PATH"] = os.pathsep.join(
                 [str(self.bin), os.path.join(os.environ["SystemRoot"], "System32")])
         self.env = env
+        self.smart_app_control(None)
+
+    def smart_app_control(self, state):
+        """`reg`, by which the script reads the state of Smart App Control, answers with this one,
+        or with None as on a Windows without it. What it is asked is not noted."""
+        said = f"    VerifiedAndReputablePolicyState    REG_DWORD    0x{state}"
+        if WINDOWS:
+            (self.bin / "reg.cmd").write_text(
+                "@exit /b 1\n" if state is None else f"@echo {said}\n", encoding="ascii")
+        else:
+            (self.bin / "reg").write_text("#!/bin/sh\n" + (
+                "exit 1\n" if state is None else f"echo '{said}'\n"), encoding="ascii")
+            (self.bin / "reg").chmod(0o755)
 
     def live_in(self, name):
         super().live_in(name)
@@ -1275,6 +1312,9 @@ class InstallPs1(SecondRun, Stage):
                 # What was written to a program that had ended already cannot be sent.
                 pass
 
+
+@unittest.skipUnless(POWERSHELL, "needs PowerShell")
+class InstallPs1(SecondRun, PowerShellStage):
     def test_nothing_is_changed_while_a_program_runs_from_the_directory_of_the_tool(self):
         """Windows cannot replace a program that runs. Where the server, the recorder or the
         icon runs, uv removes the installed JobOS in part and stops, and no `jobos` command is
@@ -1699,6 +1739,148 @@ class InstallPs1(SecondRun, Stage):
                            f"{self.jobos} --version failed", self.installed)
 
 
+WINGET = (f"winget install --id Python.Python.{PYTHON} --exact --source winget --scope user "
+          "--silent --accept-package-agreements --accept-source-agreements")
+
+EXCHANGE = "python -P -m jobos.app_control"
+"""What the script asks of the JobOS that it has installed where Smart App Control is on."""
+
+TRUSTED = """\
+Windows runs only programs that it trusts here, or may begin to (Smart App
+Control). So JobOS is installed on python.org's Python, which is signed.
+"""
+
+BRINGS = f"Installing Python {PYTHON} first, for this account alone, with winget.\n"
+
+
+@unittest.skipUnless(POWERSHELL, "needs PowerShell")
+class SmartAppControl(PowerShellStage):
+    """A Windows that runs only programs that it trusts, state 1, or that may begin to, state 2.
+    Nobody has signed the Python that uv fetches, nor the `jobos.exe` that it writes."""
+
+    def setUp(self):
+        super().setUp()
+        self.stand_in("uv", self.bin)
+        local, programs = self.home / "AppData" / "Local", self.tmp / "Program Files"
+        self.of_the_account = local / "Programs" / "Python" / "Python313" / "python.exe"
+        self.of_all = programs / "Python313" / "python.exe"
+        self.scripts, self.exchanged, self.refused = (
+            self.tmp / name for name in ("scripts", "exchanged", "refused"))
+        for directory in (self.scripts, self.exchanged, self.refused):
+            directory.mkdir()
+        self.stand_in("python", self.scripts)
+        self.stand_in("jobos", self.exchanged)
+        # No system can start it, so a script that does ends with an error.
+        (self.refused / "jobos.exe").write_bytes(b"what uv has written")
+        self.env.update({"LOCALAPPDATA": str(local), "STAND_IN_SCRIPTS": str(self.scripts),
+                         "STAND_IN_EXCHANGED": str(self.exchanged),
+                         "PROGRAMFILES" if WINDOWS else "ProgramFiles": str(programs)})
+
+    def on(self):
+        """It is on, and refuses each `jobos.exe` that uv writes from now on."""
+        self.smart_app_control(1)
+        self.env.update(STAND_IN_MADE=str(self.refused))
+
+    def has(self, python):
+        python.parent.mkdir(parents=True, exist_ok=True)
+        python.touch()
+
+    def installs(self, python, *words, source=None):
+        return " ".join(["uv tool install --python", str(python), "--upgrade", ANEW, *words,
+                         source or str(self.source)])
+
+    def test_jobos_comes_on_the_signed_python_with_a_command_that_windows_runs(self):
+        self.stand_in("winget", self.bin)
+        self.on()
+        code, out, err = self.run_script(STAND_IN_BRINGS=str(self.of_the_account))
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.calls(), ASKED + [
+            WINGET, self.installs(self.of_the_account), EXCHANGE, "jobos --version"])
+        self.assertIn(TRUSTED + BRINGS, out)
+        self.assertIn(f"\nSet this computer up with:\n\n    {self.call} setup\n", out)
+        self.assertFalse((self.tools / "jobos.exe").exists())
+
+    def test_where_it_is_off_everything_is_as_on_a_windows_without_it(self):
+        self.stand_in("winget", self.bin)
+        self.smart_app_control(0)
+        code, out, err = self.run_script()
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.calls(), self.installed)
+        self.assertNotIn(TRUSTED, out)
+
+    def test_in_the_evaluation_the_command_stays_as_uv_writes_it_and_runs_once(self):
+        """Windows refuses nothing then, and keeps to what it decides about a program that runs."""
+        self.stand_in("winget", self.bin)
+        self.smart_app_control(2)
+        if not WINDOWS:     # which would start this one in the place of the stand-in beside it
+            shutil.copy(self.refused / "jobos.exe", self.made)
+        code, out, err = self.run_script(STAND_IN_BRINGS=str(self.of_the_account))
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.calls(), ASKED + [
+            WINGET, self.installs(self.of_the_account), "jobos --version"])
+        self.assertIn(TRUSTED + BRINGS, out)
+
+    def test_that_python_is_taken_where_the_computer_has_it_for_the_account_or_for_all(self):
+        self.stand_in("winget", self.bin)
+        self.on()
+        arm = self.of_the_account.parent.with_name("Python313-arm64") / "python.exe"
+        for python in (self.of_all, arm, self.of_the_account):
+            with self.subTest(python):
+                self.forget()
+                self.has(python)
+                code, out, err = self.run_script()
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(self.calls(), ASKED + [
+                    self.installs(python), EXCHANGE, "jobos --version"])
+                self.assertIn(TRUSTED, out)
+                self.assertNotIn(BRINGS, out)
+
+    def test_without_that_python_it_stops_before_anything_of_jobos_is_there(self):
+        self.on()
+        said = (f"JobOS needs the Python {PYTHON} of python.org here, and winget did not bring it. "
+                "Get it from https://www.python.org/downloads/windows/ and run the install line "
+                "again")
+        self.assertStopped(self.run_script(), said, ASKED)
+        self.stand_in("winget", self.bin)
+        self.assertStopped(self.run_script(), said, ASKED + [WINGET])
+        self.assertEqual(list(self.tools.iterdir()), [])
+
+    def test_a_jobos_that_answers_is_brought_up_to_date_as_it_is(self):
+        """Its programs have run before, and Windows keeps to what it has decided about them."""
+        self.install_before(holds=COMMIT)
+        for state in (1, 2):
+            self.smart_app_control(state)
+            code, out, err = self.run_script(JOBOS_SOURCE=None, STAND_IN_SOURCE_HOLDS=COMMIT)
+            self.assertEqual((code, err), (0, ""))
+            self.assertEqual(self.calls(), HAD + [UPGRADE, "jobos --version"])
+            self.assertTrue(out.startswith(UP_TO_DATE), out)
+            self.assertTrue(out.endswith(SAME + NOW.format(self.call)), out)
+            self.assertNotIn(TRUSTED, out)
+
+    def test_a_command_that_an_upgrade_has_written_is_exchanged_before_it_is_started(self):
+        self.install_before()
+        shutil.copytree(self.scripts, self.kept / "jobos" / "Scripts")
+        self.on()
+        code, _, err = self.run_script(JOBOS_SOURCE=None, STAND_IN_RENEWS=str(self.refused))
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.calls(), HAD + [UPGRADE, EXCHANGE, "jobos --version"])
+
+    def test_a_jobos_that_windows_refuses_is_installed_anew_on_the_signed_python(self):
+        """As an install line that knew nothing of this has left it. It is started once: Windows
+        shows the person a window each time that it refuses a program."""
+        self.install_before(beside=())
+        self.stand_in("jobos", self.tools, noted="refused-jobos")
+        self.has(self.of_all)
+        self.on()
+        code, out, err = self.run_script(JOBOS_SOURCE=None, STAND_IN_FAILS="refused-jobos")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.calls(), ASKED + [
+            "refused-jobos --version", self.installs(self.of_all, "--force", source=REPOSITORY),
+            EXCHANGE, "jobos --version"])
+        self.assertIn(TRUSTED, out)
+        self.assertNotIn(UP_TO_DATE, out)
+
+
 class WhatTheScriptsAre(unittest.TestCase):
     """What can be said of the scripts without running them, on every system."""
 
@@ -1761,7 +1943,7 @@ class WhatTheScriptsAre(unittest.TestCase):
         for name, text in self.texts.items():
             with self.subTest(name):
                 lines = text.splitlines()
-                self.assertLess(len(lines), 220)
+                self.assertLess(len(lines), {"install.sh": 220, "install.ps1": 290}[name])
                 self.assertLessEqual(max(map(len, lines)), 100)
                 self.assertTrue(text.isascii(), "plain text in every shell's encoding")
                 self.assertNotIn("\t", text)
@@ -1774,8 +1956,12 @@ class WhatTheScriptsAre(unittest.TestCase):
             for word in ("sudo", "doas", "apt", "apt-get", "dnf", "yum", "pacman", "zypper",
                          "brew", "winget", "choco", "scoop", "systemctl", "launchctl",
                          "schtasks", "Start-Service", "Start-Process", "RunAs"):
+                if (name, word) == ("install.ps1", "winget"):
+                    continue        # for the Python of python.org alone (`SmartAppControl`)
                 with self.subTest(name, word=word):
                     self.assertNotRegex(code, rf"(?i)(?<![\w-]){re.escape(word)}(?![\w-])")
+        self.assertEqual(re.findall(r"& \$winget (.*?)(?: --exact)", self.code("install.ps1")),
+                         ['install --id "Python.Python.$python"'])
 
     def test_both_take_the_same_steps(self):
         for name, text in self.texts.items():
@@ -1906,13 +2092,15 @@ class WhatTheScriptsAre(unittest.TestCase):
 
     def test_the_powershell_script_reads_the_answer_of_a_program_in_one_place(self):
         """In the function that has the answer read as UTF-8 and puts the encoding of the console
-        back. The output of every other program that the script starts goes to the person's
-        terminal and is not read. Where there is no console, Windows refuses the change and the
-        way back alike, and neither stops the script."""
+        back. `reg` is asked beside that for one number, which every encoding writes alike. The
+        output of every other program that the script starts goes to the person's terminal and is
+        not read. Where there is no console, Windows refuses the change and the way back alike, and
+        neither stops the script."""
         code = self.code("install.ps1")
         self.assertEqual(re.findall(r"& \$(\w+) ([-@\w]\S* \S+)", code), [
-            ("program", "@args |"), ("shell", "-NoProfile -ExecutionPolicy"),
-            ("uv", "tool upgrade"), ("uv", "tool install"), ("jobos", "update --removed")])
+            ("program", "@args |"), ("reg", "query $key"), ("shell", "-NoProfile -ExecutionPolicy"),
+            ("uv", "tool upgrade"), ("winget", "install --id"), ("uv", "tool install"),
+            ("jobos", "update --removed")])
         self.assertEqual(code.count("[Console]::OutputEncoding = "), 2)
         self.assertIn("try { [Console]::OutputEncoding = $was } catch { }", code)
 

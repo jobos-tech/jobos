@@ -9,9 +9,14 @@
 #      installed anew. While a program of an installed JobOS runs, nothing of it is changed.
 #   3. The installed `jobos` is asked for its version, and this says what to run next.
 #
-# Nothing else is changed: no package manager is run, nothing is started or ended, and
-# nothing here needs elevated rights. It stops at the first step that fails, with one line
-# that says which.
+# With Smart App Control Windows runs only programs that it trusts. Nobody has signed the
+# Python that uv fetches. So where that is on, or Windows may switch it on by itself, JobOS
+# is installed on the Python of python.org. If the computer has none, `winget` installs it,
+# for this account alone. Where it is on, `jobos.cmd` takes the place of uv's `jobos.exe`.
+#
+# Nothing else is changed: no package manager is run but for that, nothing is started or
+# ended, and nothing here needs elevated rights. It stops at the first step that fails, with
+# one line that says which.
 #
 # Two environment variables change what is fetched:
 #
@@ -68,6 +73,34 @@
     function Read-Version($bin) {
         $jobos = Find-Program "jobos" @($bin)
         try { if ($jobos) { Read-Answer $jobos --version 2>$null } } catch { }
+    }
+
+    # The state of Smart App Control: 1 is on, and 2 the evaluation, after which Windows may
+    # switch it on. Nothing where it is off or not there.
+    function Read-State {
+        $key = "HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy"
+        $reg = Find-Program "reg"
+        try {
+            $said = if ($reg) { & $reg query $key /v VerifiedAndReputablePolicyState 2>$null }
+            if ("$said" -match "REG_DWORD\s+0x([12])\b") { $Matches[1] }
+        } catch { }
+    }
+
+    # The Python of python.org in this version, where its installer puts it for this account or
+    # for all of them.
+    function Find-Signed($version) {
+        $name = "Python" + $version.Replace(".", "")
+        foreach ($root in "$env:LOCALAPPDATA/Programs/Python", $env:ProgramFiles) {
+            foreach ($end in "", "-arm64") {
+                $path = "$root/$name$end/python.exe"
+                if (Test-Path -LiteralPath $path) { return (Get-Item -LiteralPath $path).FullName }
+            }
+        }
+    }
+
+    # When the file at this path was written; nothing where there is none.
+    function Read-Time($path) {
+        if (Test-Path -LiteralPath $path) { (Get-Item -LiteralPath $path).LastWriteTimeUtc }
     }
 
     try {
@@ -140,6 +173,9 @@
         }
         $before = Read-Version $bin
         $left = -not $before -and (Find-Program "jobos" @($bin))
+        $state = Read-State
+        $exe = Join-Path $bin "jobos.exe"
+        $written = Read-Time $exe
         # Whether anything is beside it. uv's receipt has each package in a line of its own then.
         $receipt = if ($had) { Get-Content -LiteralPath (Join-Path $tool "uv-receipt.toml") `
             -Encoding UTF8 -ErrorAction SilentlyContinue }
@@ -148,8 +184,9 @@
         # Every commit of JobOS carries one version of the package, and uv takes the installed
         # JobOS for a newer archive of that version. So uv is told to install the package of
         # JobOS itself anew, and no other package, wherever it upgrades or installs JobOS.
+        # A JobOS that Windows refuses would stay on its Python, so that one is installed anew.
         $upgraded = $false
-        if ($had -and -not $env:JOBOS_SOURCE) {
+        if ($had -and -not $env:JOBOS_SOURCE -and -not ($left -and $state -eq 1)) {
             Write-Host "Bringing the installed JobOS up to date, with what was installed beside it."
             & $uv tool upgrade jobos --reinstall-package jobos
             $upgraded = $LASTEXITCODE -eq 0
@@ -159,15 +196,41 @@
         } else {
             Write-Host "Installing JobOS from $from"
         }
+        if (-not $upgraded -and $state) {
+            Write-Host "Windows runs only programs that it trusts here, or may begin to (Smart App"
+            Write-Host "Control). So JobOS is installed on python.org's Python, which is signed."
+            $signed = Find-Signed $python
+            $winget = Find-Program "winget"
+            if (-not $signed -and $winget) {
+                Write-Host "Installing Python $python first, for this account alone, with winget."
+                & $winget install --id "Python.Python.$python" --exact --source winget `
+                    --scope user --silent --accept-package-agreements --accept-source-agreements
+                $signed = Find-Signed $python
+            }
+            if (-not $signed) {
+                throw "JobOS needs the Python $python of python.org here, and winget did not " +
+                    "bring it. Get it from https://www.python.org/downloads/windows/ and run the " +
+                    "install line again"
+            }
+            $python = $signed
+        }
         if (-not $upgraded) {
             # uv does not install over a damaged environment. A command for which it has no
             # receipt it takes for another program's, and removes what it has just made. So a
             # JobOS that does not run, has no receipt or has left its command alone is replaced
-            # whole. Any other is not: were the source not to build, nothing would be left.
-            $whole = (Test-Path -LiteralPath "$tool/uv-receipt.toml") -and (Read-Version $bin)
+            # whole. Any other is not: were the source not to build, nothing would be left. One that
+            # Windows can have refused is not started again: each refusal shows the person a window.
+            $whole = -not ($left -and $state) -and
+                (Test-Path -LiteralPath "$tool/uv-receipt.toml") -and (Read-Version $bin)
             $force = @(if ($left -or ($had -and -not $whole)) { "--force" })
             & $uv tool install --python $python --upgrade --reinstall-package jobos @force $from
             if ($LASTEXITCODE -ne 0) { throw "uv could not install JobOS from $from" }
+        }
+
+        # Windows refuses a jobos.exe that uv has just written. JobOS puts files in its place that
+        # are no programs.
+        if ($state -eq 1 -and (Read-Time $exe) -ne $written) {
+            & (Find-Program "python" @("$tool/Scripts")) -P -m jobos.app_control
         }
 
         $jobos = Find-Program "jobos" @($bin)
