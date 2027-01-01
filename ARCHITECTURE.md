@@ -4476,7 +4476,9 @@ Hermes keeps a chat with the toolsets with which it began, and refuses them for 
 for a name. So the first question begins a chat without a name, Hermes says its identifier behind
 the answer, and the next questions go on in it. Another chat is begun where the person has deleted
 that one in Hermes, where another agent has the job, after a day without a question, and after a
-question that ended without a reason or had to be killed.
+question that ended without a reason or had to be killed. It is begun as well after a question whose
+model the provider does not have: Hermes keeps the model of a chat, so that one would fail again
+after the person has chosen another model.
 
 The command is a client of Hermes's gateway, which works on after a client was killed, and takes
 from the person's plan as it does. So Stop, the limit of five minutes and the end of the server

@@ -622,7 +622,7 @@ class Asking:
             one.why = why if why != STOPPED or is_theirs else "ended"
             one.ended = self._store.clock()
             one.goes_on = goes_on
-            chat.over = chat.over or why == "nothing"
+            chat.over = chat.over or why in ("nothing", "no_model")     # Hermes keeps its model
             self._under_way[job].remove(one)
             self._give_places(job)
         one.over.set()

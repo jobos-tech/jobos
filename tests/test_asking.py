@@ -616,6 +616,26 @@ class Failures(Case):
         self.over()
         self.assertEqual(self.answered("recall it"), "recall it")
 
+    def test_a_chat_whose_model_is_gone_is_left(self):
+        """Hermes keeps the model of a chat, so that one fails as well after the person has chosen
+        another one."""
+        (self.place / "fails.txt").write_text(SEEN["no_model"][0], encoding="utf-8")
+        self.answered("tell a")
+        self.ask("fails late")
+        self.over()
+        self.assertEqual(self.answered("recall it"), "recall it")
+        for text in ("tell b", "fails late"):
+            self.asking.ask("acme", "bot", text)
+        self.assertEqual(self.asking.ask("acme", "bot", "recall it").answer, "recall it")
+
+    def test_a_chat_that_failed_for_another_reason_goes_on(self):
+        self.answered("tell a")
+        for why in ("no_sign_in", "no_credit", "busy"):
+            (self.place / "fails.txt").write_text(SEEN[why][0], encoding="utf-8")
+            self.ask("fails late")
+            self.over()
+            self.assertIn("tell a", self.answered("recall it"), why)
+
 
 class Hindered(Case):
     """Where nothing can be asked, the page says so before anybody types."""
