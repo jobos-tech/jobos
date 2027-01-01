@@ -624,6 +624,16 @@ class Closed(Meets):
         self.looks(meeting.STAYS)
         self.is_closed(meeting.OVER)
 
+    def test_ten_minutes_after_the_last_word_where_nobody_knows_of_the_call(self):
+        """The server and the recorder were started anew after it, and neither can tell its end."""
+        self.anew()
+        self.looks(meeting.STAYS - 100)
+        self.write(OWNER, "!The date is the 14th.")
+        self.looks(200)
+        self.assertEqual(len(self.rows()), 1)
+        self.looks(meeting.STAYS)
+        self.is_closed(meeting.UNKNOWN)
+
     def test_whoever_was_taken_out_has_none(self):
         self.open(READER)
         self.store.people.give(self.job, "owner", READER, None)

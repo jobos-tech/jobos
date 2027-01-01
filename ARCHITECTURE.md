@@ -5006,7 +5006,8 @@ begin another film, which a screen at rest can hold up on Wayland. The parts of 
 apart by their names, and what names none is shown as for the person alone, so that a note is never
 taken for something to say. Who has the chat of which call open is a table (`bot_chats`) without a
 word of it, by which a server that is started anew goes on with it and takes the keys away at the
-end.
+end. Where the recorder was started anew as well, neither may know of the call any more. The chat
+then ends ten minutes after its last use.
 
 **A bot has no owner before somebody says "that is me".** The command keeps the token in its memory
 until then. From the page it takes several requests, and the server has the bot in its memory

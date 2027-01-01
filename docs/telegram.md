@@ -415,7 +415,8 @@ and some of them are wrong.
 
 The bot says nothing in the call for you. Opening the chat starts no recording, and closing it ends
 none. It closes by itself ten minutes after the call, when the next one begins, and after four hours
-in which you wrote nothing.
+in which you wrote nothing. Where JobOS was started again after the call and knows nothing of it any
+more, it closes ten minutes after your last word.
 
 Everybody who may see the record can open it for themselves. The questions of one meeting go to one
 chat of the agent, whoever asks them, and the agent keeps the tasks and the replies of the job out

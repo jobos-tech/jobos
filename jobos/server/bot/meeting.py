@@ -66,6 +66,8 @@ AGENT = "Hermes"
 NO_CALL = "No meeting goes on now."
 CLOSED = "The meeting chat is closed."
 OVER = "That meeting is over, so its chat is closed."
+UNKNOWN = "JobOS knows of no call any more, so the meeting chat is closed."
+"""Where the server and the recorder were started anew after the call, neither can tell its end."""
 FORGOTTEN = "Nobody wrote here for four hours, so the meeting chat is closed."
 STILL = "Your agent is still at the last question of this meeting."
 WRITES = "One moment, your agent writes a reply."
@@ -199,6 +201,8 @@ class Meeting(Feature):
         if last is not None and (last.since > one.since or one.is_of(last) and last.is_over
                                  and now - last.ended >= STAYS):
             return OVER
+        if last is None and now - one.used >= STAYS:
+            return UNKNOWN
         return FORGOTTEN if now - one.used >= UNUSED else ""
 
     def _close(self, one: Open) -> None:
