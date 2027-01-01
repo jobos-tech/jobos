@@ -355,7 +355,10 @@ another computer:
 
 The agent is told to ask you instead. If JobOS's server does not answer, this is refused as well.
 Your yes opens the way for whatever the agent sends in that turn, because JobOS does not compare it
-with the step that you agreed to.
+with the step that you agreed to. If the agent is to send mail, give it a tool for your mail
+account, and name that tool in the instructions. On a Mac it otherwise finds the command `mail`,
+which takes every mail and as a rule delivers none: what comes back lies in `/var/mail`, where
+nobody looks.
 
 This is a second line behind the text of a turn and no wall. JobOS reads a command and not what a
 program does, so all of this goes through:
