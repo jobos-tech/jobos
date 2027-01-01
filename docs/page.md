@@ -487,6 +487,8 @@ server shows it to a browser on its own computer only.
 Where a Hermes agent runs `jobos server page`, the address that it gets changes nothing, as with
 `--read-only`: with the other one it could say yes to a step in your place. `jobos server page
 --open` opens the whole page in your browser also when that agent runs it, and tells it no address.
+The address stands in the browser until it is used. Until then, for two minutes at the most, JobOS
+gives your agents no picture and no words of what is on the screen from that moment on.
 
 A browser that is started with an address can show it to the other accounts of the computer, as
 every program does on Linux. There the server signs in a browser of its own account alone. One of

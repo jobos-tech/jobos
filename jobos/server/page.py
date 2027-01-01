@@ -62,6 +62,7 @@ import http.client
 import importlib.resources
 import ipaddress
 import json
+import math
 import os
 import re
 import secrets
@@ -73,16 +74,21 @@ import subprocess
 import threading
 import time
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any, BinaryIO, Callable, Iterable
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode
 
-from jobos import autostart, paths, programs
-from jobos.server import play
+from jobos import autostart, paths, programs, ring
+from jobos.server import clock, play, timeline
 from jobos.server.refused import Refused
 
 TICKET_SECONDS = 120
 """How long a ticket can be exchanged."""
+
+HOLDS, LOOK = 10, 0.05
+"""For how many seconds an answer waits until a ticket is used, and how often it is looked (`hold`).
+A browser that runs already signs in within a second or two."""
 
 KEY_SECONDS = 12 * 3600
 """How long a page key is honored: a working day. The page says how to get a new one."""
@@ -351,6 +357,15 @@ class Access:
             self._keys[_digest(key)] = self.clock() + KEY_SECONDS, read_only
         return key
 
+    def unused(self, until: float) -> float | None:
+        """Until when a ticket is good that may change something, was made before the moment `until`
+        and is not used. Of several it is the one that is good for the longest. None where there is
+        no such ticket."""
+        with self._lock:
+            self._forget()
+            return max((good for good, read_only in self._tickets.values()
+                        if not read_only and good - TICKET_SECONDS < until), default=None)
+
     def holds(self, key: str) -> bool:
         """Whether `key` is a page key that is good now."""
         with self._lock:
@@ -403,6 +418,69 @@ def _held(digests: Iterable[bytes], secret: str) -> bytes | None:
 def reads(method: str, path: str) -> bool:
     """Whether a page key may make this request."""
     return method == "GET" and any(pattern.fullmatch(path) for pattern in READS)
+
+
+_SHOWS = re.compile("/v1/owner/jobs/([^/]+)/(?:(frame|play|activity|search|front|now|"
+                    "work(?:/(?:piece|names|set|join|put))?)|downloads/([1-9][0-9]{0,17})/pass)")
+"""The owner's requests whose answer can have a picture of a screen or words that stood on one, and
+two that lead there: `now` has the recording of this moment brought, and `pass` opens a download."""
+
+_GOES_ON = {"frame": timeline.BEHIND_SECONDS, "play": ring.PERIOD + 2 * ring.LATE_SECONDS}
+"""For how many seconds after the moment that is asked for the answer can still show the screen: the
+picture can be the first one behind it, and a film can begin behind it and goes on to its end."""
+
+
+def hold(handler, path: str, query: str) -> None:
+    """Have a request with the owner token wait while its answer could show a sign-in to somebody
+    who may not have it.
+
+    The address with a ticket stands in the browser until the page is there, and a picture of that
+    second shows it. An agent that read it there could sign itself in, change what only the person
+    may change, and say yes to its own steps. A ticket that is used is worth nothing any more. So
+    whatever can show the screen after a ticket was made waits until that one is used. Where it is
+    not within `HOLDS`, or the server ends, the request is refused, and can be made again later. A
+    ticket that only reads gives an agent nothing that it does not have, and holds nothing up.
+
+    No page key waits, so one that only reads can show an unused ticket where the recording of those
+    seconds arrives before the ticket is used.
+    """
+    service, ends = handler.service, time.monotonic() + HOLDS
+    if service.page.unused(math.inf) is None:
+        return
+    until = _shows(handler, path, query)
+    if until is None:
+        return
+    while (good := service.page.unused(until)) is not None:
+        if time.monotonic() >= ends or service.stopping.wait(LOOK):
+            left = max(1, math.ceil(good - service.page.clock()))
+            raise Refused(
+                409, "page_opens", "JobOS's page is being opened in the browser, with a sign-in in "
+                "its address that is for the person alone. Until the browser is signed in, nothing "
+                "is given of what is on the screen from that moment on. Ask again once the page is "
+                f"open, or in {left} second{'' if left == 1 else 's'}.")
+
+
+def _shows(handler, path: str, query: str) -> float | None:
+    """Up to which moment the answer to a request can show a screen, and None where it shows none. A
+    film is named by the second in which it begins, so what it shows can be up to a second younger
+    than its moment in the records. A request that names no moment, or none that can be read, is
+    taken for one that goes up to now."""
+    match = _SHOWS.fullmatch(path)
+    if not match:
+        return None
+    job, what, download = match.groups()
+    if download:
+        return handler.service.downloads.entry(job, int(download))["last"] + 1
+    asked = parse_qs(query)
+    with contextlib.suppress(KeyError, ValueError):
+        if what in _GOES_ON:
+            return timeline.moment(asked["at"][0]) + _GOES_ON[what] + 1
+        if what in ("activity", "search", "front"):
+            return timeline.moment(asked["end"][0]) + 1
+        if what == "work":
+            day = date.fromisoformat(asked["day"][0])
+            return clock.of(handler.service.store, job).day(day)[1] + 1
+    return math.inf
 
 
 def is_local(peer: str, forwarded: bool, host: str | None, port: int) -> bool:

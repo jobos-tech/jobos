@@ -62,6 +62,10 @@ longer, whatever it is asked (`jobos.server.present`)."""
 FOR_A_PICTURE, FOR_THE_WORDS = "picture", "words"
 """What it is to wait for."""
 
+OPENS = "page_opens"
+"""The server's word for it that a sign-in of its page can stand on the screen. Until the browser
+has used that, for two minutes at the most, it gives nothing of the screen as it is now."""
+
 BEFORE_THE_END = (2, 10)
 """How many seconds before the end of the newest recording its last picture is looked for. A
 recorder writes a picture each second at the least, and its file is closed some time after the last
@@ -774,8 +778,14 @@ def screen(settings: dict, args: dict) -> dict:
         except UNREADABLE:
             raise No("`width` is a whole number of pixels.") from None
     at = _moment(str(args["at"]), "at", clock) if args.get("at") else None
-    said = (up_to_now(server, FOR_A_PICTURE, chosen)
-            if at is None or _is_to_come(server, at, clock, chosen) else {})
+    said = {}
+    if at is None or _is_to_come(server, at, clock, chosen):
+        try:
+            said = up_to_now(server, FOR_A_PICTURE, chosen)
+        except No:
+            if at is None:
+                raise
+            # One from before the sign-in is given, and for a later one `frame` is refused as well.
     called = _called(server) if any(one["why"] for one in said.get("computers", ())) else {}
     remarks = behind(said, FOR_A_PICTURE, called, clock, at)
     # Of these it is not known yet whether the moment was recorded.
@@ -850,13 +860,17 @@ def up_to_now(server: Server, what: str, clients: list[str] | None,
     none is given: up to when it is there, and why no more is (`behind`).
 
     It is empty where the server is one from before, which does not know the address, and where it
-    fails. The question itself comes after this, and has the words for whatever is wrong."""
+    fails. The question itself comes after this, and has the words for whatever is wrong. Only what
+    the server says of a sign-in on the screen (`OPENS`) is raised: it has waited for that, and the
+    question itself would have it wait once more."""
     asked = {"wait": WAIT, "for": what, "clients": clients}
     if since is not None:
         asked["from"] = since
     try:
         return json.loads(server.to_job("now", asked))
-    except Failed:
+    except Failed as failed:
+        if failed.more.get("code") == OPENS:
+            raise
         return {}
 
 

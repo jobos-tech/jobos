@@ -1018,6 +1018,7 @@ class Handler(BaseHTTPRequestHandler):
             # A page key is let through to what it may read or change, and refused for all else.
             if not page.admits(self, method, path, forwarded):
                 service.owner(authorization, self.client_address[0], forwarded)
+                page.hold(self, path, url.query)
             if (method, path) == ("GET", "/v1/owner/jobs"):
                 return 200, service.jobs()
             if (method, path) == ("POST", "/v1/owner/jobs"):
