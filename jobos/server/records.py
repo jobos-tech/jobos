@@ -105,6 +105,10 @@ CREATE TABLE IF NOT EXISTS handouts (
 CREATE INDEX IF NOT EXISTS handouts_by_client_last ON handouts (client, last);
 """
 
+_OPEN = ("SELECT * FROM handouts WHERE job = ? AND meeting = ? "
+         "AND (how IS NULL OR how = 'given_up')")
+"""The handouts of a meeting that no record has ended, also one that was given up."""
+
 _ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/records/next")
 
 
@@ -349,8 +353,25 @@ class Records:
     @staticmethod
     def _open(db: sqlite3.Connection, job: str, identifier: str) -> list[sqlite3.Row]:
         """The handouts of a meeting that no record has ended, also one that was given up."""
-        return db.execute("SELECT * FROM handouts WHERE job = ? AND meeting = ? "
-                          "AND (how IS NULL OR how = 'given_up')", (job, identifier)).fetchall()
+        return db.execute(_OPEN, (job, identifier)).fetchall()
+
+    def handed(self, job: str, identifier: str) -> dict | None:
+        """What becomes of the record of a meeting that was handed out and has none yet: since when
+        somebody can be at work on it, `began`, None where nobody can be, and from when on it is
+        handed out once more, `again`, None where it is not. A meeting that was not handed out, or
+        whose record is there, has neither, and the answer is None."""
+        meeting = self._store._one("SELECT * FROM meetings WHERE job = ? AND id = ?",
+                                   (job, identifier))
+        rows = self._store._all(f"{_OPEN} ORDER BY id DESC", (job, identifier))
+        if meeting is None or not rows:
+            return None
+        row, now = rows[0], self._store.clock()
+        again = now if row["began"] is None else row["began"] + TRY_SECONDS
+        files = self._store.heard.files(meeting)
+        comes = (row["how"] is None and files
+                 and max(again, now) - hearing.ends(files) <= RECENT)       # as `due` has it
+        return {"began": row["began"] if self._at_work(row) else None,
+                "again": again if comes else None}
 
     def without_a_record(self, job: str) -> list[dict]:
         """The handouts of the last 24 hours that were given up and whose meeting has no record by

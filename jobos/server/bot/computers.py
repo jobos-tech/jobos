@@ -228,12 +228,17 @@ class Ping(Feature):
 
 
 def daily_pass(dirs: paths.Dirs, job: str, by: Clock, now: float) -> str:
-    """When the daily pass of the job's agent comes, in a sentence, and empty for a job without a
-    Hermes agent (`agent_state.told`)."""
+    """When the daily pass of the job's agent comes, in a sentence, and before that whether the last
+    one failed. Empty for a job without a Hermes agent (`agent_state.told`)."""
     agent = agent_state.told(dirs, job)
     if agent["has"] != agent_state.HERMES:
         return ""
     stands, at = agent["daily"]["stands"], agent["daily"]["at"]
+    if stands == agent_state.FAILED:
+        ran, because = (agent["daily"]["failed"][key] for key in ("at", "because"))
+        return (f"The agent's last daily pass failed at {times.written(by, ran, now)}"
+                + (f", because {because}" if because else "") + "."
+                + (f" The next one comes at {times.written(by, at, now)}." if at else ""))
     if stands == agent_state.COMES:
         return ("Hermes does not say when the agent's daily pass comes." if at is None else
                 f"The agent's daily pass comes at {times.written(by, at, now)}.")

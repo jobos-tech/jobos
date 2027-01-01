@@ -268,6 +268,13 @@ class DailyPass(Case):
                   "last_error": "[blocked_config] provider credential missing: none is set up."},
                  "The agent's daily pass does not come, because no account is signed in for the "
                  "agent."),
+                ({"last_run_at": "2026-03-13T18:31:00+00:00", "last_status": "error",
+                  "last_error": "RuntimeError: HTTP 429: The limit of user@example.com."},
+                 "The agent's last daily pass failed at 18:31 yesterday, because the provider's "
+                 "limit was reached. The next one comes at 18:30.\n"),
+                ({"last_run_at": "2026-03-14T08:00:00+00:00", "last_status": "error",
+                  "last_error": "RuntimeError: no", "next_run_at": None},
+                 "The agent's last daily pass failed at 08:00.\n"),
                 ({"enabled": False, "paused_reason": evening.PAUSED},
                  "The agent has no daily pass.")):
             with self.subTest(change=change):

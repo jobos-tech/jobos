@@ -18,6 +18,12 @@ command that changes it, empty where there is nothing to change or nothing is kn
                 the agent. Only the outcome of a run tells that, and only until something is changed
                 in the agent's settings or accounts
     restart     it is on, and the gateway that runs has not taken it over
+    failed      it is on and a gateway runs it, and its last run failed. The next one comes all the
+                same. `failed` has when that was (`at`), why, in words that follow a "because" and
+                that are empty where nobody knows (`because`), and a sentence with the command that
+                says more or changes it (`then`), in which each command stands between backticks.
+                `does` is empty. This holds until a run works, or until something is changed in the
+                agent's settings or accounts
     unknown     the agent's settings do not say, which only the records of meetings can be
 """
 
@@ -35,8 +41,8 @@ HERMES, OTHER = "hermes", "other"
 """Which agent has the job: a Hermes agent, or another one, to which JobOS gave its tools and which
 does nothing by itself."""
 
-COMES, NONE, PAUSED, NO_GATEWAY, NO_ACCOUNT, RESTART, UNKNOWN = (
-    "comes", "none", "paused", "no_gateway", "no_account", "restart", "unknown")
+COMES, NONE, PAUSED, NO_GATEWAY, NO_ACCOUNT, RESTART, FAILED, UNKNOWN = (
+    "comes", "none", "paused", "no_gateway", "no_account", "restart", "failed", "unknown")
 
 _BUT = {
     NONE: "none is set. This sets one: ",
@@ -48,8 +54,9 @@ _BUT = {
 """Why no daily pass comes from a Hermes agent, with the command behind it. The page has the same
 words (`pagefiles/agent.js`)."""
 
-_PLACE = ["plugins", "entries", "jobos", "settings"]
+_PLACE = ("plugins", "entries", "jobos", "settings")
 _KEY = re.compile(r"( *)([\w.-]+):(?: +(.*))?")
+_MODEL = re.compile(r"[\w.:/@+-]{1,120}", re.ASCII)
 _WORDS = {"true": True, "yes": True, "on": True, "false": False, "no": False, "off": False,
           "null": "", "~": ""}
 
@@ -81,27 +88,86 @@ def told(dirs: paths.Dirs, job: str) -> dict:
     else:
         comes = COMES, ""
 
-    def meetings() -> tuple[str, str]:
+    def on(last: dict) -> dict:
+        """How what is on stands, by the job that has run last for it."""
+        failed = _failed(home, profile, last) if comes[0] == COMES else None
+        return {"stands": FAILED, "does": "", "failed": failed} if failed else _so(*comes)
+
+    def meetings() -> dict:
         if settings is None:
-            return UNKNOWN, ""
+            return _so(UNKNOWN)
         if not following.is_on(settings.get("records")) \
                 or not following.place(settings.get("deliver")):
-            return NONE, f"{install} --records on"
-        return comes
+            return _so(NONE, f"{install} --records on")
+        return on(following._last(following.made(home)))
 
-    def daily() -> tuple[str, str]:
+    def daily() -> dict:
         off = pass_ is None or pass_.get("paused_reason") == evening.PAUSED
         if off if settings is None else evening.schedule(settings.get("evening")) is None:
-            return NONE, f"{install} --evening {hermes.EVENING}"
+            return _so(NONE, f"{install} --evening {hermes.EVENING}")
         if not off and not pass_.get("enabled", True):
-            return PAUSED, hermes.by_hand(profile, f"cron resume {pass_.get('id')}")
-        return (RESTART, hermes.by_hand("default", "gateway restart")) \
-            if off and comes[0] == COMES else comes
+            return _so(PAUSED, hermes.by_hand(profile, f"cron resume {pass_.get('id')}"))
+        if off and comes[0] == COMES:
+            return _so(RESTART, hermes.by_hand("default", "gateway restart"))
+        return on(pass_ or {})
 
-    of_meetings, of_day = meetings(), daily()
-    return {"has": HERMES, "meetings": dict(zip(("stands", "does"), of_meetings)),
-            "daily": {**dict(zip(("stands", "does"), of_day)),
-                      "at": _next(pass_) if of_day[0] == COMES else None}}
+    of_day = daily()
+    comes_again = of_day["stands"] in (COMES, FAILED)
+    return {"has": HERMES, "meetings": meetings(),
+            "daily": {**of_day, "at": _next(pass_) if comes_again else None}}
+
+
+def _so(stands: str, does: str = "") -> dict:
+    return {"stands": stands, "does": does}
+
+
+def _failed(home: Path, profile: str | None, job: dict) -> dict | None:
+    """What is told of the last run of a job where that failed, as `failed` above. None where it did
+    not, and where something was changed since, so that nobody knows how the next one ends.
+
+    Hermes keeps what the provider wrote, and the name of an account or an address can stand in it.
+    Nothing of that is in here but how the request ended. `jobos hermes status` shows the rest to
+    the one who sits at this computer."""
+    from jobos import accounts                  # which imports the server's modules
+    from jobos.server import asking, usage      # the second of which imports this one
+
+    error, status = str(job.get("last_error")), job.get("last_status")
+    unsigned = status == following.BLOCKED and following.NO_ACCOUNT in error
+    if status not in ("error", following.BLOCKED) or unsigned or following.changed(home, job):
+        return None
+    how = asking.ended(error)
+    because = usage.ENDED[how] if how != "error" else ""
+    then = f"`{accounts._command('status', profile)}` says {'more' if because else 'why'}."
+    if how == "model":
+        name, then = _model(home, profile, job)
+        because = f"the provider does not have the model {name}" if name else because
+    return {"at": following.ran_at(job), "because": because, "then": then}
+
+
+def _model(home: Path, profile: str | None, job: dict) -> tuple[str, str]:
+    """The model that the runs of a job ask for, empty where no name of that form is set, and a
+    sentence on where Hermes has it from, with the command that changes it. Hermes takes the one of
+    the job itself, then the one that is set for all scheduled jobs, then the agent's own."""
+    from jobos.hermes import by_hand        # as above
+
+    for_jobs = {key: value for key in ("model", "model_provider")
+                if (value := _under(home, "cron").get(key))}
+    own = _under(home, "model")
+    found = (job.get("model") or for_jobs.get("model") or own.get("default") or own.get("model")
+             or own.get("name") or _under(home).get("model"))
+    name = found if isinstance(found, str) and _MODEL.fullmatch(found) else ""
+    if job.get("model"):
+        edit = by_hand(profile, f"cron edit {job.get('id')} --model NAME")
+        return name, f"This job has a model of its own, and `{edit}` gives it another one."
+    if for_jobs:
+        first, *more = [by_hand(profile, f"config unset cron.{key}") for key in for_jobs]
+        which = next(iter(for_jobs))
+        return name, (
+            f"Hermes's scheduled jobs have a {which.replace('_', ' ')} of their own: "
+            f"`{by_hand(profile, f'config get cron.{which}')}` shows which, and `{first}`"
+            + "".join(f", with `{one}`," for one in more) + " has them use the agent's own.")
+    return name, (f"Hermes's scheduled jobs use the agent's own model, and "
+                  f"`{by_hand(profile, 'model')}` chooses another one.")
 
 
 def hinders(agent: dict) -> str:
@@ -113,7 +179,10 @@ def hinders(agent: dict) -> str:
     if its["stands"] == COMES:
         return ""
     does = its["does"]
-    if agent["has"] == HERMES:
+    if failed := its.get("failed"):
+        why = f", because {failed['because']}" if failed["because"] else ""
+        but, does = f"its last run failed{why}. ", failed["then"]
+    elif agent["has"] == HERMES:
         but = _BUT[its["stands"]]
     else:
         but = "only a Hermes agent has one. " if agent["has"] else "no agent has this job. "
@@ -141,7 +210,12 @@ def _next(pass_: dict) -> float | None:
 
 
 def _settings(home: Path) -> dict[str, object] | None:
-    """The settings of the plugin in the agent's `config.yaml`, None where they are not found there.
+    """The settings of the plugin in the agent's `config.yaml`, None where they are not found."""
+    return _under(home, *_PLACE) or None
+
+
+def _under(home: Path, *place: str) -> dict[str, object]:
+    """What stands under a place of the agent's `config.yaml`, each value by its key.
 
     Python has no reader for YAML, and Hermes's command, which has one, takes a second to start.
     What is read here is the form in which that command writes the file: each key in a line of its
@@ -149,15 +223,15 @@ def _settings(home: Path) -> dict[str, object] | None:
     try:
         lines = (home / "config.yaml").read_text(encoding="utf-8-sig").splitlines()
     except (OSError, ValueError):
-        return None
+        return {}
     found, above = {}, []
     for line in lines:
         if key := _KEY.fullmatch(line):
             above = [one for one in above if one[0] < len(key[1])]
-            if [name for _, name in above] == _PLACE:
+            if tuple(name for _, name in above) == place:
                 found[key[2]] = _value((key[3] or "").rstrip())
             above.append((len(key[1]), key[2]))
-    return found or None
+    return found
 
 
 def _value(text: str) -> object:

@@ -551,10 +551,24 @@ def stands(meetings="comes", does="", daily=OFF, has="hermes"):
     return {"has": has, "meetings": {"stands": meetings, "does": does}, "daily": daily}
 
 
+def lost(ran, because="", then="`jobos hermes status` says why.", **more):
+    """How it stands with what an agent does by itself whose last run failed at this moment."""
+    return {"stands": "failed", "does": "", **more,
+            "failed": {"at": float(ran), "because": because, "then": then}}
+
+
+MOON = lost(at("12:16"), "the provider does not have the model gpt-6-moon", (
+    "Hermes's scheduled jobs have a model of their own: `hermes config get cron.model` shows "
+    "which, and `hermes config unset cron.model` has them use the agent's own."))
+MORE = "the provider's limit was reached", "`jobos hermes status` says more."
+FAILED = {"has": "hermes", "meetings": MOON, "daily": OFF}
+OVER = {"began": None, "again": None}
+
+
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Unwritten(Kept):
     """The line on a meeting that has its words and no record. What the server says of the agent is
-    put into its answers here, one case after the other."""
+    put into its answers here, one case after the other, and what it says of the meeting."""
 
     BUDGET = 1_200_000
 
@@ -566,7 +580,27 @@ class Unwritten(Kept):
         "unknown": stands("unknown"), "daily": stands("none", TURNS_ON, PASS),
         "both": stands(daily=PASS), "sometime": stands("unknown", daily={**PASS, "at": None}),
         "in time": stands("unknown", daily={**PASS, "at": PASS["at"] + 11 * 86_400}),
-        "late": stands("unknown", daily={**PASS, "at": PASS["at"] + 12 * 86_400})}
+        "late": stands("unknown", daily={**PASS, "at": PASS["at"] + 12 * 86_400}),
+        "failed": FAILED, "failed before": {**FAILED, "meetings": lost(at("09:00"))},
+        "failed, pass": {**FAILED, "daily": PASS}, "next": FAILED, "soon": FAILED,
+        "at work": FAILED, "over": FAILED, "over, last": FAILED,
+        "over, pass": {**FAILED, "daily": PASS}, "over, nothing failed": stands(),
+        "first at work": stands(), "last at work": stands(), "over, off": stands("none", TURNS_ON),
+        "pass failed": stands("none", TURNS_ON, lost(at("09:00"), *MORE, at=PASS["at"])),
+        "pass failed, off": stands("unknown", daily=lost(at("09:00"), *MORE, at=None)),
+        "pass failed, late": stands("unknown", daily=lost(
+            at("09:00"), *MORE, at=PASS["at"] + 12 * 86_400)),
+        "both failed": {**FAILED, "daily": lost(at("09:00"), *MORE, at=PASS["at"])}}
+
+    HANDED = {
+        "next": {"began": at("12:15"), "again": at("12:30")},
+        "soon": {"began": None, "again": at("12:21")},
+        "at work": {"began": at("12:20"), "again": at("12:35")},
+        "over": OVER, "over, pass": OVER, "over, nothing failed": OVER, "over, off": OVER,
+        "over, last": {"began": at("12:15"), "again": None},
+        "first at work": {"began": at("12:20"), "again": at("12:35")},
+        "last at work": {"began": at("12:20"), "again": None}}
+    """What becomes of the record of the meeting (`Records.handed`), where it was handed out."""
 
     BEGIN = Kept.BEGIN + """
     let agent = null;
@@ -602,8 +636,10 @@ class Unwritten(Kept):
     seen.silent = await says("none");
     for (const [name, one] of Object.entries(/*CASES*/)) {
       agent = one;
+      differs = { meeting: { handed: /*HANDED*/[name] || null } };
       seen[name] = await says("none");
     }
+    differs = {};
     agent = /*CASES*/.off;
     seen.written = await says("markup");
     differs = { meeting: { so_far: true } };
@@ -653,7 +689,9 @@ class Unwritten(Kept):
         given = super().given()
         given["MOMENTS"].update({str(one["daily"]["at"]): one["daily"]["at"]
                                  for one in cls.CASES.values() if one["daily"]["at"]})
-        return {**given, "CASES": cls.CASES}
+        given["MOMENTS"].update({str(at(time)): at(time) for time in (
+            "09:00", "12:16", "12:20", "12:30")})
+        return {**given, "CASES": cls.CASES, "HANDED": cls.HANDED}
 
     def test_it_says_how_one_comes_to_a_record_as_far_as_that_is_true(self):
         noon, last = (self.seen["writes"][str(self.CASES[name]["daily"]["at"])]["when"]
@@ -680,11 +718,54 @@ class Unwritten(Kept):
             "sometime": (YET + "in its daily pass or " + asked, None),
             "in time": (YET + f"in its daily pass, next on {last}, or {asked}", None),
             "late": (YET + asked, None)}
-        self.assertEqual(set(expected), set(self.CASES))
+        self.assertEqual(set(expected), {name for name in self.CASES
+                                         if not re.search("failed|next|soon|work|over", name)})
         for name, (text, *commands) in expected.items():
             with self.subTest(case=name):
                 commands = [command for command in commands if command]
                 self.assertEqual(self.seen[name], [[text + "".join(commands[-1:]), commands]])
+
+    def test_it_says_that_the_last_run_failed_and_what_becomes_of_the_meeting(self):
+        when = {time: self.seen["writes"][str(at(time))]
+                for time in ("09:00", "12:16", "12:20", "12:30")}
+        noon, late = (self.seen["writes"][str(self.CASES[name]["daily"]["at"])]["when"]
+                      for name in ("pass failed", "pass failed, late"))
+        get, unset = "hermes config get cron.model", "hermes config unset cron.model"
+        moon = (f" The last run for a record failed at {when['12:16']['minute']}, because the "
+                "provider does not have the model gpt-6-moon. Hermes's scheduled jobs have a model "
+                f"of their own: {get} shows which, and {unset} has them use the agent's own.")
+        before = (f" The last daily pass failed on {when['09:00']['when']}, because the provider's "
+                  "limit was reached. jobos hermes status says more.")
+        asked = "when you ask it to."
+        spoke = "by itself a few minutes after a meeting in which you spoke, and of any other "
+        daily = f"in its daily pass, next on {noon}, or {asked}"
+        turns_on = " This has it write one by itself after each meeting in which you spoke: "
+        none, writes = "This meeting has no record", " Your agent writes one "
+        over = f"{none}, and no other try follows.{writes}"
+        for name, text, *commands in (
+                ("failed", YET + spoke + asked + moon, get, unset),
+                ("failed before", f"{YET}{spoke}{asked} The last run for a record failed on "
+                 f"{when['09:00']['when']}. jobos hermes status says why.", "jobos hermes status"),
+                ("failed, pass", YET + spoke + daily + moon, get, unset),
+                ("next", f"{none} yet, and the next try comes at about {when['12:30']['minute']}."
+                 + moon, get, unset),
+                ("soon", f"{none} yet, and another try follows.{moon}", get, unset),
+                ("at work", f"{none} yet. Your agent has been at work on it since "
+                 f"{when['12:20']['minute']}.{moon}", get, unset),
+                ("over", over + asked + moon, get, unset),
+                ("over, last", over + asked + moon, get, unset),
+                ("over, pass", over + daily + moon, get, unset),
+                ("over, nothing failed", over + asked),
+                ("over, off", YET + asked + turns_on + TURNS_ON, TURNS_ON),
+                ("first at work", YET + spoke + asked), ("last at work", YET + spoke + asked),
+                ("pass failed", YET + daily + before + turns_on + TURNS_ON, "jobos hermes status",
+                 TURNS_ON),
+                ("pass failed, off", f"{YET}in its daily pass or {asked}{before}",
+                 "jobos hermes status"),
+                ("pass failed, late", YET + asked), ("both failed", YET + spoke + daily + moon, get,
+                                                     unset)):
+            with self.subTest(case=name):
+                self.assertEqual(self.seen[name], [[text, commands]])
 
     def test_nothing_is_claimed_where_the_server_does_not_say_how_the_agent_stands(self):
         self.assertEqual(self.seen["silent"], [])

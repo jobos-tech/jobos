@@ -222,6 +222,10 @@ _MODEL = re.compile(r"'([\w.:/@+-]{1,120})' isn't available on ", re.ASCII)
 """How Hermes names the model that its provider does not have. It has the words `the current model`
 where it knows no name."""
 
+_STATUS = re.compile(r"(?:^|: )HTTP (\d{3}): ", re.MULTILINE)
+"""How Hermes names the status with which a provider refused a request, before the words of the
+provider. Of a run that it began by itself it keeps these alone, and has no words of its own."""
+
 LIMITS = ("no_credit", "busy")
 """The words of `SAYS` for a limit of the model's service, of which Hermes can say when it ends."""
 
@@ -828,8 +832,22 @@ def _text(out: bytes) -> str:
 
 
 def _reason(said: str) -> str:
-    """The word of `SAYS` for what Hermes said when it ended without an answer."""
-    return next((why for why, words in _REASONS if words.search(said)), "nothing")
+    """The word of `SAYS` for what Hermes said when it ended without an answer, by its own words. A
+    model that is not there is known by the status as well."""
+    return next((why for why, words in _REASONS if words.search(said)),
+                "no_model" if _refused(said) == "model" else "nothing")
+
+
+def _refused(said: str) -> str:
+    """How the request ended of which Hermes says this, by the status in it, as the plugin counts it
+    (`hermes_plugin.usage.STATUS`)."""
+    status = _STATUS.search(said)
+    return hermes_plugin.usage.ended(int(status[1]) if status else None, None)
+
+
+def ended(said: str) -> str:
+    """The same for all that Hermes says of it: the word of `usage.ENDED` for a run that failed."""
+    return "model" if _reason(said) == "no_model" else _refused(said)
 
 
 def _resets(said: str) -> float | None:

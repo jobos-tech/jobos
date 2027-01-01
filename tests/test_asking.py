@@ -53,12 +53,17 @@ SEEN = {
     "no_model": (
         "Model 'gpt-9' isn't available on OpenAI API. Pick a different model with /model (or "
         "`hermes model` in a terminal).\n\nProvider said: HTTP 404: The model does not exist.",
-        "'gpt-9' isn't available on ChatGPT. Run /model to pick a valid model."),
-    "nothing": ("something that JobOS knows nothing of",),
+        "'gpt-9' isn't available on ChatGPT. Run /model to pick a valid model.",
+        "RuntimeError: HTTP 404: The model `gpt-9` does not exist or you do not have access to "
+        "it.",
+        "HTTP 404: model: gpt-9"),
+    "nothing": ("something that JobOS knows nothing of", "HTTP 500: The server had an error.",
+                "I looked at the page, which answers with HTTP 404: it is gone."),
 }
 """What Hermes Agent 1.1.2 prints where it ends without an answer, by the word that JobOS has for
 it. Each was seen with a stock one, but for the sign-in to ChatGPT, the server error and the model,
-which are the words of its source."""
+which are the words of its source. The last two of the model are as it keeps them of a run that it
+began by itself, where the words are the provider's. The last one is of no provider."""
 
 
 class Answers(Case):

@@ -7,10 +7,10 @@
    changes a record here, and nothing is kept of one: where the server has it no more, because it
    was removed or a deletion took it along, it is gone from the page with the next answer. */
 
-import { gives } from "./agent.js";
+import { failed, gives } from "./agent.js";
 import { blocks } from "./answer.js";
 import { byId, empty, make, pressed, put, quoted, sentence } from "./common.js";
-import { dayOf, daysBetween, minute, when } from "./clock.js";
+import { ago, dayOf, daysBetween, minute, when } from "./clock.js";
 
 /* So many lines, and so many characters, can a record have that is shown whole. Of a longer one the
    first ones stand there until the person asks for all: up to so many of both. */
@@ -36,6 +36,9 @@ const HAS = {
   no_gateway: " By itself it writes none, because no gateway of Hermes runs. This has one start " +
     "by itself: "
 };
+
+/* How it stands with what comes by itself. After a run that failed there is a next one. */
+const COMES = ["comes", "failed"];
 
 /* A daily pass takes the meetings of fourteen days by the clock of the job, its own day among them.
    The page can go by another clock, by which a day more can lie between: with fewer than so many
@@ -174,7 +177,8 @@ export function room(page, holder, linked, headed = false, missing = null) {
 
 /* How one comes to the record of a meeting that has none, as the parts of a line. `agent` is how
    the agent of the job stands, by the word of the server. By itself it takes the meetings in which
-   the person spoke, and a daily pass takes the others as well. */
+   the person spoke, and a daily pass takes the others as well. Where the last run of that failed,
+   this is said too. */
 function unwritten(agent, meeting) {
   const { stands, does } = agent.meetings;
   if (!agent.has) {
@@ -189,15 +193,35 @@ function unwritten(agent, meeting) {
       "This signs one in: ", make("code", "", away.does)];
   }
   const { at } = agent.daily;
-  const daily = agent.daily.stands === "comes" &&
+  const daily = COMES.includes(agent.daily.stands) &&
     daysBetween(dayOf(meeting.start), at ? dayOf(at) : dayOf()) < PASS_DAYS;
-  const says = "This meeting has no record yet. Your agent writes one " +
-    (stands === "comes"
+  const itself = COMES.includes(stands);
+  const lost = agent.meetings.failed;
+  const asked = (daily ? "in its daily pass" + (at ? ", next on " + when(at) + "," : "") + " or "
+    : "") + "when you ask it to.";
+  return ["This meeting has no record" + (itself && becomes(meeting.handed, lost, asked) ||
+    " yet. Your agent writes one " + (itself
       ? "by itself a few minutes after a meeting in which you spoke, and of any other " : "") +
-    (daily ? "in its daily pass" + (at ? ", next on " + when(at) + "," : "") + " or " : "") +
-    "when you ask it to.";
-  return agent.has === "hermes" && HAS[stands] ? [says + HAS[stands], make("code", "", does)]
-    : [says];
+    asked)].concat(
+    lost ? failed(" The last run for a record", lost)
+      : daily && agent.daily.failed ? failed(" The last daily pass", agent.daily.failed) : [],
+    agent.has === "hermes" && HAS[stands] ? [HAS[stands], make("code", "", does)] : []);
+}
+
+/* What becomes of a meeting that the agent was `handed`, behind the words that it has no record.
+   `lost` is the last run for a record where that failed. Empty where this meeting is as every other
+   one: it was not handed out, or nothing has failed and the agent is still to bring its record. */
+function becomes(handed, lost, asked) {
+  const { began, again } = handed || {};
+  if (!handed || !lost && (began || again)) {
+    return "";
+  }
+  if (began && began > lost.at) {
+    return " yet. Your agent has been at work on it since " + minute(began) + ".";
+  }
+  return !again ? ", and no other try follows. Your agent writes one " + asked
+    : ago(again) < 0 ? " yet, and the next try comes at about " + minute(again) + "."
+    : " yet, and another try follows.";
 }
 
 /* The lines of a record, each heading as one in bold, and those `over` its first heading, or null

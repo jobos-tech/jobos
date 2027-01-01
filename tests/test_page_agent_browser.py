@@ -30,6 +30,21 @@ def stands(word, does="", at=None, has="hermes", meetings="unknown"):
             "daily": {"stands": word, "does": does, "at": at}}
 
 
+def failed(ran, because, then, at=NEXT):
+    """An agent whose last daily pass failed at the moment `ran`, and comes again."""
+    return {**stands("failed", at=at), "daily": {
+        "stands": "failed", "does": "", "at": at,
+        "failed": {"at": ran, "because": because, "then": then}}}
+
+
+BEFORE_THAT = datetime(2026, 3, 9, 18, 31, tzinfo=timezone.utc).timestamp()
+LIMIT = failed(BEFORE_THAT, "the provider's limit was reached", "`jobos hermes status` says more.")
+MODEL = failed(BEFORE_THAT, "the provider does not have the model gpt-6-moon", (
+    "Hermes's scheduled jobs have a model of their own: `hermes config get cron.model` shows "
+    "which, and `hermes config unset cron.model` has them use the agent's own."))
+NO_REASON = failed(BEFORE_THAT, "", "`jobos hermes status` says why.")
+FAILED = {"failed, limit": LIMIT, "failed, model": MODEL, "failed": NO_REASON}
+
 AGENTS = {
     "comes": stands("comes", at=NEXT), "comes some time": stands("comes"),
     "none": stands("none", SETS), "paused": stands("paused", "hermes cron resume j_1"),
@@ -39,7 +54,7 @@ AGENTS = {
     "no_account": stands("no_account", SIGN_IN, meetings="no_account"),
     "nobody": stands("none", "jobos hermes install acme", has=None),
     "second": {**stands("none", ITS_OWN, has=None), "makes": MAKES},
-    "second, other": {**stands("none", ITS_OWN, has="other"), "makes": MAKES}}
+    "second, other": {**stands("none", ITS_OWN, has="other"), "makes": MAKES}, **FAILED}
 
 WHY = {"none": "none is set. This sets one: ",
        "paused": "it is paused in Hermes. This has it go on: ",
@@ -49,6 +64,17 @@ WHY = {"none": "none is set. This sets one: ",
        "no_account": "no account is signed in for your agent. This signs one in: ",
        "nobody": "no agent has this job. This gives it to your Hermes agent: "}
 """Why no pass comes, for each way that has a reason."""
+
+LAST = {"failed, limit": ("its last run failed on TIME, because the provider's limit was reached. "
+                          "jobos hermes status says more.", "jobos hermes status"),
+        "failed, model": (
+            "its last run failed on TIME, because the provider does not have the model "
+            "gpt-6-moon. Hermes's scheduled jobs have a model of their own: hermes config get "
+            "cron.model shows which, and hermes config unset cron.model has them use the agent's "
+            "own.", "hermes config get cron.model"),
+        "failed": ("its last run failed on TIME. jobos hermes status says why.",
+                   "jobos hermes status")}
+"""What is said of a pass whose last run failed, and the first of its commands."""
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -106,7 +132,8 @@ class Stands(Answered):
         lines, memory = self.seen[self.DATES[name][month]]
         for words, _ in (*lines, memory):
             self.assertNotRegex(words, "undefined|null|NaN")
-        lines, memory = ([(re.sub(r", next on [^.]*18:30,", ", next on TIME,", words), command)
+        lines, memory = ([(re.sub(r"( failed on) [^.]*?18:31", r"\1 TIME", re.sub(
+            r", next on [^.]*?18:30,", ", next on TIME,", words)), command)
                           for words, command in those] for those in (lines, [memory]))
         return lines, memory[0]
 
@@ -136,6 +163,14 @@ class Stands(Answered):
                     [self.work(f" would by itself, but {WHY[name]}", does)],
                     self.memory(" is to read this job's meetings for statements, but "
                                 f"{WHY[name]}", does)))
+
+    def test_one_whose_last_run_failed_says_when_and_why_and_comes_again(self):
+        for name, (why, command) in LAST.items():
+            with self.subTest(name):
+                self.assertEqual(self.says(name), (
+                    [self.work(f", next on TIME, would by itself, but {why}")[:1] + (command,)],
+                    (self.memory(", next on TIME, is to read this job's meetings for statements, "
+                                 f"but {why}")[0], command)))
 
     def test_a_job_that_no_agent_has(self):
         does = "jobos hermes install acme"
@@ -207,6 +242,9 @@ class Ends(Answered):
     DAYS = {TODAY: answer(unnamed=[loose("08:00-09:00", "Mail")]),
             "2026-03-09": answer(unnamed=[loose("08:00-09:00", "Mail")])}
     WAYS = {"ahead": stands("comes", at=at("19:00")), **AGENTS,
+            "failed, ahead": {**LIMIT, "daily": {**LIMIT["daily"], "at": at("19:00")}},
+            "failed today": failed(at("18:29"), "the provider's limit was reached",
+                                   "`jobos hermes status` says more.", at=None),
             "over": stands("comes", at=at("18:29")),
             "tomorrow": stands("comes", at=at("18:00") + 24 * 3600), "no agent asked": None}
 
@@ -338,6 +376,18 @@ class RecordOfToday(Ends):
                 self.assertEqual(self.seen[name], [
                     f"Today's record is to come with the daily pass, but {WHY[name]}{does}",
                     does])
+
+    def test_what_became_of_the_last_pass_is_said_where_that_failed(self):
+        """Also in the evening after it, when the next one comes on another day."""
+        says, command = LAST["failed, limit"]
+        for name, when in (("failed, limit", ""), ("failed today", ""),
+                           ("failed, ahead", f" at {self.written('19:00')},")):
+            with self.subTest(name):
+                words, does = self.seen[name]
+                ran = f"at {self.written('18:29')}" if name == "failed today" else "on TIME"
+                self.assertEqual((re.sub(r"( failed on) [^.]*?18:31", r"\1 TIME", words), does), (
+                    f"Today's record is to come{when} with the daily pass, but "
+                    + says.replace("on TIME", ran), command))
 
     def test_nothing_is_said_where_none_comes_today(self):
         """The time of the pass is over or on another day, nobody knows it, nobody has set a pass,

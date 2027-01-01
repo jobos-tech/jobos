@@ -282,7 +282,8 @@ Every answer but a picture, a recording and the page's files is a JSON object. A
 `error`, a stable word, and `message`, a sentence.
 
 The answers about the meetings, the statements and a day's work have `agent` as well where the page
-asks: how the job's agent stands, and which command changes that (`jobos.server.agent_state`).
+asks: how the job's agent stands, and which command changes that (`jobos.server.agent_state`). One
+meeting has `handed` then, what becomes of its record (`jobos.server.records.Records.handed`).
 
 A tool of an agent names that agent in the header `X-JobOS-Agent`. Where an answer gives something
 of a job to an agent, or to a program that does not say who it is, a line of that is kept for the
@@ -1041,9 +1042,10 @@ class Handler(BaseHTTPRequestHandler):
                 return 200, answer
             match = re.fullmatch(r"/v1/owner/jobs/([^/]+)/meetings(?:/([^/]+))?", path)
             if method == "GET" and match:
-                return 200, {**service.meetings(match.group(1), parse_qs(url.query),
-                                                match.group(2)),
-                             **agent_state.beside(self, match.group(1))}
+                answer = service.meetings(match.group(1), parse_qs(url.query), match.group(2))
+                if match.group(2) and self.of_page:
+                    answer["meeting"]["handed"] = service.store.records.handed(*match.groups())
+                return 200, {**answer, **agent_state.beside(self, match.group(1))}
             match = re.fullmatch(r"/v1/owner/jobs/([^/]+)/notes(?:/([^/]+))?", path)
             if method == "GET" and match:
                 return 200, service.notes(match.group(1), parse_qs(url.query), match.group(2))

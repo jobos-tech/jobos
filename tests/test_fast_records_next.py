@@ -6,6 +6,7 @@ import http.client
 import secrets
 import threading
 import unittest
+from unittest import mock
 
 from jobos import files, ring
 from jobos.server import records, transcribe
@@ -380,6 +381,86 @@ class GivenBack(Handed):
         written = self.rows()
         self.next(not_made=identifier)
         self.assertEqual((self.rows(), self.given()), (written, None))
+
+
+class WhatBecomesOfIt(Handed):
+    """What the page is told of a meeting that was handed out and has no record."""
+
+    def handed(self, identifier=None):
+        return self.store.records.handed("acme", identifier or self.meeting()["id"])
+
+    def test_since_when_somebody_is_at_work_on_it_and_when_it_is_handed_out_again(self):
+        self.assertIsNone(self.handed())
+        for number in range(3):
+            began, last = self.now, number == 2
+            self.given()
+            again = None if last else began + 900
+            self.assertEqual(self.handed(), {"began": began, "again": again})
+            self.now += 899
+            self.assertEqual(self.handed(), {"began": began, "again": again})
+            self.now += 1
+            self.assertEqual(self.handed(), {"began": None, "again": again})
+        self.now += 900
+        self.assertEqual(self.handed(), {"began": None, "again": None})
+
+    def test_one_that_was_given_back_waits_for_the_next_who_asks(self):
+        self.next(not_made=self.given())
+        self.now += 60
+        self.assertEqual(self.handed(), {"began": None, "again": self.now})
+
+    def test_one_that_is_too_old_when_its_time_comes_is_not_handed_out_any_more(self):
+        """The sound of it ends with the last of its files."""
+        ends = self.meeting()["end"]
+        self.now = ends + records.RECENT - records.TRY_SECONDS
+        began = self.now
+        self.given()
+        self.assertEqual(self.handed(), {"began": began, "again": began + 900})
+        self.now += 900
+        self.next(not_made=self.given())
+        self.now += 1
+        self.assertEqual(self.handed(), {"began": None, "again": None})
+        self.assertIsNone(self.given())
+
+    def test_one_that_nobody_has_asked_for_in_time_is_not_handed_out_any_more(self):
+        self.now = self.meeting()["end"] + records.RECENT - records.TRY_SECONDS
+        self.given()
+        self.now += records.TRY_SECONDS + 1
+        self.assertEqual(self.handed(), {"began": None, "again": None})
+        self.assertIsNone(self.given())
+
+    def test_one_whose_sound_is_not_there_any_more_is_not_handed_out_any_more(self):
+        began = self.now
+        self.given()
+        with mock.patch.object(self.store.heard, "files", return_value=[]):
+            self.assertEqual(self.handed(), {"began": began, "again": None})
+
+    def test_a_record_ends_it_and_one_that_was_given_up_before_is_not_meant(self):
+        for _ in range(3):
+            self.given()
+            self.now += 900
+        self.say(3, said(100))
+        began = self.now
+        self.given()
+        self.assertEqual(self.handed(), {"began": began, "again": began + 900})
+        self.record(self.wording())
+        self.assertIsNone(self.handed())
+
+    def test_of_another_meeting_or_job_nothing_is_known(self):
+        other = self.one_more(20)
+        self.given()
+        self.assertEqual((self.handed(other), self.handed("x")), (None, None))
+        self.assertIsNone(self.store.records.handed("globex", self.meeting()["id"]))
+
+    def test_the_page_is_told_beside_the_meeting_and_a_program_is_not(self):
+        address = f"{MEETINGS}/{self.meeting()['id']}?open=1"
+        key = self.service.page.exchange(self.service.page.ticket())
+        self.assertIsNone(self.ask("GET", address, key)[1]["meeting"]["handed"])
+        began = self.now
+        self.given()
+        self.assertEqual(self.ask("GET", address, key)[1]["meeting"]["handed"],
+                         {"began": began, "again": began + 900})
+        self.assertNotIn("handed", self.ask("GET", address, TOKEN)[1]["meeting"])
+        self.assertNotIn("handed", str(self.ask("GET", MEETINGS + "?open=1", key)))
 
 
 class TheRecord(Handed):

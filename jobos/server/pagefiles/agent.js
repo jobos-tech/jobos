@@ -25,13 +25,28 @@ export function gives(agent, does, yours) {
     command] : [yours, command];
 }
 
+/* That the last run of something failed, when and why, and what changes that, as the parts of what
+   is said. It begins with `which` run that was. The server has each command between backticks. */
+export function failed(which, { at, because, then }) {
+  return [which + " failed " + (dayOf(at) === dayOf() ? "at " + minute(at) : "on " + when(at)) +
+    (because ? ", because " + because : "") + ". "].concat(
+    then.split("\x60").map(function (words, index) {
+      return index % 2 ? make("code", "", words) : words;
+    }));
+}
+
 /* A sentence that begins with `pass`, words that end with the daily pass, as its parts. It goes on
-   with what the pass `does` where it comes, and with what it `would` do where it does not. An
-   answer that has nothing of the agent claims no more than the switch does. */
+   with what the pass `does` where it comes, and with what it `would` do where it does not, or where
+   its last run failed. An answer that has nothing of the agent claims no more than the switch
+   does. */
 export function daily(agent, pass, does, would) {
   const its = agent ? agent.daily : { stands: "comes" };
+  const next = pass + (its.at ? ", next on " + when(its.at) + "," : "") + " ";
   if (its.stands === "comes") {
-    return [pass + (its.at ? ", next on " + when(its.at) + "," : "") + " " + does + "."];
+    return [next + does + "."];
+  }
+  if (its.stands === "failed") {
+    return failed(next + would + ", but its last run", its.failed);
   }
   const but = pass + " " + would + ", but ";
   if (agent.has === "hermes") {
@@ -43,19 +58,24 @@ export function daily(agent, pass, does, would) {
 }
 
 /* When the record of today comes, as the parts of a line for a view that shows today and has no
-   record of it: at the time of the daily pass while that is ahead, or what hinders the pass. There
-   are none where nobody set a pass, and where today gets no record any more or Hermes does not say
-   when the pass comes. */
+   record of it: at the time of the daily pass while that is ahead, or what hinders the pass, or
+   that its last run failed. There are none where nobody set a pass, and where today gets no record
+   any more or Hermes does not say when the pass comes. */
 export function recordToday(agent) {
   const its = agent ? agent.daily : { stands: "none" };
+  const at = its.at && dayOf(its.at) === dayOf() && ago(its.at) < 0
+    ? " at " + minute(its.at) + "," : "";
   if (its.stands === "none") {
     return [];
+  }
+  if (its.stands === "failed") {
+    return failed("Today's record is to come" + at + " with the daily pass, but its last run",
+      its.failed);
   }
   if (its.stands !== "comes") {
     return daily(agent, "Today's record", "comes", "is to come with the daily pass");
   }
-  return its.at && dayOf(its.at) === dayOf() && ago(its.at) < 0
-    ? ["Today's record comes at " + minute(its.at) + ", with the daily pass."] : [];
+  return at ? ["Today's record comes" + at + " with the daily pass."] : [];
 }
 
 /* How a day comes to names that has none, as lines of such parts: a second one where two things are

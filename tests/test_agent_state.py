@@ -250,9 +250,8 @@ class Meetings(Case):
                 self.assertEqual(self.daily()["stands"], "comes")
 
 
-class NoAccount(Case):
-    """Hermes begins no run where no account is signed in, and notes that as the outcome of the last
-    one. So nothing comes, whatever is switched on."""
+class Ran(Case):
+    """An agent whose records and daily pass are on, by what Hermes notes of its last run."""
 
     LACKS = {"last_status": "blocked_config",
              "last_error": "[blocked_config] provider credential missing: No provider is set up."}
@@ -270,17 +269,20 @@ class NoAccount(Case):
         os.utime(file, (time.time() - ago,) * 2)
 
     def ran(self, ago=60, owner="jobos", **outcome):
-        """A job of the plugin that ran so many seconds ago, with this outcome."""
+        """A job for the record of a meeting that ran so many seconds ago, with this outcome."""
         at = datetime.fromtimestamp(time.time() - ago, timezone.utc).isoformat()
         return {"id": f"j_{ago}", "name": "Meeting of 11:30 to 11:59", "owner_plugin": owner,
-                "last_run_at": at, **outcome}
+                "skills": ["jobos:meeting"], "last_run_at": at, **outcome}
+
+
+class NoAccount(Ran):
+    """Hermes begins no run where no account is signed in, and notes that as the outcome of the last
+    one. So nothing comes, whatever is switched on."""
 
     def lacks(self):
         """Whether both say that no account is signed in, and with which command."""
         meetings, daily = self.meetings(), self.daily()
-        self.assertEqual(daily["stands"], meetings["stands"])
-        if meetings == self.COMES:
-            self.assertEqual(daily, {**self.COMES, "at": NEXT.timestamp()})
+        if "no_account" not in (meetings["stands"], daily["stands"]):
             return None
         self.assertEqual((meetings["stands"], daily), ("no_account", {**meetings, "at": None}))
         return meetings["does"]
@@ -340,6 +342,181 @@ class NoAccount(Case):
         self.assertEqual((self.meetings()["stands"], self.daily()["stands"]), ("none",) * 2)
 
 
+class Failed(Ran):
+    """The last run for a record failed, or the last daily pass. Each is told of by itself, for as
+    long as nothing has changed since."""
+
+    MOON = ("RuntimeError: HTTP 404: The model `gpt-6-moon` does not exist or you do not have "
+            "access to it.")
+    STATUS = "`jobos hermes status` says "
+    OWN = ("Hermes's scheduled jobs use the agent's own model, and `hermes model` chooses another "
+           "one.")
+    SET = ("Hermes's scheduled jobs have a model of their own: `hermes config get cron.model` "
+           "shows which, and `hermes config unset cron.model` has them use the agent's own.")
+
+    def setUp(self):
+        super().setUp()
+        self.models(cron="  model: gpt-6-moon\n")
+
+    def models(self, own="model:\n  default: gpt-6-luna\n", cron=""):
+        """Have these lines in the agent's settings, in the place of those on its models."""
+        file = self.home / "config.yaml"
+        self.sets(evening="'18:30'", records="true", deliver="local")
+        file.write_text(file.read_text(encoding="utf-8").replace(
+            "model:\n  default: a-model\n", own).replace("cron:\n", f"cron:\n{cron}"),
+            encoding="utf-8")
+        self.written(ago=3600)
+
+    def failed(self, error=MOON, **more):
+        """A run for a record that failed with this error."""
+        return self.ran(**{"last_status": "error", "last_error": error, **more})
+
+    def of_day(self, run):
+        """The daily pass with what such a run has."""
+        return {**run, **self.passes(), "skills": ["jobos:evening"]}
+
+    def told(self, *jobs, of="meetings"):
+        """What is told of the last run, or None where that did not fail."""
+        self.has(*jobs)
+        found = self.stands()[of]
+        self.assertEqual("failed" in found, found["stands"] == "failed")
+        return found.get("failed")
+
+    def test_it_says_when_and_why_and_what_changes_it(self):
+        job = self.failed("RuntimeError: HTTP 429: The usage limit has been reached")
+        self.has(self.passes(), job)
+        self.assertEqual(self.meetings(), {"stands": "failed", "does": "", "failed": {
+            "at": datetime.fromisoformat(job["last_run_at"]).timestamp(),
+            "because": "the provider's limit was reached", "then": self.STATUS + "more."}})
+        self.agents(self.agent(profile="work"))
+        self.assertEqual(self.meetings()["failed"]["then"],
+                         "`jobos hermes status --profile work` says more.")
+
+    def test_the_daily_pass_goes_by_its_own_last_run_and_comes_again(self):
+        works = self.ran(last_status="ok")
+        self.has(self.of_day(self.failed("HTTP 401: Incorrect API key provided.")), works)
+        daily = self.daily()
+        self.assertEqual((daily["stands"], daily["does"], daily["at"], daily["failed"]["because"]),
+                         ("failed", "", NEXT.timestamp(), "the provider refused the sign-in"))
+        self.assertEqual(self.meetings(), self.COMES)
+        self.has(self.of_day(works), self.failed())
+        self.assertEqual(self.daily(), {**self.COMES, "at": NEXT.timestamp()})
+        self.assertEqual(self.meetings()["stands"], "failed")
+
+    def test_the_reason_is_that_of_the_usage_and_nothing_that_the_provider_wrote(self):
+        """Its words can hold the name of an account, an address or the end of a key."""
+        for error, because in (
+                ("RuntimeError: HTTP 401: Key sk-stand of user@example.com at 192.0.2.7",
+                 "the provider refused the sign-in"),
+                ("RuntimeError: HTTP 402: This needs more credits: 192.0.2.7",
+                 "the provider's limit was reached"),
+                ("RuntimeError: HTTP 504: 192.0.2.7", "the provider did not answer in time"),
+                ("RuntimeError: HTTP 400: 192.0.2.7", "the provider refused the request"),
+                ("RuntimeError: HTTP 500: 192.0.2.7", ""), ("TimeoutError: 192.0.2.7", ""),
+                ("RuntimeError: the proxy at 192.0.2.7 said HTTP 429 to sk-stand", ""),
+                (None, ""), (7, "")):
+            with self.subTest(error=error):
+                told = self.told(self.failed(error))
+                self.assertEqual((told["because"], told["then"]),
+                                 (because, self.STATUS + ("more." if because else "why.")))
+                self.assertNotRegex(json.dumps(self.stands()), "sk-stand|192[.]0|example|credits")
+
+    def test_a_model_that_is_not_there_is_named_with_the_setting_that_names_it(self):
+        both = ("Hermes's scheduled jobs have a model of their own: `hermes config get cron.model` "
+                "shows which, and `hermes config unset cron.model`, with `hermes config unset "
+                "cron.model_provider`, has them use the agent's own.")
+        provider = ("Hermes's scheduled jobs have a model provider of their own: `hermes config "
+                    "get cron.model_provider` shows which, and `hermes config unset "
+                    "cron.model_provider` has them use the agent's own.")
+        for models, name, then in (
+                ({"cron": "  model: gpt-6-moon\n"}, "gpt-6-moon", self.SET),
+                ({"cron": "  model: 'far/gpt-6:free'  # for now\n"}, "far/gpt-6:free", self.SET),
+                ({"cron": "  model: a-b\n  model_provider: far\n"}, "a-b", both),
+                ({"cron": "  model_provider: far\n"}, "gpt-6-luna", provider),
+                ({"cron": "  model: null\n"}, "gpt-6-luna", self.OWN), ({}, "gpt-6-luna", self.OWN),
+                ({"own": "model: gpt-6-sun\n"}, "gpt-6-sun", self.OWN),
+                ({"own": "model:\n  name: gpt-6-sun\n"}, "gpt-6-sun", self.OWN)):
+            with self.subTest(models=models):
+                self.models(**models)
+                told = self.told(self.failed())
+                self.assertEqual((told["because"], told["then"]), (
+                    f"the provider does not have the model {name}", then))
+
+    def test_a_name_of_another_form_or_none_is_left_out(self):
+        for models in ({"cron": "  model: 'a `model`'\n"}, {"cron": f"  model: {'m' * 121}\n"},
+                       {"cron": "  model: true\n"},
+                       {"own": ""}, {"own": "model: [a, b]\n"}):
+            with self.subTest(models=models):
+                self.models(**models)
+                self.assertEqual(self.told(self.failed())["because"],
+                                 "the provider does not have this model")
+
+    def test_hermes_says_it_in_words_of_its_own_too(self):
+        said = self.told(self.failed("RuntimeError: 'gpt-6-moon' isn't available on OpenAI API."))
+        self.assertEqual((said["because"], said["then"]),
+                         ("the provider does not have the model gpt-6-moon", self.SET))
+
+    def test_a_daily_pass_that_has_a_model_of_its_own(self):
+        """Hermes takes that one before the setting for all scheduled jobs."""
+        self.agents(self.agent(profile="work"))
+        told = self.told(self.of_day(self.failed(model="gpt-6-star")), of="daily")
+        self.assertEqual((told["because"], told["then"]), (
+            "the provider does not have the model gpt-6-star",
+            "This job has a model of its own, and `hermes -p work cron edit j_1 --model NAME` "
+            "gives it another one."))
+
+    def test_the_commands_are_for_the_agent_of_the_profile(self):
+        self.agents(self.agent(profile="work"))
+        self.assertEqual(self.told(self.failed())["then"],
+                         self.SET.replace("`hermes ", "`hermes -p work "))
+        self.models()
+        self.assertEqual(self.told(self.failed())["then"],
+                         self.OWN.replace("`hermes ", "`hermes -p work "))
+
+    def test_it_holds_as_long_as_the_last_run_is_the_one_that_failed(self):
+        for name, jobs in (
+                ("a later one worked", [self.failed(ago=120), self.ran(last_status="ok")]),
+                ("none has run", [{**self.failed(), "last_run_at": None}]),
+                ("the job of a person", [self.failed(owner=None)]),
+                ("a look at a chat", [self.failed(skills=["jobos:reply"])]),
+                ("it was done and its message did not arrive",
+                 [self.ran(last_status="delivery_failed", last_delivery_error="Chat not found.")]),
+                ("an outcome that JobOS does not know", [self.ran(last_status="stopped")]),
+                ("an account was missing then", [
+                    self.ran(120, **self.LACKS), self.ran(skills=["x"], last_status="ok")])):
+            with self.subTest(name):
+                self.assertIsNone(self.told(*jobs))
+        waits = {**self.ran(), "last_run_at": None, "last_status": None}
+        self.assertIsNotNone(self.told(self.ran(120, last_status="ok"), self.failed(), waits))
+
+    def test_after_a_change_of_the_settings_or_the_accounts_nobody_knows_the_next_one(self):
+        for name in ("config.yaml", ".env", "auth.json"):
+            with self.subTest(name=name):
+                self.written(ago=10, name=name)
+                self.assertIsNone(self.told(self.failed()))
+                self.written(ago=3600, name=name)
+                self.assertIsNotNone(self.told(self.failed()))
+
+    def test_one_that_hermes_did_not_begin_for_another_reason_failed_as_well(self):
+        told = self.told(self.ran(
+            last_status="blocked_config",
+            last_error="[blocked_config] delivery platform 'x' is not known."))
+        self.assertEqual((told["because"], told["then"]), ("", self.STATUS + "why."))
+
+    def test_what_is_off_or_waits_for_a_gateway_or_an_account_is_said_first(self):
+        failed = self.of_day(self.failed())
+        self.has(failed, self.failed(), runs=False)
+        self.assertEqual((self.meetings()["stands"], self.daily()["stands"]), ("no_gateway",) * 2)
+        self.has(failed, self.failed(ago=120), self.ran(**self.LACKS))
+        self.assertEqual((self.meetings()["stands"], self.daily()["stands"]), ("no_account",) * 2)
+        self.has({**failed, "enabled": False}, self.failed())
+        self.assertEqual(self.daily()["stands"], "paused")
+        self.sets()
+        self.written(ago=3600)
+        self.has(failed, self.failed())
+        self.assertEqual((self.meetings()["stands"], self.daily()["stands"]), ("none",) * 2)
+
+
 class Hindered(unittest.TestCase):
     """What a command says of a daily pass that does not come. The page says the same."""
 
@@ -363,6 +540,16 @@ class Hindered(unittest.TestCase):
         self.assertEqual(len({self.said(one) for one in self.STANDS}), 5)
         self.assertIn("but only a Hermes agent has one. ", self.said("none", "other"))
         self.assertIn("but no agent has this job. ", self.said("none", None))
+
+    def test_one_whose_last_run_failed(self):
+        for because, why in (("the provider refused the sign-in",
+                              ", because the provider refused the sign-in"), ("", "")):
+            with self.subTest(because=because):
+                daily = {"stands": "failed", "does": "", "at": 7.0,
+                         "failed": {"at": 5.0, "because": because, "then": "`do this` says more."}}
+                self.assertEqual(agent_state.hinders({"has": "hermes", "daily": daily}), (
+                    f"The daily pass is to do that, but its last run failed{why}. `do this` says "
+                    "more."))
 
     def test_one_that_comes_is_nothing_to_say(self):
         self.assertEqual(self.said("comes"), "")
