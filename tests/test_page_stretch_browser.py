@@ -2499,6 +2499,60 @@ class WithoutAClick(Stretched):
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class WhileADayLoads(Stretched):
+    """An address that is opened while the page still waits for what was recorded in the last hours,
+    as on a slow computer that has just opened the page."""
+
+    STEPS = """
+    await begun();
+    await sleep(500);
+    /* The last hours are asked for, then what each address names, and then the answers come. */
+    async function meanwhile(...addresses) {
+      let answer = null;
+      await opened("job=acme&view=timeline&day=2026-03-12");
+      asked.length = 0;
+      late.timeline = new Promise(function (resolve) { answer = resolve; });
+      for (const address of ["", ...addresses]) {
+        await opened("job=acme&view=timeline" + address);
+      }
+      /* The page follows an address that it has opened itself, and once more with the browser. */
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+      await sleep(500);
+      const asks = questions().filter(function (one) { return one[0] === "timeline"; }).length;
+      late = {};
+      answer();
+      await sleep(1000);
+      return [asks, stretch()];
+    }
+    const named = "&from=" + at("8:10") + "&to=" + at("8:30") + "&clients=" + WHO.laptop;
+    const moment = "&client=" + WHO.laptop + "&at=" + at("8:40");
+    seen.none = await meanwhile();
+    seen.stretch = await meanwhile(named);
+    seen.moment = await meanwhile(moment);
+    seen.last = await meanwhile(named, moment);
+    """
+
+    def test_what_it_names_is_shown_once_the_recordings_are_there(self):
+        asks, seen = self.seen["stretch"]
+        self.shows(seen, 0, "laptop", at("8:10"), at("8:30"), "20 minutes", "laptop")
+        self.assertEqual(asks, 2)
+        asks, seen = self.seen["moment"]
+        self.none(seen)
+        self.assertEqual((asks, seen["words"]["at"]), (2, str(at("8:40"))))
+        self.assertTrue(seen["moment"].startswith("laptop, "), seen["moment"])
+
+    def test_of_several_the_last_one_counts(self):
+        asks, seen = self.seen["last"]
+        self.assertEqual((asks, seen["words"]["at"], "from" in seen["words"]),
+                         (3, str(at("8:40")), False))
+
+    def test_the_same_address_is_asked_for_once(self):
+        asks, seen = self.seen["none"]
+        self.assertEqual((asks, "at" in seen["words"]), (1, False))
+        self.assertTrue(seen["moment"].startswith("studio, "), seen["moment"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class AnotherZone(Stretched):
     """The job had another clock when the addresses were kept."""
 

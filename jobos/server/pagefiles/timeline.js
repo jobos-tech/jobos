@@ -96,6 +96,7 @@ const state = {
   start: 0,             /* the first second that is shown and the first one behind it, since 1970 */
   end: 0,
   drawn: null,          /* what the bars and the list say, or null while they wait for it */
+  loads: null,          /* the day, the moment and the stretch that are waited for, as a text */
   clients: {},          /* the pairings of the job, by identifier */
   apart: [],            /* the computers that have a bar for each pairing now */
   rows: [],             /* the bars, with the stretches that each shows and what is heard in them */
@@ -205,7 +206,12 @@ export async function show(words) {
     }
   }
   const other = named && !stretch.same(named);
-  if (state.fresh || day !== state.day ||
+  /* While the bars wait for an answer there is none on which a moment or a stretch could be chosen,
+     and the answer would choose what was asked for before. So another address is asked for anew. */
+  if (!state.fresh && state.loads === waited(day, words.client, at, named)) {
+    return;
+  }
+  if (state.fresh || state.loads || day !== state.day ||
       other && (named.from < state.start || named.to > state.end)) {
     await load(day, words.client, at, named);
     return;
@@ -268,10 +274,15 @@ async function asked(start, end, chosen, at = null) {
   }));
 }
 
+function waited(day, client, at, named) {
+  return JSON.stringify([day, client, at, named || null]);
+}
+
 /* Show a day, or the last hours where `day` is null, with a moment of the pairing `client` and with
    a stretch, or without them. */
 async function load(day, client, at, named) {
   const turn = ++turnOf.day;
+  state.loads = waited(day, client, at, named);
   state.fresh = false;
   state.day = day;
   state.drawn = null;
@@ -326,6 +337,7 @@ async function load(day, client, at, named) {
   if (turn !== turnOf.day) {
     return;
   }
+  state.loads = null;
   taken(answers[0].clients, answers[1]);
   byId("shown").hidden = false;
   downloads.show();
