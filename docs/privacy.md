@@ -120,8 +120,9 @@ busy as well. What it recorded during the film came up to 19 seconds late. All o
 with Windows 11 in virtual machines with four processors.
 
 **When the clock of the computer is set,** back or forward by more than five seconds, the recorder
-begins new files. About six seconds of the picture were missing then on Ubuntu 24.04, half a second
-on Debian with Xfce and none on a Mac, and of the sound one second at the most.
+begins new files. About six seconds of the picture were missing then on Ubuntu 24.04, mostly one and
+once two on Windows 11, half a second on Debian with Xfce and none on a Mac, and of the sound two
+seconds at the most.
 
 Where the clock is set back, new sound can also take the place of sound that was recorded before. A
 recording of sound is named by the full five minutes at which it begins, and the server keeps one of
