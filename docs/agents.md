@@ -266,10 +266,10 @@ in front. All of this was right, held against what had been said and shown.
 
 On macOS 27.3.1 the setup installed a stock Hermes, gave it the job and, after the yes to the
 records, ran it in the background. With Sonnet 5.6, by a key and not by a plan, it read one week of
-the Mac's calendar twice, all 13 entries right, suggested three replies in one call, right and after
-5 to 18 seconds, wrote the record of a call of six minutes, true to what was said, and worked tasks
-that were handed to it ([What was tried](autopilot.md#what-was-tried)). On the server's page it
-answered four questions about that call, all right, and said to two others that nothing was found.
+the Mac's calendar twice, all 13 entries right, suggested six replies in two calls, all right and
+after 5 to 18 seconds, wrote the record of a call of six minutes, true to what was said, and worked
+tasks that were handed to it ([What was tried](autopilot.md#what-was-tried)). On the server's page
+it answered eleven questions, all right, and said to two of them that nothing was found.
 
 Three of Claude's models suggested replies on Debian 13, with a key: each was asked 11 times, in a
 new chat, what to say to a question whose answer stood in the calls of that day. Opus 5.6 and Sonnet
@@ -451,10 +451,9 @@ On Windows 11 and on macOS 27.3.1 a program stood in the place of the provider. 
 ran, a question reached it about a second after the press on Windows and half a second after it on
 the Mac, and Stop ended the work there within a second. The first question after a start of Windows
 needed 10 to 22 seconds for that. Where no gateway ran, the first answer took 51 seconds on Windows
-and 6 to 12 on the Mac. With Sonnet 5.6 the page had its answers 4 to 7 seconds after the question
-on the Mac, six of six right, and on Windows two of three after 5 and 8. The third took 43, because
-JobOS waits up to half a minute until it has read what was recorded last, and many recordings were
-waiting then.
+and 6 to 12 on the Mac. With Sonnet 5.6 the page had its answers 3 to 11 seconds after the question
+on the Mac, and on Windows two of three after 5 and 8. The third took 43, because JobOS waits up to
+half a minute until it has read what was recorded last, and many recordings were waiting then.
 
 Not tried: a sign-in to a plan, and a question about a message or a reply.
 
