@@ -112,10 +112,12 @@ application. The question is a banner that shows its two answers only under the 
 the banner itself puts it away, and macOS takes that for a no. Otherwise it stays for as long as the
 application runs, and macOS never asks again after that."""
 
-ASKS_SOON = ("In a minute or two macOS asks at the top right of the screen whether JobOS may show "
-             "notifications. Put the mouse on that question, choose Options, and then Allow. A "
-             "click anywhere else on it counts as a no, and macOS does not ask again.")
-"""What `on` says of a question that macOS has not asked yet."""
+ASKS_SOON = ("Once JobOS has recorded for a minute or two, macOS asks at the top right of the "
+             "screen whether JobOS may show notifications. Put the mouse on that question, choose "
+             "Options, and then Allow. A click anywhere else on it counts as a no, and macOS does "
+             "not ask again.")
+"""What `on` says of a question that macOS has not asked yet. It comes `ASK_SECONDS` after the
+recording has begun, and not at all while macOS keeps the screen from JobOS."""
 
 NONE_HERE = "JobOS has no icon on this system yet."
 THERE = "JobOS's icon is there, and starts at login from now on."

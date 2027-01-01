@@ -27,9 +27,10 @@ ASKS = ("macOS asks whether JobOS may give notifications. The question stands at
         "the screen, maybe between others, with the title \"JobOS\" Notifications. Put the mouse "
         "on it, choose Options, and then Allow. A click anywhere else on it counts as a no, and so "
         "does a question that nobody has answered once the icon ends.\n")
-ASKS_SOON = ("In a minute or two macOS asks at the top right of the screen whether JobOS may show "
-             "notifications. Put the mouse on that question, choose Options, and then Allow. A "
-             "click anywhere else on it counts as a no, and macOS does not ask again.\n")
+ASKS_SOON = ("Once JobOS has recorded for a minute or two, macOS asks at the top right of the "
+             "screen whether JobOS may show notifications. Put the mouse on that question, choose "
+             "Options, and then Allow. A click anywhere else on it counts as a no, and macOS does "
+             "not ask again.\n")
 SHOWS_NONE = ("macOS shows no notifications of JobOS, so its icon alone says when nothing is "
               "recorded. To change that, open System Settings, Notifications, JobOS, and switch on "
               "Allow notifications.\n")
