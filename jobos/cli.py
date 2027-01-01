@@ -346,3 +346,7 @@ def _run(argv: list[str] | None) -> int:
         print(f"jobos: {store.unusable(server.store_path(paths.dirs()), error)}",
               file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        # A command that knows what it was in the middle of says that itself.
+        print("\njobos: ended by Ctrl-C, before it was done.", file=sys.stderr)
+        return 130

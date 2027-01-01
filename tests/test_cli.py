@@ -1,3 +1,4 @@
+import argparse
 import contextlib
 import io
 import json
@@ -44,6 +45,18 @@ class CommandLine(unittest.TestCase):
         shown = json.loads(out.getvalue())
         self.assertEqual(sorted(shown), ["config", "data", "state"])
         self.assertEqual(shown["data"], os.path.join(os.path.abspath("somewhere"), "data"))
+
+    def test_ctrl_c_ends_a_command_with_a_sentence(self):
+        """One that says nothing of it itself, such as `jobos hermes install` at a question of its
+        own. It ended in a traceback."""
+        parser = argparse.ArgumentParser()
+        parser.set_defaults(run=mock.Mock(side_effect=KeyboardInterrupt))
+        err = io.StringIO()
+        with mock.patch.object(cli, "build_parser", return_value=parser), \
+                contextlib.redirect_stderr(err):
+            code = cli.main([])
+        self.assertEqual((code, err.getvalue()),
+                         (130, "\njobos: ended by Ctrl-C, before it was done.\n"))
 
     def test_module_runs_as_a_program(self):
         done = subprocess.run(

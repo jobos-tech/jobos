@@ -116,8 +116,11 @@ class AtATerminal(Second):
     def test_whoever_does_not_answer_has_changed_nothing(self):
         code, printed = self.types("globex", answers=[EOFError()])
         self.assertEqual((code, printed[-2:]), (1, ITS_OWN))
-        with contextlib.suppress(KeyboardInterrupt):
-            self.assertNotEqual(self.types("globex", answers=[KeyboardInterrupt()])[0], 0)
+        with self.person(KeyboardInterrupt()), contextlib.chdir(self.tmp), \
+                contextlib.redirect_stdout(self.screen), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(cli.main(["hermes", "install", "globex"]), 130)
+        self.assertEqual(err.getvalue(), "\njobos: ended by Ctrl-C, before it was done.\n")
         self.assertEqual(self.stands(), self.before)
 
 

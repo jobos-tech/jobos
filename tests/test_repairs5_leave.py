@@ -290,9 +290,9 @@ class BesideARecorder(Leaving):
                 raise KeyboardInterrupt     # at the first look of the wait
             return real(dirs)
 
-        with mock.patch.object(client_run, "unsent", unsent), \
-                self.assertRaises(KeyboardInterrupt):
-            self.client("leave")
+        with mock.patch.object(client_run, "unsent", unsent):
+            code, _, err = self.client("leave")
+        self.assertEqual((code, err), (130, "\njobos: ended by Ctrl-C, before it was done.\n"))
         self.assertEqual(paused, [False, True])
         self.assertFalse(self.flag.exists())
         self.assertEqual(pairing.load(self.client_dirs), self.known)

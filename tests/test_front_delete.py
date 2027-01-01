@@ -683,9 +683,9 @@ class InBetween(Case):
         self.assertIn(REST + "\n" + self.command_for(1000, 1011), err)
 
     def test_before_anything_is_deleted_there_is_no_rest(self):
-        with mock.patch("jobos.server.cli._deletion", side_effect=KeyboardInterrupt), \
-                self.assertRaises(KeyboardInterrupt):
-            self.deletes("--app", "signal", "--yes")
+        with mock.patch("jobos.server.cli._deletion", side_effect=KeyboardInterrupt):
+            status, _, err = self.deletes("--app", "signal", "--yes")
+        self.assertEqual((status, err), (130, "\njobos: ended by Ctrl-C, before it was done.\n"))
 
     def test_what_could_not_be_removed_yet_is_said(self):
         real = self.deletions.by_owner

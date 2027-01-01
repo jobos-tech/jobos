@@ -369,9 +369,10 @@ class Saving(Case):
 
     def test_nothing_stays_of_a_copy_that_was_cut_off(self):
         number, real = self.ready(60, 120), shutil.copyfileobj
-        for error, said in ((OSError(28, "No space left on device"),
-                             f"jobos: {self.NAME}.txt cannot be written: No space left on "
-                             "device\n"), (KeyboardInterrupt(), None)):
+        for error, status, said in (
+                (OSError(28, "No space left on device"), 1,
+                 f"jobos: {self.NAME}.txt cannot be written: No space left on device\n"),
+                (KeyboardInterrupt(), 130, "\njobos: ended by Ctrl-C, before it was done.\n")):
             calls = []
 
             def copied(source, out, *more):
@@ -382,11 +383,7 @@ class Saving(Case):
 
             with self.subTest(error=error), \
                     mock.patch.object(downloads_cli.shutil, "copyfileobj", copied):
-                if said:
-                    self.assertEqual(self.saves(number), (1, "", said))
-                else:
-                    with self.assertRaises(KeyboardInterrupt):
-                        self.saves(number)
+                self.assertEqual(self.saves(number), (status, "", said))
                 self.assertEqual((len(calls), self.there()), (2, {}))
 
     def test_what_cannot_be_saved(self):
