@@ -130,11 +130,11 @@ It asks for a code that is not for you to read ([More computers](setup.md#more-c
 ## 6. Have the person see that it records
 
 1. `jobos client status` says `The recorder is recording the screen and the sound.` If it says
-   anything else, tell the person what, and go on once it records.
-2. The first recording has twenty seconds and is delivered shortly after. A minute after the end of
-   the setup, run `jobos server frame acme -o screen.jpg` on the computer that has the server, in
-   the person's home directory, where they find the picture. `acme` is the job's short name, which
-   the setup printed. This saves a picture of the recorded screen, and prints the name of the file
+   anything else, tell the person what, and go on once it records. Two recordings that are "still to
+   be delivered" are those of this moment, and nothing to wait for.
+2. A minute after the end of the setup, run `jobos server frame acme -o screen.jpg` on the computer
+   that has the server, in the person's home directory. `acme` is the job's short name, which the
+   setup printed. This saves a picture of the recorded screen there, and prints the name of the file
    and the time of the picture. If nothing is recorded yet, run it again five minutes later.
 3. Do not open the file. Give the person its full path and that time, and ask them to open it. They
    should see their own screen as it was then. Wait until they say that they do.
