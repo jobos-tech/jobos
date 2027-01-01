@@ -564,8 +564,21 @@ def _own(path: str, sha256: str, work: Path) -> Path:
     return copy
 
 
+class _Warnings(logging.Handler):
+    """What an engine says in its log while it hears. The process that hears has no log of its own,
+    so the server writes these sentences into its log."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.WARNING)
+        self.sentences: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.sentences.append(record.getMessage())
+
+
 def make(task: dict, engine=None) -> dict:
-    """The words of one segment, as `hearing.Heard.write` keeps them.
+    """The words of one segment, as `hearing.Heard.write` keeps them, and the `warnings` of the
+    engine for the server's log where there are any.
 
     `task` names the `path` of the segment and its `sha256`, the server's `settings` and a
     directory to `work` in. The engine is the one the settings choose, unless one is given.
@@ -579,15 +592,20 @@ def make(task: dict, engine=None) -> dict:
     own = _own(task["path"], task["sha256"], work)
     sound = split(own, work, *tools(settings))
     language, words = engines.language(settings), engines.words(settings)
-    heard = {}
-    for side in SIDES:
-        said = engines.pieces(engine.transcribe(sound[side], language, words),
-                              f"The engine {engine.name}")
-        heard[side] = audible(said, sound[side])
+    heard, warnings = {}, _Warnings()
+    engines.log.addHandler(warnings)
+    try:
+        for side in SIDES:
+            said = engines.pieces(engine.transcribe(sound[side], language, words),
+                                  f"The engine {engine.name}")
+            heard[side] = audible(said, sound[side])
+    finally:
+        engines.log.removeHandler(warnings)
     with wave.open(str(sound["far"]), "rb") as far:
         seconds = far.getnframes() / far.getframerate()
-    return {"turns": turns(heard, 0), "seconds": seconds, "engine": engine.name,
+    made = {"turns": turns(heard, 0), "seconds": seconds, "engine": engine.name,
             "model": engine.model, "language": language}
+    return made | ({"warnings": warnings.sentences} if warnings.sentences else {})
 
 
 # The child process
@@ -1038,6 +1056,8 @@ class Maker:
         outcome = outcome if isinstance(outcome, dict) else {}
         words = files.read_json(work / "words.json", default=None)
         if status == 0 and outcome.get("ok") and words is not None:
+            for sentence in dict.fromkeys(words.get("warnings", ())):
+                self._say(sentence, logging.WARNING)
             self._say(f"made in {int(time.monotonic() - self.started)} s"
                       if self.store.heard.write(self.file, words) else GIVEN_UP)
         elif not outcome and memory.was_ended(status):

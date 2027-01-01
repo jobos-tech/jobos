@@ -990,10 +990,15 @@ class FasterWhisper:
                       or getattr(piece, "no_speech_prob", 0.0) <= self.SILENT
                       or not getattr(piece, "words", None)
                       or piece.words[0].probability >= self.UNLIKELY]
-            # Without the times of the words nobody knows what was lost.
-            for place in (_missed(samples, stretches, pieces, self.AT_ONCE)
-                          if how.get("word_timestamps") else ()):
-                pieces = self._again(model, sound, place, pieces, heard.language, told)
+            # Without the times of the words nobody knows what was lost. An error here must not cost
+            # the words that are there. Its own words can repeat what was said.
+            try:
+                for place in (_missed(samples, stretches, pieces, self.AT_ONCE)
+                              if how.get("word_timestamps") else ()):
+                    pieces = self._again(model, sound, place, pieces, heard.language, told)
+            except Exception as error:
+                log.warning("the model could not hear again what it may have left out (%s), so its "
+                            "words stand as it wrote them first", type(error).__name__)
         return pieces, stretches
 
     def _again(self, model: Any, sound: Any, place: tuple[float, float, float],

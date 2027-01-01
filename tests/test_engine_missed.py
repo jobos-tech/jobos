@@ -89,6 +89,8 @@ class Missed(unittest.TestCase):
     def detected(self, samples, options):
         self.looked.append((len(samples) / RATE, options))
         found = self.speech if options["min_silence_duration_ms"] == 2000 else self.voices
+        if isinstance(found, Exception):
+            raise found
         return [{"start": round(start * RATE), "end": round(end * RATE)} for start, end in found]
 
     def heard(self, samples, **options):
@@ -100,6 +102,8 @@ class Missed(unittest.TestCase):
         def one_by_one():
             for one in pieces:
                 self.given += 1
+                if isinstance(one, Exception):
+                    raise one
                 yield one
         return one_by_one(), types.SimpleNamespace(language="de")
 
@@ -209,6 +213,36 @@ class Missed(unittest.TestCase):
                           types.SimpleNamespace(start=33, end=40, text=" Last year.", seek=2960)]]
         self.assertEqual(self.engine.brief(bytes(2 * 50 * RATE)), "Need the file? Last year.")
         self.assertEqual((len(self.calls), len(self.looked)), (1, 1))
+
+    def test_an_error_there_leaves_the_words_that_were_heard_first(self):
+        """Be it in the finer look for voices, in a further hearing, or because a release of the
+        package gives a piece without what is asked of it. What was found in an earlier place stays.
+        The log names the kind of the error alone: its own words can repeat what was said."""
+        first = [ASKED, piece((24, 29.6, "I")), LAST]
+        before = self.texts(first)
+        error = RuntimeError("no room for: I will send it on Thursday")
+        lacks = evenly(0.6, 5.5, SAID)
+        del lacks.compression_ratio
+        between = evenly(33, 54, " ".join(["Last year we had three."] * 5), window=29.6)
+        two = [ASKED, piece((24, 29.6, "I")), between, piece((54, 59.1, "And"), window=29.6),
+               evenly(60, 66, "Until then it stays as it is.", window=59.1)]
+        found = twice(evenly(0.6, 5.5, SAID), follows=evenly(9, 30, between.text))
+        for voices, hears, words, kind in (
+                (error, [first], before, "RuntimeError"),
+                (self.voices, [first, [error]], before, "RuntimeError"),
+                (self.voices, [first, twice(evenly(0.6, 5.5, SAID))[0], [error]], before,
+                 "RuntimeError"),
+                (self.voices, [first, [lacks]], before, "AttributeError"),
+                ([(10, 80)], [two, *found, [error]],
+                 [QUESTION, SAID, between.text.strip(), "And", "Until then it stays as it is."],
+                 "RuntimeError")):
+            with self.subTest(kind=kind, hears=len(hears)):
+                self.voices = voices
+                with self.assertLogs("jobos.server.engines", "WARNING") as logged:
+                    self.assertEqual(self.texts(*hears), words)
+                self.assertEqual([record.getMessage() for record in logged.records], [
+                    f"the model could not hear again what it may have left out ({kind}), so its "
+                    "words stand as it wrote them first"])
 
     # What counts of what the model writes there
 

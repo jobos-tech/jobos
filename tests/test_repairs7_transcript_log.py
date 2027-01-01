@@ -78,14 +78,15 @@ class TheLog(unittest.TestCase):
             {"start": T0, "end": T0 + periods * P, "sound": "0" * 16}])["added"]
         return identifier
 
-    def ends(self, status=0, words=SAID, **outcome):
+    def ends(self, status=0, words=SAID, warnings=None, **outcome):
         """Let the child that runs end, with what it left in its working directory."""
         [work] = (self.tmp / "state" / "transcribe").iterdir()
         if outcome:
             files.write_json(work / "outcome.json", outcome)
         files.write_json(work / "words.json", {
             "turns": [{"start": 0.0, "end": 2.0, "side": "them", "text": words}],
-            "seconds": 300.0, "engine": "command", "model": None, "language": None})
+            "seconds": 300.0, "engine": "command", "model": None, "language": None,
+            **({"warnings": warnings} if warnings else {})})
         self.children[-1].returncode = status
 
     def lines(self, *steps):
@@ -125,6 +126,17 @@ class TheLog(unittest.TestCase):
         self.ends(ok=True)
         self.assertEqual(self.lines(self.maker.tend),
                          [("INFO", self.about(identifier, 1) + "made in 0 s")])
+        self.assertEqual(self.state(identifier), ("ready", None))
+
+    def test_what_the_engine_warned_of_is_said_once_of_the_file_that_was_heard(self):
+        """The two sides of a file can have the same."""
+        identifier = self.meeting()
+        self.maker.tend()
+        self.ends(ok=True, warnings=["one thing", "another", "one thing"])
+        about = self.about(identifier)
+        self.assertEqual(self.lines(self.maker.tend), [
+            ("WARNING", about + "one thing"), ("WARNING", about + "another"),
+            ("INFO", about + "made in 0 s")])
         self.assertEqual(self.state(identifier), ("ready", None))
 
     def test_no_line_holds_a_word_of_the_transcript(self):

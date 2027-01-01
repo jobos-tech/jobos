@@ -401,6 +401,28 @@ class Making(unittest.TestCase):
         self.assertEqual(made, {"turns": SAID, "engine": "stand-in", "model": "tiny",
                                 "language": "en"})
 
+    def test_what_the_engine_says_in_its_log_while_it_hears_goes_to_the_server(self):
+        """The process that hears has no log. What the choice of an engine says is left out: the
+        server chooses as well, and has said it."""
+        class Warns(Engine):
+            def transcribe(self, *given):
+                engines.log.warning("one thing of %s", Path(given[0]).name)
+                engines.log.info("nothing to speak of")
+                return super().transcribe(*given)
+
+        def choose(settings):
+            engines.log.warning("an engine is not known")
+            return Warns(HEARD), None
+
+        engines.log.setLevel(logging.INFO)
+        self.addCleanup(engines.log.setLevel, logging.NOTSET)
+        with mock.patch.object(engines, "choose", choose):
+            made = transcribe.make(self.task)
+        self.assertEqual(made["warnings"], ["one thing of far.wav", "one thing of near.wav"])
+        self.assertEqual(made["turns"], SAID)
+        engines.log.warning("nobody hears now")
+        self.assertEqual(len(made["warnings"]), 2)
+
     def test_without_a_language_the_engine_decides(self):
         self.task["settings"] = {}
         engine = Engine({"far": [], "near": []})
