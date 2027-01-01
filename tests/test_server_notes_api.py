@@ -556,7 +556,8 @@ class Marks(AddressCase):
     def test_a_page_key_reads_the_marks_with_the_meetings_and_not_the_text_of_the_note(self):
         """The page shows a job's meetings, so its key reads them as before. What it gets
         of a record there is the mark, the title and the note's identifier, which opens nothing
-        to it. The record has an address of its own (`tests/test_page_records.py`)."""
+        to it. The record has an address of its own (`tests/test_page_records.py`). Of a single
+        meeting it is also told whether a run was asked for a record."""
         identifier = self.meeting()
         note = self.written(self.of_meeting(identifier))
         key = self.page_key()
@@ -566,7 +567,7 @@ class Marks(AddressCase):
         self.assertEqual((meeting["record"], meeting["note"]), ("current", note["id"]))
         status, answer = self.ask("GET", f"/v1/owner/jobs/acme/meetings/{identifier}",
                                   token=key)
-        self.assertEqual((status, answer["meeting"]), (200, meeting))
+        self.assertEqual((status, answer["meeting"]), (200, {**meeting, "handed": None}))
         self.assertNotIn(note["text"], json.dumps(answer))
         self.refused((403, "page_reads"), "GET", f"{NOTES}/{note['id']}", token=key)
         self.refused((403, "page_reads"), "GET", f"{NOTES}?meeting={identifier}", token=key)
