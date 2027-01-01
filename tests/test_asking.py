@@ -33,7 +33,14 @@ SEEN = {
         "\u2192 Providers, or run `hermes setup` in a terminal.\n\nProvider said: HTTP 401: "
         "Incorrect API key provided: sk-stand.",
         "ChatGPT rejected your sign-in, so the model can't be reached. Sign in again: "
-        "`hermes auth add openai-codex --type oauth`."),
+        "`hermes auth add openai-codex --type oauth`.",
+        "No Codex credentials stored. Run `hermes auth add openai-codex --type oauth` to "
+        "authenticate. Run `hermes model` to re-authenticate.",
+        "No Codex credentials available. Run `hermes auth` to sign in with your ChatGPT account.",
+        "No Anthropic credentials found. Run 'hermes auth add anthropic' to sign in, or set "
+        "ANTHROPIC_TOKEN / ANTHROPIC_API_KEY.",
+        "No xAI OAuth credentials stored. Select xAI Grok OAuth (SuperGrok / Premium+) in `hermes "
+        "model`."),
     "no_credit": (
         "Billing or credits exhausted: HTTP 429: You exceeded your current quota, please check "
         "your plan and billing details.\n\nAdd credits or update billing with that provider, then "
@@ -56,9 +63,12 @@ SEEN = {
         "'gpt-9' isn't available on ChatGPT. Run /model to pick a valid model.",
         "RuntimeError: HTTP 404: The model `gpt-9` does not exist or you do not have access to "
         "it.",
-        "HTTP 404: model: gpt-9"),
+        "HTTP 404: model: gpt-9",
+        "Unknown provider 'at-home'. Check 'hermes model' for available providers, or run 'hermes "
+        "doctor' to diagnose config issues."),
     "nothing": ("something that JobOS knows nothing of", "HTTP 500: The server had an error.",
-                "I looked at the page, which answers with HTTP 404: it is gone."),
+                "I looked at the page, which answers with HTTP 404: it is gone.",
+                "The form has no field for the credentials that are stored there."),
 }
 """What Hermes Agent 1.1.2 prints where it ends without an answer, by the word that JobOS has for
 it. Each was seen with a stock one, but for the sign-in to ChatGPT, the server error and the model,

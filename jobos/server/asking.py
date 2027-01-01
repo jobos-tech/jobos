@@ -206,13 +206,14 @@ GOES_ON = (" Hermes could not be interrupted, so it may be at work on this for a
 _REASONS = (
     ("no_sign_in", re.compile(r"not connected to any AI provider|has no model provider set|"
                               r"no API keys or providers found|no usable credentials|sign in again|"
+                              r"no (?:[a-z ]{1,40} )?credentials (?:stored|found|available)|"
                               r"rejected your (?:saved )?(?:sign-in|API key)", re.IGNORECASE)),
     ("no_credit", re.compile(r"credits? exhaust|its usage limit resets|"
                              r"usage limit has been reached", re.IGNORECASE)),
     ("busy", re.compile(r"rate-limited every one|is rate-limiting requests|"
                         r"was overloaded on all|returned a server error on all|"
                         r"didn't respond in time on any", re.IGNORECASE)),
-    ("no_model", re.compile(r"'[^'\n]+' isn't available on ")),
+    ("no_model", re.compile(r"'[^'\n]+' isn't available on |Unknown provider '")),
 )
 """By what the words of Hermes are told apart when it ends without an answer, as Hermes Agent 1.1.2
 writes them. The first one that fits holds. A network that is missing is none of them: Hermes waits
