@@ -5,7 +5,8 @@
    Its words in the address are the day, the pairing that is asked and the moment, so that a link
    to a moment can be kept, and those of the chosen stretch (`stretch.js`). The last hours have no
    day in the address. They are asked for again every minute, and so is the day that runs, with the
-   words of the meeting whose transcript is shown: that one may still be going on. */
+   words of the meeting whose transcript is shown: that one may still be going on. What is deleted
+   while the page is open goes from the view as well, on every day. */
 
 import {
   SAYS, Trouble, byId, drawn, empty, fetching, make, presses, quoted, reveal, sentence
@@ -35,6 +36,10 @@ const REACH = 12 * 3600;
    A client takes the moment at which a file was closed for its end, unless the last picture lies
    more than this many seconds before it (`recording_end` of its uploader). */
 const LATE = 10;
+
+/* The server gives the files that begin in the time that is asked for. One that holds a moment
+   began no more than this many seconds before it: a period, and LATE. */
+const BEFORE = 300 + LATE;
 
 /* Where the transcript of a meeting stands, in words. */
 const STANDS = {
@@ -85,6 +90,7 @@ const state = {
   fresh: true,          /* whether nothing was asked for since the view came into sight, or no
                            answer came */
   answered: false,      /* whether a question of the minute was answered since then */
+  deleted: null,        /* the newest deletion of the job that what is shown goes by */
   clock: null,          /* whose clock the times in the view go by */
   day: null,            /* the day shown, as YYYY-MM-DD by that clock, or null: the last hours */
   start: 0,             /* the first second that is shown and the first one behind it, since 1970 */
@@ -144,7 +150,7 @@ export function init(given) {
   downloads.init({ page: page, name: nameOf, ends: stretch.ends });
   stretch.init({
     page: page, range: range, row: rowOf, client: foremost, name: nameOf, recorded: recorded,
-    meetings: overlapping, entry: entry, hear: listen, look: choose, still: still,
+    held: held, meetings: overlapping, entry: entry, hear: listen, look: choose, still: still,
     turn: function () {
       turned(true);
       state.played = null;
@@ -246,15 +252,17 @@ export function range() {
 
 /* What the server has from one moment to another: the recordings, with what is heard in them and
    the newest one of the job, and the meetings. The stretch `chosen` can reach further, and what it
-   needs is asked for with that. */
-async function asked(start, end, chosen) {
+   needs is asked for with that. What was recorded at the moment `at` is asked for too, which the
+   last hours can have left behind. */
+async function asked(start, end, chosen, at = null) {
   const job = { job: page.job().slug };
-  const first = chosen ? Math.min(start, chosen.from) : start;
+  const first = chosen && chosen.from < start ? chosen.from - BEFORE : start;
   const last = chosen ? Math.max(end, chosen.to) : end;
   const answers = await Promise.all([
     page.ask("timeline", job, { start: first, end: last, sound: 1 }),
     page.ask("meetings", job, { start: first - REACH, end: last, open: 1 })
-  ]);
+  ].concat(at === null || first <= at && at < last ? [] : page.ask("timeline", job,
+    { start: Math.floor(at) - BEFORE, end: Math.floor(at) + 1 })));
   return Promise.all(answers.map(function (answer) {
     return answer.json();
   }));
@@ -383,14 +391,19 @@ function runs() {
    bar is dragged over it is not drawn anew, and the next minute does it. The chosen moment stays.
    Where nothing was recorded until now, one is chosen as when the range is opened. The words that
    are shown of a meeting are asked for again as well: there can be more of them. A day that is over
-   is asked for again once the record that is shown is another one, or gone with a deletion. */
+   is asked for again once the record that is shown is another one or gone, and once something was
+   deleted, by a command for example: the answer names the newest deletion of the job. Then what was
+   deleted goes from the screen as well (`gone`). */
 async function again(found) {
   const first = !state.answered;
+  const less = found.deleted !== state.deleted;
   state.answered = true;
-  if (!first) {
+  if (first) {
+    state.deleted = found.deleted;
+  } else {
     downloads.again();
   }
-  if (first || !runs() && !await record.again()) {
+  if (first || !runs() && !less && !await record.again()) {
     return;
   }
   if (state.fresh) {
@@ -403,7 +416,8 @@ async function again(found) {
   const now = state.day === null ? lastHours() : { start: state.start, end: state.end };
   let answer;
   try {
-    answer = await asked(now.start, now.end, stretch.chosen());
+    answer = await asked(now.start, now.end, stretch.chosen(),
+      !less ? null : state.played ? state.played.start : state.at);
   } catch (trouble) {
     if (turn === turnOf.day) {
       missed(trouble);
@@ -413,8 +427,11 @@ async function again(found) {
   if (turn === turnOf.day && !stretch.dragging()) {
     const bare = !state.known.stretches.length;
     const heard = state.heard;
-    Object.assign(state, now);
+    Object.assign(state, now, { deleted: found.deleted });
     taken(found.clients, answer);
+    if (less) {
+      gone();
+    }
     if (bare && state.at === null) {
       await newest();
     } else if (heard !== null && heard === state.heard) {
@@ -432,6 +449,18 @@ function missed(trouble) {
     state.drawn = "";
     page.say(sentence(trouble));
   }
+}
+
+/* Something was deleted. Where no recording has the picture on the screen any more, or the one that
+   is played, the moment is chosen once more, so the view says what it says at every moment without
+   a picture. What a recording still has is let be, and not asked for again. */
+function gone() {
+  const film = state.played;
+  if (film ? !held(film.client, film.start)
+    : state.pictured === turnOf.screen && !held(state.client, state.at)) {
+    still(true);
+  }
+  stretch.gone();
 }
 
 /* Draw what the server answered of the stretch that is shown, for these pairings. Where that is
@@ -455,7 +484,8 @@ function taken(clients, found) {
   own.forEach(function (one) {
     state.clients[one.id] = one;
   });
-  state.known = { stretches: found[0].stretches, meetings: found[1].meetings };
+  state.known = { stretches: found[0].stretches.concat(found[2] ? found[2].stretches : []),
+                  meetings: found[1].meetings };
   const stretches = found[0].stretches.filter(function (one) {
     return one.end > state.start && one.start < state.end;
   });
@@ -658,12 +688,23 @@ function recordings(client) {
   });
 }
 
+/* What was recorded there between two moments. */
+function between(client, from, to) {
+  return recordings(client).filter(function (one) {
+    return one.start < to && from < one.end;
+  });
+}
+
+/* Whether anything was, or without `to` at the moment `from`. A moment has three digits behind the
+   point at most. */
+function held(client, from, to = from + 0.001) {
+  return between(client, from, to).length > 0;
+}
+
 /* The pairings of the bar of `client` that recorded between two moments, the earliest first. Where
    none did it is the one that the bar goes by. */
 function recorded(client, from, to) {
-  const found = recordings(client).filter(function (one) {
-    return one.start < to && from < one.end;
-  }).map(function (one) {
+  const found = between(client, from, to).map(function (one) {
     return one.client;
   });
   return found.length ? Array.from(new Set(found)) : [barOf(client)];
@@ -1219,8 +1260,9 @@ function rested() {
    that a key chose the moment, which may move on at once then. Where the moment has no picture, the
    second before is chosen, `back` times at most. While the stretch that holds the moment is
    watched, the player goes there, and at once where the moment lies in the file that it has. Why
-   there is no picture is brought into sight, but not where the page chose the moment by itself. */
-async function choose(named, at, held, back = 0, offered = false) {
+   there is no picture is brought into sight, but not where the page chose the moment by itself, or
+   asks by itself once more (`calm`). */
+async function choose(named, at, held, back = 0, offered = false, calm = offered) {
   const trouble = byId("trouble");
   const watched = stretch.watches(named, Number(at));
   const turn = turned(watched);
@@ -1268,7 +1310,7 @@ async function choose(named, at, held, back = 0, offered = false) {
     }
     page.player.still(null);
     trouble.textContent = sentence(found);
-    if (!offered) {
+    if (!calm) {
       reveal(trouble);
     }
     return;
@@ -1313,14 +1355,15 @@ async function enlarged(event) {
 }
 
 /* Show the picture of the chosen moment in the place of what is watched. The moment is the one that
-   it was, so the list of the words stays where a person has it. */
-function still() {
+   it was, so the list of the words stays where a person has it. With `calm` the page does this by
+   itself, and stays where it is as well. */
+function still(calm = false) {
   if (state.at === null) {
     turned();
   } else {
     const list = byId("turns");
     const top = list.scrollTop;
-    choose(state.client, state.written, false, 0, state.offered);
+    choose(state.client, state.written, false, 0, state.offered, calm || state.offered);
     list.scrollTop = top;
   }
 }

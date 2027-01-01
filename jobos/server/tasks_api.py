@@ -173,6 +173,8 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
                              "as": "chat"}
             if store.autopilot.is_on(job):      # the page then has a view of it
                 beside["autopilot"] = {"needs": store.autopilot.needs(job)}
+            if handler.of_page and (newest := store.newest_deletion(job)) is not None:
+                beside["deleted"] = newest      # by which it takes down what it still shows of that
             return 200, {"tasks": found, **beside}
         match = _TASK.fullmatch(path)
         if match:

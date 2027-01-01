@@ -76,6 +76,7 @@ const state = {
   first: 0,             /* where it began and ended when it was chosen. It can grow as far again,
                            also where the range ends before that */
   last: 0,
+  held: false,          /* whether something was recorded in it then */
   press: null,          /* the press on a bar that can become a drag: its bar and pointer, where it
                            began, and the stretch that it marks once it is a drag */
   dragged: false,       /* whether a drag has just ended, whose click is none */
@@ -85,7 +86,8 @@ const state = {
   search: null,         /* the link in the panel to the search of the stretch */
   download: null,       /* the button that asks for a file of it. A page that only reads has none */
   frames: [],           /* the places of the pictures: the button, the picture or the word in its
-                           place, the time under it, and the moment that it is of */
+                           place, and which of the two that is, the time under it, and the moment
+                           that it is of */
   asks: new AbortController(),   /* what gives up the requests for them */
   watched: null         /* while the stretch is watched, how far that has come (`begun`) */
 };
@@ -97,11 +99,13 @@ const state = {
    client()              the pairing by whose bar a stretch goes where none is chosen, or nothing
    name(client)          what its computer is called
    recorded(client, from, to)   the pairings of that bar that recorded between two moments
+   held(client, from, to)       whether anything was recorded there, or without `to` at a moment
    meetings(stretch)     the meetings of the bar that overlap a stretch
    entry(meeting, pressed)      a button that says of a meeting what the list says of it
    hear(meeting, stretch)       show the transcript of a meeting of the stretch
    look(client, at)      choose a moment of a bar
-   still()               show the picture of the chosen moment in the place of a recording
+   still(calm)           show the picture of the chosen moment in the place of a recording. With
+                         `calm` nobody has asked for that, and the page does not move
    turn()                have the screen for what is watched. Gives the signal that ends the
                          requests for it once something else is to be there
    moved(client, at)     the player has come to that second of a recording of the pairing
@@ -122,7 +126,7 @@ export function init(given) {
   });
   state.frames = Array.from({ length: PICTURES }, function () {
     const one = { button: make("button", ""), place: make("span", "place"),
-                  when: make("span", "when"), at: 0 };
+                  when: make("span", "when"), at: 0, has: false };
     one.button.type = "button";
     joined(one.button, [one.place, one.when]);
     one.button.addEventListener("click", function () {
@@ -182,6 +186,7 @@ function choose(stretch) {
 function become(stretch) {
   const watched = state.watched;
   state.chosen = stretch;
+  state.held = stretch !== null && view.held(stretch.clients[0], stretch.from, stretch.to);
   downloads.chosen(stretch);
   if (watched) {
     unwatched();
@@ -226,6 +231,31 @@ function between(client, from, to) {
 export function quiet() {
   state.press = null;
   become(null);
+}
+
+/* Something was deleted. The stretch is taken back where nothing is left of what was recorded in
+   it, but not one in which nothing was before: a person can choose any time. Of another one those
+   pictures go, and the file that is watched, that no recording has any more. What is left is let
+   be, and not asked for again. */
+export function gone() {
+  const stretch = state.chosen;
+  if (!stretch) {
+    return;
+  }
+  const client = stretch.clients[0];
+  const all = state.held && !view.held(client, stretch.from, stretch.to);
+  const file = state.watched && state.watched.here;
+  if (file && !view.held(file.client, file.start)) {
+    unwatched();
+    view.still(true);
+  }
+  if (all) {
+    close();
+    return;
+  }
+  filled(state.frames.filter(function (one) {
+    return one.has && !view.held(client, one.at);
+  }), stretch.clients, state.asks.signal);
 }
 
 /* Take the stretch back. Where the keyboard's place is in its panel it goes to its bar. */
@@ -384,6 +414,7 @@ function pictured() {
   state.asks = new AbortController();
   state.frames.forEach(function (one, number) {
     empty(one.place);
+    one.has = false;
     if (stretch) {
       one.at = Math.floor(stretch.from + (number + 0.5) * (stretch.to - stretch.from) / PICTURES);
       put(one.when, clock.time(one.at));
@@ -409,11 +440,13 @@ async function content(answer, kind) {
   }
 }
 
-/* Get the pictures of the places that wait, one after the other, until none does. */
+/* Get the pictures of the places that wait, one after the other, until none does. What stands in a
+   place stays there until then. */
 async function filled(waiting, clients, signal) {
   while (waiting.length && !signal.aborted) {
     const one = waiting.shift();
     let shown;
+    let has = true;
     try {
       const blob = await content(await view.page.ask("frame", { job: view.page.job().slug },
         { at: one.at, client: clients, width: WIDE }, signal), "blob");
@@ -424,12 +457,14 @@ async function filled(waiting, clients, signal) {
       });
       shown.src = URL.createObjectURL(blob);
     } catch (found) {
+      has = false;
       shown = make("span", "", found.error === "no_picture"
         && (found.answer.coming || clock.ago(one.at) < COMES)
         ? "not here yet" : WHY[found.error] || sentence(found));
     }
     if (!signal.aborted) {
-      one.place.appendChild(shown);
+      one.place.replaceChildren(shown);
+      one.has = has;
       /* A sentence can need more room than a picture. */
       view.page.player.fit();
     }

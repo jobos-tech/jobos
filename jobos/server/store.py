@@ -1324,6 +1324,11 @@ class Store:
                  **{key: json.loads(row[key]) if row[key] is not None else None
                     for key in ("clients", "day_notes", "removed")}} for row in rows]
 
+    def newest_deletion(self, job: str) -> int | None:
+        """The number of the newest deletion of a job, None where there is none. What it takes is
+        gone from the records once it has its number."""
+        return self._one("SELECT MAX(number) FROM deletions WHERE job = ?", (job,))[0]
+
     def deletion_work(self, number: int) -> list[dict]:
         """What is left of the work of a deletion, in the order in which it is done."""
         rows = self._all("SELECT id, kind, client, what FROM deletion_work WHERE deletion = ? "
