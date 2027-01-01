@@ -33,8 +33,8 @@ no transcript. Of what JobOS keeps, read only what the commands below print.
    - Linux with Wayland: Debian 13 with GNOME 48, Ubuntu 26.04 and 24.04, and KDE Plasma 6.3
    - Windows: Windows 11, without a graphics chip and with one of NVIDIA, and Windows 10 22H2
    - macOS 15 or later: macOS 27.2 and 27.3 on Apple silicon
-3. Find out how much room is free on the disk of the person's home directory, and tell them. Eight
-   hours of a Linux desktop can be 3 gigabytes of video, and with less than 5 free JobOS takes none.
+3. Find out how much room is free on the disk of the person's home directory, and tell them. JobOS
+   needs 6.5 GB, on a Mac 8, and takes no recording with less than 5 free. Eight hours can be 3 GB.
 4. Find out whether there is a `jobos` command already. If `jobos --version` answers, run `jobos
    client status` and tell the person first whether this computer is being recorded now, and for
    which job. Then stop and ask what they want: the guide says how to [bring JobOS up to
@@ -75,9 +75,9 @@ missing in what you have read, your reader has cut the file: fetch it whole, wit
 - Windows, in PowerShell:
   `irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex`
 
-This records nothing. A comment at the top of each script says what it does, and that it installs uv
-first where the computer lacks it. Tell the person so before you run it, and that your program may
-ask them and call the line dangerous, because it runs a script from the web. The answer is theirs.
+This records nothing. Each script says at its top what it does, and what it installs first if
+missing: uv, and on some Windows computers Python. Tell the person so before, and that your program
+may ask them and call the line dangerous: it runs a script from the web. The answer is theirs.
 
 The script ends with the command that sets the computer up: do not run it yet. If it names `jobos`
 by its full path, your shell does not find the name. Use that path in the commands below.
@@ -114,8 +114,9 @@ share the screen, without naming JobOS. Tell them to press Share and nothing els
 is chosen already, and a click on it undoes that. Of several they choose those to record. macOS asks
 [for the microphone and for the screen](../helpers/macos/README.md#permissions). The command waits
 for the answer: let it run for ten minutes. After a no, or no answer, run `jobos client allow` once
-the person wants to be asked again. On macOS it does not wait without a terminal, and says what to
-answer. Then macOS asks for notifications at the top right: the mouse on it, Options, then Allow.
+the person wants it. That asks again, and on a Mac after a Deny it opens the list in which they turn
+JobOS on. On macOS it does not wait without a terminal, and says what to answer. Then macOS asks for
+notifications at the top right: the mouse on it, Options, then Allow.
 
 If they want the words read, run `jobos words install` next, for one of the two with `screens` or
 `calls` behind it. If it names a line with `winget`, the person runs it, because Windows asks for
@@ -156,5 +157,4 @@ Tell the person this, and that they type it in a terminal and how they open one.
 - Hermes can also write the record of each meeting and of each day by itself. For each its model
   reads the whole transcript, which counts toward the person's plan or key, and Hermes has to run in
   the background. Tell them so and ask. After a yes run `jobos hermes install acme --records on
-  --evening 18:30`. It gives Hermes the recordings too, and where Hermes does not run yet, it names
-  the command that starts it.
+  --evening 18:30`. It gives Hermes the recordings too, and says what starts it if it does not run.
