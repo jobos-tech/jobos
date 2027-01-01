@@ -242,11 +242,19 @@ meeting, suggested three replies in one call with the screen beside them, worked
 handed to it ([What was tried](autopilot.md#what-was-tried)), and wrote the records of two calls and
 of a day by itself. A question on the server's page was not tried there with a model.
 
-On macOS 27.3.1 a stock Hermes was given JobOS and ran in the background after the yes to the
-records. No account was signed in for it, so no model has answered there.
+On macOS 27.3.1 the setup installed a stock Hermes and gave it the job, and Hermes ran in the
+background after the yes to the records. With a program in the place of the model it answered on the
+server's page there and worked tasks that were handed to it. No model of a provider has answered in
+Hermes on a Mac.
 
-Not tried: a message that Hermes sends through a real messenger, Hermes's Desktop and Web
-applications, and more than a few questions to a model of another maker.
+Three of Claude's models suggested replies on Debian 13, with a key: each was asked 11 times, in a
+new chat, what to say to a question whose answer stood in the calls of that day. Opus 5.6 and Sonnet
+5.6 were right each time, after 4 to 20 seconds. Haiku 5.5 was right nine times. In the other two
+the recognizer had misheard a word of the question, and Haiku looked for the word as it was written
+down and found nothing. Its records of four meetings and of a day were true to the transcripts.
+
+Not tried: a message that Hermes sends through a real messenger, and Hermes's Desktop and Web
+applications.
 
 ### Signing the agent in to your plan
 
@@ -408,9 +416,15 @@ words before a question, with nine invented meetings: three questions about what
 changed, each behind one about the older meeting, in two chats. Each was answered with what was said
 last and with what had been said before. All 21 moments in these twelve answers were links, nine of
 them with words in the place of the time. The small model `gpt-6-luna` answered as fast, and in a
-terminal it gave what the later meeting had said in nine of nine such questions. On Windows 11, with
-a program in the place of the provider, the first answer took 51 seconds and the later ones 5 to 12.
-Not tried: macOS, a sign-in to a plan, and a question about a message or a reply.
+terminal it gave what the later meeting had said in nine of nine such questions.
+
+On Windows 11 and on macOS 27.3.1 a program stood in the place of the provider. While the gateway
+ran, a question reached it about a second after the press on Windows and half a second after it on
+the Mac, and Stop ended the work there within a second. The first question after a start of Windows
+needed 10 to 22 seconds for that. Where no gateway ran, the first answer took 51 seconds on Windows
+and 6 to 12 on the Mac.
+
+Not tried: a sign-in to a plan, and a question about a message or a reply.
 
 ### What the agent knows and remembers
 
@@ -444,12 +458,15 @@ the agent loads the skill `jobos:reply` before it writes a reply to a colleague.
 it and the one that pauses the recording, and that you do there what JobOS refuses to an agent, such
 as setting [how you write](job.md#what-you-set-for-a-job) or saying [yes to a step of the
 autopilot](autopilot.md#what-it-asks-and-your-yes). A run that Hermes begins by the clock is not
-told these two. Where JobOS sends you the replies, eight sentences stand in the place of the two on
-a task and a reply: what such a message is, that your answer in this chat can be about one, that a
-number alone asks to read that reply, which skill a reply is written by, that the agent stores what
-you want and does not write the new reply out, how it begins when you say "let's do 16", that it
-looks up then what is recorded, and that a colleague wrote what stands in quotation marks. No other
-note is put there, and no statement. The agent finds them with `jobos_recall` when it needs them.
+told these two. A chat on that page and one in [the bot](telegram.md) are told others in their
+place: how an answer is shown there, what counts where two meetings differ, when a thing counts as
+finished, and what you alone can do, with the place for it. Where JobOS sends you the replies, eight
+sentences stand in the place of the two on a task and a reply: what such a message is, that your
+answer in this chat can be about one, that a number alone asks to read that reply, which skill a
+reply is written by, that the agent stores what you want and does not write the new reply out, how
+it begins when you say "let's do 16", that it looks up then what is recorded, and that a colleague
+wrote what stands in quotation marks. No other note is put there, and no statement. The agent finds
+them with `jobos_recall` when it needs them.
 
 The model takes the date from the line with which Hermes begins a conversation, and a conversation
 can go on past midnight. So `jobos_timeline` and `jobos_meetings` say in their answers which day it
@@ -508,11 +525,12 @@ Hermes sends you a message about it: what the meeting was about, what was decide
 do, what others are to do and what stayed open, in a few short lines. The record itself begins with
 what the meeting was about and what came of it. Then come the tasks with who is to do each, what was
 decided, what stayed open and the rest, and a meeting that was several calls has such a part for
-each. It is kept with the job's other notes on the JobOS server, and the server's page shows it over
-the [transcript of the meeting](page.md#the-picture-the-sound-and-the-transcript), as it shows the
-record of a day under [Work](page.md#work). The message goes to the place that you name and to no
-other. The day's record goes there as well, where a [daily pass](#the-daily-pass) is set, and so do
-the [replies](#replies-that-come-by-themselves) where they are on without a chat of their own.
+each, where two minutes or more lay between them. It is kept with the job's other notes on the JobOS
+server, and the server's page shows it over the [transcript of the
+meeting](page.md#the-picture-the-sound-and-the-transcript), as it shows the record of a day under
+[Work](page.md#work). The message goes to the place that you name and to no other. The day's record
+goes there as well, where a [daily pass](#the-daily-pass) is set, and so do the
+[replies](#replies-that-come-by-themselves) where they are on without a chat of their own.
 
 Nothing of this happens until you have said so. At a terminal, `jobos hermes install acme` asks you
 once whether the agent writes the records by itself: that of each meeting, and that of each day at
@@ -1246,9 +1264,10 @@ one had Hermes's own in 26 sessions with OpenAI's API and in 6 with a Claude pla
 were written by hand in the form of the plugin's, the command set aside one that was none, left a
 directory of such a name where it was, and printed each of the sentences above by the clock of the
 computer. A server took in 5,000 such files within half a minute of its start, answered while they
-waited, and ended within a second while most of them still waited. Not tried: this count with
-another provider or with a plan that you signed in to, a server that runs for days beside an agent,
-and anything on macOS or Windows.
+waited, and ended within a second while most of them still waited. On Windows 11 the view counted
+five requests to a program in the place of the model. Not tried: this count with another provider or
+with a plan that you signed in to, a server that runs for days beside an agent, and anything on
+macOS.
 
 ## Giving another agent the recordings
 
@@ -1274,6 +1293,19 @@ Start a new session of Claude Code. `/mcp` in it shows whether JobOS is connecte
 
 `jobos connect` alone shows which of these agents are on this computer and which jobs are entered in
 them. `jobos connect acme` lets you choose the agent in a terminal.
+
+An agent can ask you before it uses a tool. Claude Code starts in its auto mode, in which a model of
+its own judges each call and you are asked nothing. In its manual mode it asks before each tool, and
+"don't ask again" holds for that one tool in that one folder. To say yes once for all seventeen,
+those that write something among them, put this into `~/.claude/settings.json`, or the name into the
+`allow` that is there:
+
+```
+{"permissions": {"allow": ["mcp__jobos-acme"]}}
+```
+
+`claude -p` asks nothing and uses no tool that is not allowed there or named behind
+`--allowedTools`.
 
 On a Windows with [Smart App Control](install.md#smart-app-control) on, an agent hands JobOS a text
 from a chat, a call or a page by these tools. Where it has to use a command for that, it runs the
@@ -1348,7 +1380,7 @@ Whether an agent shows them is up to the agent. This is what the makers' documen
 
 | Agent | The three requests |
 |---|---|
-| Claude Code | shown when you type `/`; `/mcp__jobos-acme__standup` and `/mcp__jobos-acme__day yesterday` run them too. A day of several words needs quotes, as in `/mcp__jobos-acme__day "last Friday"`, or only its first word arrives |
+| Claude Code | shown when you type `/`, as `/jobos-acme:standup`; `/mcp__jobos-acme__standup` and `/mcp__jobos-acme__day yesterday` run them too. The name that is shown takes no day behind it. A day of several words needs quotes, as in `/mcp__jobos-acme__day "last Friday"`, or only its first word arrives |
 | the Claude application | supported; where it shows them is not said |
 | Codex | not shown |
 | Cursor | supported; where it shows them is not said |
@@ -1425,15 +1457,21 @@ Five things are not as with the plugin in Hermes:
 The program speaks five revisions of the protocol: 2026-07-28, 2025-11-25, 2025-06-18, 2025-03-26
 and 2024-11-05. [ARCHITECTURE.md](../ARCHITECTURE.md#other-agents) says how it is built.
 
-It was tried on Debian 13 with Xfce, and not on macOS or Windows. Hermes Agent 1.1.1 used the seven
-tools that there were then through the program. Claude Code 2.1.358, Codex 0.180.0 and Gemini CLI
-0.74.1 were installed as their makers say and not signed in: `jobos connect` entered a job into
-each, each started the program from its entry and had the eleven tools of that day, and `jobos
-disconnect` took the entries out. No model of theirs was asked, so what these agents do with the
-tools in a chat is not known. No model at all has used `jobos_activity`, `jobos_search`,
-`jobos_said`, `jobos_add_statements`, `jobos_work`, `jobos_name_work`, `jobos_tasks` or
-`jobos_settle` through the program. The entries for the Claude application, Cursor and VS Code are
-made as their makers' documentation says, and have not been tried.
+**What was tried.** Claude Code 2.1.358 with Claude's models, on Debian 13 with Xfce, on macOS
+27.3.1 and on Windows 11 with Smart App Control on. Each question went to `claude -p`, which takes
+one and ends. Sonnet 5.6, and on the Mac Opus 5.6, answered all eleven questions about the
+recordings rightly, in 6 to 30 seconds and for 3 to 22 cents each: what was agreed in a call, what
+was done in a stretch of a day, and what stood on the screen at a given second. None of those on
+Debian named JobOS, and the model found the tools by itself. The three requests gave what was
+recorded there, and a fact was kept when that was asked for. The small Haiku 5.5 found one of two
+things: it looked for what had been said in a call among the words on the screens. What Claude Code
+asks you in its own window was seen with a program in the place of the model.
+
+Codex 0.180.0 and Gemini CLI 0.74.1 were installed on Debian as their makers say, and not signed in:
+`jobos connect` entered a job into each, each started the program from its entry and had its tools,
+and `jobos disconnect` took the entries out. No model of theirs was asked. Not tried with any model:
+a reply to a colleague and the names of a day's work. The entries for the Claude application, Cursor
+and VS Code are made as their makers' documentation says, and have not been tried.
 
 ## What your agents have read
 
