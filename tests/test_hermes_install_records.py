@@ -704,6 +704,13 @@ class Terminal(Records):
         self.assertNotIn("evening", self.set_to())
         self.assertEqual(len(self.at_a_terminal()), 2)
 
+    def test_behind_the_answer_it_says_how_long_hermes_takes(self):
+        """Each setting is a start of Hermes. On Windows nothing moved on the screen for a minute
+        and a half after the yes, which looks like a command that hangs."""
+        said = self.at_a_terminal(answers=[""])
+        self.assertTrue(said[said.index(hermes.TAKES_LONG) + 1].startswith("The Hermes agent at "))
+        self.assertNotIn(hermes.TAKES_LONG, self.at_a_terminal(), "nothing was asked")
+
     def test_without_a_terminal_nothing_is_asked_and_nothing_is_turned_on(self):
         """Without a terminal at either end. The question would go into a file, and the command
         would wait for its answer."""

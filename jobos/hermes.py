@@ -86,6 +86,10 @@ Agent 1.1.0 was seen to store `off` and `no` as false, `on` as true and `none` a
 The other words are of the same kind and are here to be safe: a name that is written in
 quotes is read rightly whether or not Hermes would have changed it."""
 
+TAKES_LONG = "JobOS sets this in Hermes now. That can take two minutes."
+"""Said once a person has answered a question of the install. Each setting is a start of Hermes, of
+which one takes 4 to 20 seconds on Windows, and there are about twelve."""
+
 EVENING = "18:30"
 """When the daily pass comes after a yes to the question about the records, and in the command that
 sets one. `--evening` takes any other time."""
@@ -1147,6 +1151,8 @@ def _install(args: argparse.Namespace) -> int:
         if why := meetings.settle(terminal) or drafts.settle(terminal):
             print(f"jobos: {why}", file=sys.stderr)
             return 2
+        if meetings.was_asked or drafts.was_asked:
+            print(TAKES_LONG, flush=True)
         if not meetings.was_asked or evening not in (None, "off"):
             deliver = meetings.deliver      # of which the answer to the question says it itself
         values |= meetings.values() | drafts.values()
