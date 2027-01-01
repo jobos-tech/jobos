@@ -213,7 +213,7 @@ class _View:
                                        key=lambda picture: picture["from"]), self._windows))
         self._desktop = _desktop(scenes)
         self.titled = [(picture, title) for scene in scenes
-                       for title in [_worded_title(self.rows(scene[0]))] for picture in scene]
+                       for title in [_worded_title(self._below(scene[0]))] for picture in scene]
 
     def rows(self, picture: dict) -> list[_Row]:
         """The rows of a picture without the desktop's own lines. On a computer that shows one
@@ -223,6 +223,14 @@ class _View:
             return rows
         rows = _rows(picture["lines"], {})
         return [row for row in rows if not _TIME_OF_DAY.search(row.text)] or rows
+
+    def _below(self, picture: dict) -> list[_Row]:
+        """The rows of a picture without the bar of the desktop, as a GNOME has it above its
+        windows: the row with the date and the time. The signs in it are read as words, and each
+        time as others, so they do not count among the desktop's own lines."""
+        bar = {place for row in _rows(picture["lines"], {})
+               if any(map(_is_clock, row.text.split(" | "))) for place in row.lines}
+        return [row for row in self.rows(picture) if bar.isdisjoint(row.lines)]
 
     def between(self, begins: float, ends: float) -> Iterator[tuple[dict, str, float]]:
         """The pictures that stood there between two moments, each with its title and with the
@@ -590,6 +598,15 @@ def _rows(lines: list[dict], desktop: dict[str, list[tuple[int, int, int, int]]]
 def _title(rows: list[_Row]) -> str:
     """The title of a picture with these rows, and of a scene that begins with it."""
     return rows[0].text if rows else NO_WORDS
+
+
+def _is_clock(part: str) -> bool:
+    """Whether a part of a row is the clock of a desktop (`Fri Jan 1 12:20 AM`): a time of day, and
+    beside it a day of the month in four words at the most. A call that counts its minutes has no
+    such day."""
+    beside, times = _TIME_OF_DAY.subn(" ", part)
+    return times == 1 and len(beside.split()) <= 4 and any(
+        1 <= int(number) <= 31 for number in _DIGITS.findall(beside))
 
 
 def _worded(row: str) -> str:

@@ -131,6 +131,31 @@ class Heads(Stretches):
             picture["lines"] = [line(f"15:{number}5")]
         self.assertIsNone(self.told(one)[0]["head"], "nothing else stands there")
 
+    def test_the_bar_with_the_clock_is_no_title(self):
+        """On a GNOME nothing notes the windows before the login that follows the setup, and the
+        signs beside its clock are read as words, each time others."""
+        signs = ("\u8679\u51f8\uff09\u5c71", "\u51f8\u5c71", "\u5c71\u8679", "\u8679\u5c71",
+                 "\u5c71\u51f8")
+
+        def screen(number: int, clock: str, *below: dict) -> tuple:
+            return 9, [line(clock, top=-30, left=700), line(signs[number], top=-30, left=1500),
+                       *below]
+
+        for clock in ("Jan 1 00:20", "Fri Jan 1 12:20 AM", "Fr 31. Jan 00:20",
+                      "1\u67081\u65e5 00:20"):
+            for scenes in (1, 5):
+                with self.subTest(clock, scenes=scenes):
+                    one = shows(*(screen(number, clock, *window(f"Letter {name}", name * 9))
+                                  for number, name in enumerate("ABCDE"[:scenes])))
+                    self.assertEqual(self.told(one, parts=((0, 9),))[0]["head"], "Letter A")
+            with self.subTest(clock, nothing="is open"):
+                self.assertIsNone(self.told(shows(screen(0, clock)))[0]["head"])
+        for title in ("Call 0:20", "Order 4711 from 10:30", "Order 32 from 10:30",
+                      "Order 0 from 10:30", "Chapter 12", "We 3 leave here at 10:30",
+                      "Jan 12 10:00 - 10:30"):
+            with self.subTest(title):
+                self.assertEqual(self.told(shows((9, window(title, "one"))))[0]["head"], title)
+
     def test_a_title_with_a_clock_is_one_title(self):
         others = [(10, window(name, f"{name} has a row of its own")) for name in ("Mail", "Notes")]
         one = shows(*others, *((3, window(f"Call 0:{minute:02}", f"{'abcd'[minute]} speaks" * 3))
