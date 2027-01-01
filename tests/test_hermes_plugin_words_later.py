@@ -31,7 +31,8 @@ CHANGED = {
          (27, "me", "The fire drill with the new sirens is on the twelfth of January.")),
         ((10, "them", "The fire brigade has no time that week."),
          (18, "me", "Then we hold the drill on the nineteenth of January, the hour stays.")),
-        {"fire": ["them: The fire brigade has no time that week."],
+        {"fire": ["them: The fire brigade has no time that week.",
+                  "me: Then we hold the drill on the nineteenth of January, the hour stays."],
          "drill": ["me: Then we hold the drill on the nineteenth of January, the hour stays."]}),
     "pilot handheld scanners": (
         ((120, "them", "When do we start the pilot with the handheld scanners?"),
@@ -39,9 +40,10 @@ CHANGED = {
         ((10, "them", "The scanners come a week later than planned."),
          (18, "me", "Then we move the start of the pilot to the eighteenth of January.")),
         {"pilot": ["me: Then we move the start of the pilot to the eighteenth of January."],
-         "scanners": ["them: The scanners come a week later than planned."]})}
+         "scanners": ["them: The scanners come a week later than planned.",
+                      "me: Then we move the start of the pilot to the eighteenth of January."]})}
 """For a question what an older meeting said about it, what a newer one did, and what is told of the
-newer one, by the word."""
+newer one, by the word, with what came next."""
 
 
 class AtTheServer(Meetings, BesideTheServer):

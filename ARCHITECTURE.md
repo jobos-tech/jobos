@@ -2894,12 +2894,16 @@ two questions have none of the others left out. A place comes a second time only
 that lies before it is heard in between and makes it the end of a longer one.
 
 An answer seldom has the words of its question. So each place has in `then` the two turns that
-follow the last one given, whoever said them, also where they lie behind the end of the stretch that
-was asked for. A turn that begins more than sixty seconds after those before it ended is not among
-them. So fewer than two mean a minute of silence or the end of the meeting, unless words are missing
-there: a recording waits to be heard or could not be, or a meeting that may still be going on has
-sent no more. `then_missing` says in that case from when on they are missing and whether they are
-still to come. What lies behind such a recording is not in `then`, because it did not come next.
+follow each of those given, whoever said them, also where they lie behind the end of the stretch
+that was asked for. A turn that is given already is not in it. The turns after the last one alone
+would leave out what was settled between two of them. A turn that begins more than sixty seconds
+after those before it ended is not among them. So fewer than two mean a minute of silence or the end
+of the meeting, unless words are missing there: a recording waits to be heard or could not be, or a
+meeting that may still be going on has sent no more. `then_missing` says in that case from when on
+they are missing and whether they are still to come, and tells of the last turn where that is so
+after several. What lies behind such a recording is not in `then`, because it did not come next.
+`left_out` is how many turns lie between the first and the last of all these and are in neither
+list.
 
 The search reads the words that the server would show, from the newest meeting back, and ends when
 the answer is full. Of each meeting it reads those that are there, also while recordings of it wait
@@ -6101,11 +6105,14 @@ and an answer says only that something was: the text of a stretch with `(left ou
 `jobos_said`, in the same file, asks for the places at which words were said in the job's meetings
 ([Meetings and transcripts](#meetings-and-transcripts)). It takes the arguments of `jobos_search`,
 except `application`. A place names its meeting as `jobos_transcript` takes it, and its turns are
-lines of that tool, as are those in `then`, which were said next. Of a turn with more than 500
-characters it tells the part in which a word stands, because a recognizer of the person's own can
-give a whole meeting as one turn. Where words are missing after a place, `then_missing` says so in a
-sentence: an empty `then` alone reads as if nobody had answered. The description of the tool asks
-the model to take a question for unanswered only where `then` or the transcript shows it. Where no
+lines of that tool: those of `turns` and of `then` in one list, in the order of time, nine at most.
+Of a turn with more than 500 characters it tells the part in which a word stands, because a
+recognizer of the person's own can give a whole meeting as one turn. Where the turns of a place have
+more than 1,500 characters together, each has the same share of these. `left_out` stands beside them
+where turns between them are not told. Where words are missing after one of them, or where an older
+server does not say what came next, `then_missing` says so in a sentence: the turns alone would read
+as if nobody had answered. The description of the tool asks the model to take a question for
+unanswered only where these turns or the transcript show it. Where no
 place has all the words, it asks for each by itself and gives its newest two places under `alone`,
 since a word that was misheard hides the place from a search for it and others. Where places have
 them all, `alone` has the newest two places of each word after the end of the last of these: a later

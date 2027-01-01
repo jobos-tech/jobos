@@ -130,7 +130,7 @@ class WordsSoFar(SaidCase):
         [place] = self.places("telescope")
         self.assertEqual(place, {
             "client": self.studio.id, "meeting": meeting, "from": T0 + 221, "to": T0 + 225,
-            "at": T0 + 221, "more_turns": 0, "then": [], "then_missing": None,
+            "at": T0 + 221, "more_turns": 0, "left_out": 0, "then": [], "then_missing": None,
             "turns": [said_turn(T0 + 221, "them", "The telescope is on the roof.")]})
         self.assertEqual(self.told("telescope")[1], [1, 1, 1])
         self.assertEqual(self.told("zebra"), ([], [1, 1, 1]))
@@ -246,6 +246,23 @@ class WhatIsStillToCome(SaidCase):
         self.hear(made[2], (1, "them", "Thank you."))
         self.assertEqual(self.next(), ([], (P, True)))
         self.hear(made[1], (3, "me", "Two hundred."))
+        self.assertEqual(self.next(), (["Two hundred.", "Thank you."], None))
+
+    def test_words_that_are_missing_between_two_turns_of_a_place(self):
+        """The place says so, and where they are missing behind a later turn as well, it says it of
+        that one: what was asked last can be answered there. Behind the end of a meeting that is
+        over nothing is missing, also while a recording before it waits."""
+        made = [self.recorded(start, ended, track=ring.AUDIO) for start, ended in (
+            (T0, T0 + 300), (T0 + 300, T0 + 320), (T0 + 320, T0 + 360))]
+        meeting = self.meeting(T0, lasts=360, state="waiting")
+        self.hear(made[0], (290, "them", "How many copies?"))
+        self.hear(made[2], (1, "me", "So many copies, then."), (6, "them", "Thank you."),
+                  seconds=40)
+        self.assertEqual(self.next(), (["Thank you."], (P, True)))
+        self.goes_on(meeting)
+        self.assertEqual(self.next(), (["Thank you."], (P + 60, True)))
+        self.goes_on(meeting, False)
+        self.hear(made[1], (3, "me", "Two hundred."), seconds=20)
         self.assertEqual(self.next(), (["Two hundred.", "Thank you."], None))
 
     def test_a_recording_that_could_not_be_heard_is_no_silence_either(self):

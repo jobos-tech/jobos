@@ -19,6 +19,21 @@ def turn(at: float, side: str, text: str, lasts: float = 4) -> dict:
     return {"start": round(at, 2), "end": round(at + lasts, 2), "side": side, "text": text}
 
 
+SETTLED = (
+    (0, "them", "The boiler in the cellar rattles again."),
+    (10, "me", "Then we need the plumber before the frost."),
+    (20, "them", "He can come on Tuesday at eight or on Friday at four."),
+    (30, "me", "Tuesday at eight, then."),
+    (40, "them", "Good, I tell him today."),
+    (50, "me", "I leave the gate open for him."),
+    (60, "them", "He says that the boiler has to be cold."),
+    (70, "me", "I see to that. What does he charge?"),
+    (80, "them", "Sixty, as last year."),
+    (90, "me", "Fine."))
+"""A talk as `Meetings.meeting` takes it. A search for the boiler and the plumber finds its turns 0,
+1 and 6. The day was offered and taken between two of these, in turns that have neither word."""
+
+
 class Meetings:
     """What a test does with the meetings of a `Case`. A class of tests names it before that one."""
 
@@ -61,11 +76,11 @@ class Meetings:
                 self.hear(recording, *turns)
         return identifier, made
 
-    def hear(self, recording: dict, *turns: tuple) -> None:
+    def hear(self, recording: dict, *turns: tuple, seconds: float = ring.PERIOD) -> None:
         """Have these turns be heard in a recording, each a tuple as `meeting` takes it, but with
-        the second of the recording."""
+        the second of the recording. `seconds` is how long that one is."""
         self.assertTrue(self.store.heard.write(recording, {
-            "turns": [turn(at, *said) for at, *said in turns], "seconds": float(ring.PERIOD),
+            "turns": [turn(at, *said) for at, *said in turns], "seconds": float(seconds),
             "engine": "example", "model": None, "language": None}))
 
     def goes_on(self, identifier: str, going: bool = True, **found) -> None:

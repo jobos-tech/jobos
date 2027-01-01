@@ -12,7 +12,7 @@ from unittest import mock
 from jobos import files, ring
 from jobos.server import engines, notes, said_search, transcribe
 from jobos.server.text_search import WORDS, TextError
-from tests.said_case import HOUR, SaidCase, turn
+from tests.said_case import HOUR, SETTLED, SaidCase, turn
 from tests.text_search_case import T0
 
 DAY = 24 * HOUR
@@ -28,7 +28,8 @@ class WhatIsFound(SaidCase):
                 "from": T0 + 5.2, "to": T0 + 32.75, "at": T0 + 5.2,
                 "turns": [turn(T0 + 5.2, "them", "The budget has to be with me by Friday.", 5.8),
                           turn(T0 + 30.5, "me", "Then the budget is done.", 2.25)],
-                "more_turns": 0, "then": [], "then_missing": None}],
+                "more_turns": 0, "left_out": 0, "then": [turn(T0 + 12, "me", "Good.")],
+                "then_missing": None}],
             "next": None,
             "missing": {"meetings": 1, "without": 0, "in_part": 0, "open": 0, "open_until": [],
                         "sentence": engines.choose({})[1]}})
@@ -148,7 +149,7 @@ class TheTurnsThatAreGiven(SaidCase):
 
 
 class WhatWasSaidNext(SaidCase):
-    """Beside its turns a place has the two turns that follow the last of them. A question has its
+    """Beside its turns a place has the two that came next after each of them. A question has its
     answer there, which need not have a word of the search."""
 
     ASKED = "How many copies do we order?"
@@ -159,7 +160,16 @@ class WhatWasSaidNext(SaidCase):
         self.assertIsNone(place["then_missing"])
         return [one["text"] for one in place["then"]]
 
-    def test_the_two_turns_after_the_last_one_stand_beside_it_as_the_turns_do(self):
+    def test_what_was_settled_between_two_of_the_turns_is_there(self):
+        """The turns after the last one alone say nothing of it, however many they are."""
+        self.meeting(T0, *SETTLED)
+        [place] = self.places("boiler plumber")
+        self.assertEqual(
+            [[one["text"] for one in place[key]] for key in ("turns", "then")],
+            [[SETTLED[number][2] for number in numbers] for numbers in ((0, 1, 6), (2, 3, 7, 8))])
+        self.assertEqual((place["more_turns"], place["left_out"]), (0, 2))
+
+    def test_the_two_turns_after_one_stand_beside_it_as_the_turns_do(self):
         meeting = self.meeting(T0)
         said = [turn(T0, "them", self.ASKED), turn(T0 + 5, "me", "Last year it was a thousand."),
                 turn(T0 + 10.5, "them", "Then half of it is enough.", 2.25),
@@ -167,16 +177,25 @@ class WhatWasSaidNext(SaidCase):
         self.write(meeting, turns=[{**one, "sure": 0.7} for one in said])
         [place] = self.places("copies")
         self.assertEqual((place["turns"], place["then"]), (said[:1], said[1:3]))
-        self.assertEqual((place["to"], place["more_turns"]), (T0 + 4, 0))
+        self.assertEqual((place["to"], place["more_turns"], place["left_out"]), (T0 + 4, 0, 0))
 
-    def test_they_follow_the_last_turn_that_is_given(self):
-        """Of more than three turns with a word the later ones are not given, and the first of them
-        can be what comes next."""
-        self.meeting(T0, *((10 * number, "me", text) for number, text in enumerate(
-            ("one a", "other b", "one c", "one d", "one e", "other f", "other g"))))
-        [place] = self.places("one")
-        self.assertEqual([one["text"] for one in place["turns"]], ["one a", "one c", "one d"])
-        self.assertEqual(self.then("one"), ["one e", "other f"])
+    def test_each_turn_is_there_once_and_those_between_that_are_not_are_counted(self):
+        """Of more than three turns with a word the later ones are not given, and can be what came
+        next or be left out. What lies before the first turn or after the last is not counted."""
+        for said, turns, then, more, out in (
+                ("x 1a b 1c 1d 1e f g", "1a 1c 1d", "b 1e f", 1, 0),
+                ("x 1a 1b 1c d e f", "1a 1b 1c", "d e", 0, 0),
+                ("x 1a b c 1d e f g 1h i j k", "1a 1d 1h", "b c e f i j", 0, 1),
+                ("x 1a b c d 1e f g h 1i j k l", "1a 1e 1i", "b c f g j k", 0, 2),
+                ("x 1a 1b 1c 1d 1e 1f 2g h i j", "1a 1b 2g", "1c 1d h i", 4, 2)):
+            with self.subTest(said=said):
+                self.studio = self.paired(f"computer {said}")
+                self.meeting(T0, *((6 * number, "me", text)
+                                   for number, text in enumerate(said.split())))
+                [place] = self.places("1 2" if "2" in said else "1", clients=[self.studio.id])
+                self.assertEqual([" ".join(one["text"] for one in place[key])
+                                  for key in ("turns", "then")], [turns, then])
+                self.assertEqual((place["more_turns"], place["left_out"]), (more, out))
 
     def test_a_minute_in_which_nobody_speaks_ends_them(self):
         """It counts from the end of what was said before, whichever turn that was."""
@@ -755,8 +774,8 @@ class AgainstTheRule(Pages):
     @staticmethod
     def by_the_rule(made: list[dict], words: list[str], first: int, last: int) -> list[tuple]:
         """The places, the newest first: when each begins and ends, whose it is, which turns are
-        given, how many others there are and what comes next. `first` and `last` are in hundredths
-        as well."""
+        given, how many others there are, what came next and how many turns are left out. `first`
+        and `last` are in hundredths as well."""
         found = []
         for meeting in made:
             talks: list[list[tuple]] = []
@@ -775,14 +794,19 @@ class AgainstTheRule(Pages):
                     all(word not in earlier for _, earlier in talk[:number]) for word in has)]
                 others = [one for one, _ in talk if one not in bring]
                 given = sorted([*bring, *others][:3], key=[one for one, _ in talk].index)
-                then, said = [], meeting["turns"][:meeting["turns"].index(given[-1]) + 1]
-                for one in meeting["turns"][len(said):][:2]:
-                    if one[0] > max(given[-1][1], *(before[1] for before in [*then, one][:-1]),
-                                    given[-1][1]) + 6000:
-                        break
-                    then.append(one)
+                said, then = meeting["turns"], set()
+                lines = [said.index(one) for one in given]
+                for line in lines:
+                    for after in (line + 1, line + 2):
+                        if after == len(said) or said[after][0] > 6000 + max(
+                                one[1] for one in said[line:after]):
+                            break
+                        then.add(after)
+                shown = {*lines, *then}
                 found.append((talk[0][0][0], max(one[1] for one, _ in talk), meeting["client"].id,
-                              given, len(talk) - len(given), then))
+                              given, len(talk) - len(given), [said[one] for one in sorted(then)
+                                                              if one not in lines],
+                              len({*range(min(shown), max(shown))} - shown)))
         return sorted(found, key=lambda place: (-place[0], place[2]))
 
     def test_the_answers_are_those_of_the_rule_with_the_look_at_the_raw_text_and_without(self):
@@ -820,7 +844,7 @@ class AgainstTheRule(Pages):
                             [(round(100 * one["start"]), round(100 * one["end"]), one["side"],
                               one["text"]) for one in place["turns"]], place["more_turns"],
                             [(round(100 * one["start"]), round(100 * one["end"]), one["side"],
-                              one["text"]) for one in place["then"]])
+                              one["text"]) for one in place["then"]], place["left_out"])
                             for page in pages for place in page], rule)
                 found += len(rule)
         self.assertGreater(found, 300, "chance made too little to be found")

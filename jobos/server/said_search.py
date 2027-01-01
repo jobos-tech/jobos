@@ -49,7 +49,7 @@ TURNS = 3
 """How many turns are given of a place."""
 
 THEN = 2
-"""How many of the turns that come next are given beside them."""
+"""How many of the turns that came next are given after each of them."""
 
 _ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/said")
 _NEXT = re.compile(r"([0-9]{1,15}):(c_[0-9a-f]+):([0-9]{8}T[0-9]{4}-[0-9a-f]+)")
@@ -99,12 +99,14 @@ def search(store: Store, root: Path | str, job: str, settings: dict, question: s
     - `turns`, `TURNS` of these at the most in the order of time: those that bring a word which none
       before them had, then the earliest of the others. Each has `start`, `end`, `side` and `text`;
     - `more_turns`, how many others there are, and `at`, when the first one that is given begins;
-    - `then`, what was said next: the `THEN` turns of the meeting at the most that follow the last
-      of `turns`, in the same form. They need not have a word, and can lie after `end`. One that
-      begins more than `TOGETHER` seconds after those before it ended is none of them;
-    - `then_missing`, None where there are no more of these. It is there where words are missing in
-      which one could have been said: `start` is from when on they are, and `waits` says whether
-      they are still to come.
+    - `then`, what was said next: after each of `turns` the `THEN` turns of the meeting at the most
+      that follow it, in the same form. They stand in the order of time, each once and none that is
+      in `turns`. They need not have a word, and can lie after `end`. One that begins more than
+      `TOGETHER` seconds after those before it ended is none of them;
+    - `left_out`, how many turns lie between the first and the last of all these and are not given;
+    - `then_missing`, None where no more than these came next. It is there where words are missing
+      in which one more could have been said: `start` is from when on they are, and `waits` says
+      whether they are still to come. Where that is so after several of `turns`, it is the last.
 
     `next` is None where there is no older place. Otherwise it is a word that has the older ones
     given as `after`, together with the same question. It names the last place that was given, so
@@ -309,24 +311,24 @@ def _holes(meeting: dict, document: dict) -> list[dict]:
     with its `start`, its `end` and whether it `waits` to be made into words. What a meeting that
     may still be going on, or of which the last recordings wait, has after its words is one too."""
     holes = list(document.get("missing") or ())
-    if meeting["open"] or meeting["state"] != "ready":
+    if meeting["open"] or meeting["state"] != "ready" and document["said_until"] < meeting["end"]:
         holes.append({"start": document["said_until"], "end": math.inf, "waits": True})
     return holes
 
 
-def _next(turns: list[dict], last: int, holes: list[dict]) -> tuple[list[dict], dict | None]:
-    """The turns that follow the one at the place `last` in `turns`, as `then` has them, and the
-    hole in which there can be another one, None where there is none."""
-    ended, then = max(turns[last]["start"], turns[last]["end"]), []
+def _next(turns: list[dict], number: int, holes: list[dict]) -> tuple[range, dict | None]:
+    """The places in `turns` of those that came next after the one at `number`, as `then` has them,
+    and the hole in which there can be another one, None where there is none."""
+    ended, after = max(turns[number]["start"], turns[number]["end"]), number + 1
     hole = next((hole for hole in holes if hole["end"] > ended), None)
-    for turn in turns[last + 1:last + 1 + THEN]:
+    for turn in turns[after:after + THEN]:
         if (not (math.isfinite(turn["start"]) and math.isfinite(turn["end"]))
                 or turn["start"] - ended > TOGETHER or hole and turn["start"] >= hole["start"]):
             break
-        then.append(turn)
+        after += 1
         ended = max(ended, turn["start"], turn["end"])
-    full = len(then) == THEN or not hole or hole["start"] - ended > TOGETHER
-    return then, None if full else hole
+    full = after > number + THEN or not hole or hole["start"] - ended > TOGETHER
+    return range(number + 1, after), None if full else hole
 
 
 def _place(meeting: dict, turns: list[dict], talk: list[tuple[int, set[str]]],
@@ -336,15 +338,20 @@ def _place(meeting: dict, turns: list[dict], talk: list[tuple[int, set[str]]],
     for number, has in talk:
         (others if has <= known else bring).append(number)
         known |= has
-    given = sorted([*bring, *others][:TURNS])
-    then, hole = _next(turns, given[-1], holes)
+    given, shown, hole = sorted([*bring, *others][:TURNS]), set(), None
+    for number in given:
+        then, missing = _next(turns, number, holes)
+        shown |= {number, *then}
+        hole = missing or hole
 
-    def told(those: list[dict]) -> list[dict]:
-        return [{key: turn[key] for key in ("start", "end", "side", "text")} for turn in those]
+    def told(numbers: Iterable[int]) -> list[dict]:
+        return [{key: turns[number][key] for key in ("start", "end", "side", "text")}
+                for number in sorted(numbers)]
 
     said = [turns[number] for number, _ in talk]
     return {"client": meeting["client"], "meeting": meeting["id"], "from": said[0]["start"],
             "to": max(turn["end"] for turn in said), "at": turns[given[0]]["start"],
-            "turns": told([turns[number] for number in given]),
-            "more_turns": len(talk) - len(given), "then": told(then),
+            "turns": told(given), "more_turns": len(talk) - len(given),
+            "left_out": max(shown) - min(shown) + 1 - len(shown),
+            "then": told(shown.difference(given)),
             "then_missing": hole and {key: hole[key] for key in ("start", "waits")}}

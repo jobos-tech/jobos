@@ -54,8 +54,12 @@ recognizer of the person's own can give a whole meeting as one turn."""
 ALONE, NEWEST = 4, 2
 """Of how many words it is told where each was said by itself, and how many places of each."""
 
+PLACE = 3 * TURN
+"""How many characters the turns of a place have together at the most, with those that came next.
+Nine turns of JobOS's own recognizer have about a third of it, so it holds those of another one."""
+
 LACKS = {True: "are still to come", False: "could not be made out of the recording"}
-"""What is told of words that are missing behind a place, by whether they are still to come."""
+"""What is told of words that are missing behind a turn, by whether they are still to come."""
 
 LOOKED = 16
 """How many words of a question are looked for by themselves. Each costs the server a search, and a
@@ -334,31 +338,41 @@ def _place(place: dict, called: dict[str, str], clock: Clock) -> dict:
 
 def _talk(place: dict, called: dict[str, str], clock: Clock, words: str) -> dict:
     """A place that a search for these words found in a meeting, as the agent is told of it. Its
-    turns, and those that were said next, are the lines of `jobos_transcript`, which gives the whole
-    for its `meeting`. An older server does not say what was said next."""
-    def told(turns: list[dict]) -> list[str]:
-        return [tools._line(turn | {"text": _part(turn["text"], words)}, clock) for turn in turns]
-
-    missing = place.get("then_missing")
+    turns are lines of `jobos_transcript`, which gives the whole for its `meeting`: those that have
+    a word and those that came next, in the order of time."""
+    turns = sorted([*place["turns"], *place.get("then", ())], key=lambda turn: turn["start"])
+    long = sum(min(len(turn["text"]), TURN) for turn in turns) > PLACE
+    most = PLACE // len(turns) if long else TURN
     return {"computer": called.get(place["client"], place["client"]), "meeting": place["meeting"],
             "from": tools._local(place["from"], clock), "to": tools._local(place["to"], clock),
-            "turns": told(place["turns"]), "more_turns": place["more_turns"],
-            **({"then": told(place["then"])} if "then" in place else {}),
-            **({"then_missing": f"The words from {clock.written(missing['start'], '%H:%M:%S')} on "
-                                f"{LACKS[missing['waits']]}: this is no silence."}
-               if missing else {})}
+            "turns": [tools._line(turn | {"text": _part(turn["text"], words, most)}, clock)
+                      for turn in turns],
+            "more_turns": place["more_turns"],
+            **({"left_out": place["left_out"]} if place.get("left_out") else {}),
+            **({"then_missing": missing} if (missing := _not_there(place, clock)) else {})}
 
 
-def _part(text: str, words: str) -> str:
-    """What is told of a turn: all of it, or `TURN` characters of a longer one, with `\u2026` where
+def _not_there(place: dict, clock: Clock) -> str | None:
+    """What is told where more can have been said next than a place has, and None where it has
+    all."""
+    if "then" not in place:
+        return "This server does not say what came next. jobos_transcript has it."
+    if not (missing := place["then_missing"]):
+        return None
+    return (f"The words from {clock.written(missing['start'], '%H:%M:%S')} on "
+            f"{LACKS[missing['waits']]}: this is no silence.")
+
+
+def _part(text: str, words: str, most: int = TURN) -> str:
+    """What is told of a turn: all of it, or `most` characters of a longer one, with `\u2026` where
     it was cut. It is the first part in which one of the words is seen, and the beginning where none
     is, as with an accent that the turn has as a character of its own."""
     # Each part begins in the middle of the one before, so a word on the edge of one is whole in
     # the next.
-    begins = next((begins for begins in range(0, len(text), TURN // 2) if any(
-        word in text[begins:begins + TURN].casefold() for word in words.casefold().split())), 0)
-    return (("\u2026" if begins else "") + text[begins:begins + TURN]
-            + ("\u2026" if begins + TURN < len(text) else ""))
+    begins = next((begins for begins in range(0, len(text), most // 2) if any(
+        word in text[begins:begins + most].casefold() for word in words.casefold().split())), 0)
+    return (("\u2026" if begins else "") + text[begins:begins + most]
+            + ("\u2026" if begins + most < len(text) else ""))
 
 
 def _without(missing: dict, clock: Clock) -> str | None:
