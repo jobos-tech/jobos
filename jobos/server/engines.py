@@ -895,8 +895,8 @@ class FasterWhisper:
 
     SAME = 0.75
     """What part of the words has to be the same in both of these hearings. Where the model had lost
-    a sentence, the least that was measured is 0.77. Where it wrote over voices that say no word,
-    the most is 0.46."""
+    a sentence it was 0.77 and more in the measurements, and 0.71 once. Where it wrote over voices
+    that say no word, 0.46 was the most."""
 
     LOOP = 2.4
     """How many times as long as its packed form the text of a window is at the most. Over a sound
