@@ -28,6 +28,9 @@ THE_REST = ("The `lines` of a place are only those with the words. For what else
 """The end of the note beside each place."""
 NOT_READ = ("The words on this job's recorded screens are not read. Tell the person why:\n"
             f"{OFF}\njobos_timeline and jobos_screen work without the words.")
+NEXT_TO_THEM = ("The `lines` of a place are only those with the words, and `around` has the rows "
+                "next to them. For all that stood there give its `from` and `to` to "
+                "jobos_activity.")
 
 
 def place(**more):
@@ -117,6 +120,19 @@ class TheAnswer(Searched):
         self.answers[SEARCH] = found(place(own=False), place(), place(own=True))
         self.assertEqual([one.get("own") for one in self.search()["places"]], [None, None, True])
         self.assertIn("Places with `own` come last", schemas.SEARCH["description"])
+
+    def test_the_rows_around_its_lines_are_told_where_the_server_gives_them(self):
+        """It gives them where it found few places. An older server never does."""
+        self.assertNotIn("around", self.search()["places"][0])
+        self.assertEqual(self.search()["note"], f"{LAST}\n{THE_REST}")
+        rows = ["File | Edit | View", "row D | 289", "\u00e9" * 201]
+        self.answers[SEARCH] = found(place(around=rows), place(around=[]), place(own=True))
+        answer = self.search()
+        self.assertEqual([one.get("around") for one in answer["places"]],
+                         [[*rows[:2], "\u00e9" * 199 + "\u2026"], [], None])
+        self.assertEqual(answer["note"], f"{LAST}\n{NEXT_TO_THEM}")
+        self.assertIn("Where there are few places, each has `around`",
+                      schemas.SEARCH["description"])
 
     def test_without_an_older_place_there_is_no_word_for_one(self):
         answer = self.search()
@@ -311,7 +327,12 @@ class TheRecords(BesideTheServer):
                          "Ask Globex for the delivery notes of QF-20817 and QF-20822 before "
                          "Thursday.")
         self.assertEqual({one["computer"] for one in answer["places"]}, {"studio"})
-        self.assertEqual((answer["next"], answer["note"]), (None, f"{LAST}\n{THE_REST}"))
+        table = answer["places"][2]
+        self.assertEqual([one["text"] for one in table["lines"]], ["QF-20817"])
+        self.assertEqual([table["around"][number] for number in (1, 3)], [
+            "Delivery | Date | Shelf | Pallets | Weight | Sum | Checked by",
+            "QF-20817 | 2026-03-03 | B9 | 6 | 724.9 | 6,975.16 | not checked"])
+        self.assertEqual((answer["next"], answer["note"]), (None, f"{LAST}\n{NEXT_TO_THEM}"))
 
     def test_the_older_places_are_gone_through_with_next(self):
         for number in range(21):
@@ -393,8 +414,10 @@ class WhatTheModelReads(unittest.TestCase):
                      "The newest places come first, twenty at most",
                      "ask again with `next` and the same words",
                      "The `lines` of a place are only those with one of the words, those with the "
-                     "most of them first: for what else stood there give its `from` and `to` to "
-                     "jobos_activity.",
+                     "most of them first.",
+                     "`around`: the rows that stood next to these lines on the screen, from the "
+                     "top, with ` | ` between what stood side by side. For all that stood there "
+                     "give the place's `from` and `to` to jobos_activity.",
                      "Look at a place with jobos_screen, its `computer` and its `at`",
                      "`note` says what the answer cannot know, such as times that are not read, "
                      "and is null where it has nothing to say.",

@@ -497,6 +497,14 @@ def desktop(pictures: list[dict]) -> Callable[[dict], bool]:
     return is_own
 
 
+def rows(lines: list[dict]) -> list[tuple[str, list[dict]]]:
+    """These lines as they are read on the screen: the rows from the top, each as its text in `ROW`
+    characters at the most, with ` | ` between what stands side by side, and its lines, the topmost
+    first."""
+    return [(_cut(row.text, ROW), [lines[place] for place in row.lines])
+            for row in _rows(lines, {})]
+
+
 # From the pictures to the entries
 
 def _scenes(pictures: list[dict]) -> list[list[dict]]:

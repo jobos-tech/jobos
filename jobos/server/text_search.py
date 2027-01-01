@@ -68,6 +68,14 @@ and SQLite bounds the depth of an expression."""
 LINES = 3
 """How many lines are given of a place."""
 
+FEW = 3
+"""How many places an answer has at the most for each to have the rows `around` its lines as well.
+Where few are found the question is mostly about what stands there, and the line that answers it
+need not have one of the words."""
+
+ROWS, ROOM = 9, 900
+"""How many rows these are at the most, and how many characters they have together."""
+
 AROUND = 3600
 """How many seconds before and after a moment have the pictures from which the desktop's own lines
 are learned, such as a panel (`digest`)."""
@@ -132,6 +140,10 @@ def search(store: Store, job: str, question: str, start: float | None = None,
       those with as many the topmost. Each has `text` and `box`, its left, top, width and height in
       the recorded picture;
     - `more_lines`, how many others there are;
+    - `around`, only where one answer has all places, and no more than `FEW` of them are not of
+      JobOS's own page: what stands next to those lines on the screen, as the texts of some rows
+      (`_around`). A place of that page has none, and neither has one at whose moment something was
+      left out;
     - `own`, whether it shows JobOS's own page.
 
     `next` is None where there is no further place. Otherwise it is a word that has the further ones
@@ -180,9 +192,12 @@ def search(store: Store, job: str, question: str, start: float | None = None,
     begun.update((place["client"], place["from"]) for place in given if place["own"] is behind)
     onward = [OWN] if behind else []
     onward += [f"{client}:{round(1000 * at)}" for client, at in sorted(begun.items())]
+    # A place is told in one way in all answers to a question, so the last of several has no more.
+    few = (after is None and len(found) <= limit
+           and sum(not place["own"] for place in given) <= FEW)
     return {
         "places": [_shown(store, job, place, words,
-                          [one for one in stands if stands[one] == stands[place["client"]]])
+                          [one for one in stands if stands[one] == stands[place["client"]]], few)
                    for place in given],
         "next": ",".join(onward) if len(found) > limit else None}
 
@@ -543,8 +558,10 @@ def deleted(store: Store, job: str) -> dict[str, list[tuple[int, int]]]:
     return gone
 
 
-def _shown(store: Store, job: str, place: dict, words: list[str], pairings: list[str]) -> dict:
-    """A place as the answer has it. `pairings` are those of its computer."""
+def _shown(store: Store, job: str, place: dict, words: list[str], pairings: list[str],
+           few: bool) -> dict:
+    """A place as the answer has it. `pairings` are those of its computer, and `few` says whether
+    the answer has so few places that each is told with what stands around its lines."""
     picture, at = place["picture"], place["picture"]["at"]
     windows = store.front.between(pairings, at - AROUND, at + AROUND)
     left_out = [window for window in windows if window["left_out"]]
@@ -566,12 +583,49 @@ def _shown(store: Store, job: str, place: dict, words: list[str], pairings: list
     lines = sorted((line for number, line in enumerate(picture["lines"])
                     if number not in heading["own"] and has(line)),
                    key=lambda line: (-has(line), line["top"], line["left"]))
-    return {"client": place["client"], "at": at, "moment": f"{at:.3f}", "size": place["size"],
-            "from": place["from"], "to": place["to"], "title": heading["title"],
-            "lines": [{"text": line["text"],
-                       "box": [line[side] for side in ("left", "top", "width", "height")]}
-                      for line in lines[:LINES]],
-            "more_lines": len(lines[LINES:]), "own": place["own"]}
+    shown = {"client": place["client"], "at": at, "moment": f"{at:.3f}", "size": place["size"],
+             "from": place["from"], "to": place["to"], "title": heading["title"],
+             "lines": [{"text": line["text"],
+                        "box": [line[side] for side in ("left", "top", "width", "height")]}
+                       for line in lines[:LINES]],
+             "more_lines": len(lines[LINES:]), "own": place["own"]}
+    # Nothing tells which of the rows are of a window that is left out.
+    if few and not place["own"] and heading["title"] != digest.NOT_NAMED:
+        shown["around"] = _around(picture["lines"], lines[:LINES], heading["own"],
+                                  digest.desktop(around))
+    return shown
+
+
+def _around(lines: list[dict], given: list[dict], title: list[int],
+            is_own: Callable[[dict], bool]) -> list[str]:
+    """What stands next to the lines that are `given` of a picture: the rows that are nearest to one
+    of them in height, from the top. They are `ROWS` at the most, and no more than have `ROOM`
+    together. Of two that are as near the one below comes first, because a text goes on there. Where
+    no line is given the words stand in the title alone, and the rows are those next to that.
+
+    They are rows and not lines because a recognizer makes a line of every entry of a menu and of
+    every cell of a table. A row with a given line is among them where it has another one too. The
+    row of the `title`, of which the places are named, is not, and neither are the desktop's own
+    lines. A window that stood there most of the time, as on a second screen, looks like the
+    desktop. So where the given lines seem to be of the desktop as well, nothing is taken for it.
+    """
+    beside = given or [lines[number] for number in title]
+    everything = all(map(is_own, beside))
+    rows = digest.rows([line for number, line in enumerate(lines)
+                        if number not in title and (everything or not is_own(line))])
+    rows = [(text, of) for text, of in rows if any(line not in given for line in of)]
+
+    def away(number: int) -> tuple[int, bool]:
+        top = rows[number][1][0]["top"]
+        return min((abs(top - line["top"]), top < line["top"]) for line in beside)
+
+    near, room = [], ROOM
+    for number in sorted(range(len(rows)), key=away)[:ROWS]:
+        room -= len(rows[number][0])
+        if room < 0:
+            break
+        near.append(number)
+    return [rows[number][0] for number in sorted(near)]
 
 
 # The places of one pairing

@@ -58,7 +58,7 @@ eighteen tools:
 | `jobos_computers` | which computers are recorded for the job, when each last reported, and whether it records |
 | `jobos_timeline` | when the job's computers were recorded on a day or over several days |
 | `jobos_activity` | what stood on the screens between two moments, as one text: what was in front, from when to when, and the rows of its text; the last hour where no time is named, and up to this moment for the last 15 minutes or less |
-| `jobos_search` | when given words stood on the screens, the newest place first and those that show JobOS's own page last: its time, its window, the lines with the words, and the moment of the picture in which they were read |
+| `jobos_search` | when given words stood on the screens, the newest place first and those that show JobOS's own page last: its time, its window, the lines with the words, and the moment of the picture in which they were read; where there are three places or fewer, also up to nine rows that stood next to those lines |
 | `jobos_screen` | the screen of a computer at a moment, or as it is now, as a JPEG file that the agent looks at with its image tool |
 | `jobos_meetings` | the meetings found in the job's recordings on a day or over several days, whether one may still be going on, where the transcript of each stands, whether the job's notes hold a record of it, and whether it was read for statements |
 | `jobos_said` | when given words were said in the job's meetings, the newest place first: its time, its meeting, up to three of the turns with the words, and after each of them the two that came next |

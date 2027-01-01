@@ -501,9 +501,9 @@ class Marked(Searched):
             for picture in ((10 * number, [next(titles), text]), (10 * number + 5, "..."))))
         shown = text_search._shown
 
-        def given(texts, job, place, words, pairings):
+        def given(*place):
             """The server's answer, with a line that has none of the words as the page sees it."""
-            answer = shown(texts, job, place, words, pairings)
+            answer = shown(*place)
             if "found-by-the-server" in cls.asked_for:
                 answer["lines"] = [{"text": "a line that is found", "box": [0, 0, 9, 9]}]
             return answer

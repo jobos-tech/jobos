@@ -128,6 +128,37 @@ class WhatIsFound(text_search_case.Case):
             with self.subTest(question=question[:8]):
                 self.assertEqual(self.found(question), [])
 
+    def test_what_stands_around_a_line_has_the_marks_as_well(self):
+        """A password can stand in one line and its name in the line above, and a key go on in the
+        next one."""
+        password, key, card = (self.secrets[kind] for kind in ("password", "long key", "card"))
+        self.shown(T0, (0, ["Notes", "The router", "Password:", password, f"new: {key[:60]}",
+                            key[60:], f"card {card}"]), ended=T0 + 10)
+        answer = self.search("router")
+        self.assertEqual(answer["places"][0]["around"],
+                         ["Password:", PASSWORD, f"new: {KEY}", KEY, "card [card number left out]"])
+        for secret in (password, key[:60], key[60:], card):
+            self.assertNotIn(secret, json.dumps(answer))
+
+    def test_a_row_of_a_table_has_the_marks_of_its_cells(self):
+        """In a table the name of a password stands in the cell beside it, or heads its column. An
+        agent is told the same row by a search and by the text of the stretch."""
+        password = self.secrets["password"]
+        for count, (row, cells) in enumerate((
+                (f"router | Password | {PASSWORD}",
+                 [line("router"), line("Password", 300), line(password, 500)]),
+                (f"router | {PASSWORD} | old",
+                 [line("device", top=170), line("Password", 300, 170), line("note", 500, 170),
+                  line("router"), line(password, 300), line("old", 500)]))):
+            at = T0 + 3 * 3600 * count
+            self.shown(at, (0, [line("Table", top=20), *cells]), ended=at + 60)
+            with self.subTest(row=row):
+                answer = self.search("router", start=at)
+                told = digest.tell(text_search.asked(self.store, "acme", {}, at, at + 60, at + 99))
+                self.assertIn(row, answer["places"][0]["around"])
+                self.assertIn(row, told)
+                self.assertNotIn(password, json.dumps(answer) + told)
+
     def test_a_line_that_has_a_word_in_its_mark_alone_is_not_given(self):
         self.shown(T0, (0, ["Notes", "What is left of the stock", f"new: {self.secrets['key']}"]),
                    ended=T0 + 10)

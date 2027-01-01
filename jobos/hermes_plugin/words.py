@@ -99,6 +99,12 @@ THE_REST = ("The `lines` of a place are only those with the words. For what else
 the lines for the whole window, and told the person that a number was not in it. That stood two
 lines below."""
 
+NEXT_TO_THEM = ("The `lines` of a place are only those with the words, and `around` has the rows "
+                "next to them. For all that stood there give its `from` and `to` to "
+                "jobos_activity.")
+"""The same where the places have `around`. A small model that was told `THE_REST` asked for the
+rest of a list of counts, and never for that of a letter, of which it had the line `Dear Ada,`."""
+
 KINDS = {"unread": "The words of these times{of} are not read",
          "in_part": "The words of these times{of} are read in part",
          "failed": "The words of these times{of} could not be read",
@@ -255,7 +261,8 @@ def search(settings: dict, args: dict) -> dict:
             "next": found["next"],
             "note": _note(found["reading"], called if _several(known) else {}, ends, clock.now,
                           clock, deleted=begins is not None or ends is not None,
-                          found=bool(found["places"]))}
+                          found=bool(found["places"]),
+                          around=any("around" in place for place in found["places"]))}
 
 
 @answering
@@ -356,13 +363,17 @@ def _several(known: list[dict]) -> bool:
 def _place(place: dict, called: dict[str, str], clock: Clock) -> dict:
     """A place that a search found, as the agent is told of it. Its `computer` and its `at` lead
     `jobos_screen` to the picture in which the words were read. `own` is there where it shows
-    JobOS's own page, which an older server does not tell."""
+    JobOS's own page, and `around` where the server gives the rows next to the lines. An older
+    server tells neither."""
     return {"computer": called.get(place["client"], place["client"]),
             "from": tools._local(place["from"], clock), "to": tools._local(place["to"], clock),
             "at": tools._exactly(place["moment"], clock), "title": _cut(place["title"], TEXT),
             "lines": [{"text": _cut(line["text"], TEXT), "box": line["box"]}
                       for line in place["lines"]],
-            "more_lines": place["more_lines"], **({"own": True} if place.get("own") else {})}
+            "more_lines": place["more_lines"],
+            **({"around": [_cut(row, TEXT) for row in place["around"]]} if "around" in place
+               else {}),
+            **({"own": True} if place.get("own") else {})}
 
 
 def _talk(place: dict, called: dict[str, str], clock: Clock, words: str) -> dict:
@@ -468,7 +479,7 @@ def _refuse_unread(reading: dict) -> None:
 
 def _note(reading: dict, names: dict[str, str], end: float | None, now: float, clock: Clock,
           deleted: bool = False, found: bool | None = None, lately: Iterable[str] = (),
-          coming: bool = False) -> str | None:
+          coming: bool = False, around: bool = False) -> str | None:
     """What an answer cannot know, by the server's `reading` for what was asked about
     (`text_search.reading`): a remark on each line, and None where there is nothing to say.
 
@@ -477,7 +488,8 @@ def _note(reading: dict, names: dict[str, str], end: float | None, now: float, c
     on. The times are by `clock`. With `deleted` those are told that a person had deleted. `found`
     is for a search: where it has no place, the note begins with where else to look
     (`SAID_ELSEWHERE`), and says from when to when the screens are read, and where it has some, the
-    note ends with what these do not show (`THE_REST`). `lately` are the remarks on the last minutes
+    note ends with what these do not show (`THE_REST`, or `NEXT_TO_THEM` where they are told with
+    what stands `around` their lines). `lately` are the remarks on the last minutes
     (`tools.behind`), where these were asked for, and `coming` is whether they say that a recording
     is on its way.
 
@@ -515,7 +527,7 @@ def _note(reading: dict, names: dict[str, str], end: float | None, now: float, c
         said.append("The words of the last minutes come once their recording has arrived and is "
                     "read.")
     if found:
-        said.append(THE_REST)
+        said.append(NEXT_TO_THEM if around else THE_REST)
     return _fitting(said) or None
 
 

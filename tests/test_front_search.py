@@ -402,15 +402,16 @@ class Requests(Log, test_text_api.Asked):
         self.assertEqual(answer["application"], "Calc")
 
     def test_without_an_application_the_log_gives_the_answer_a_title_and_nothing_else(self):
-        """What it says of the reading is the same whether there is a log or not."""
+        """What it says of the reading is the same whether there is a log or not. The topmost row,
+        which is the title without one, is then a row like the others around the line."""
         self.shown(T0, (0, ["Files", "one"]), ended=T0 + 300)
         before = self.get("search", words="one")
         self.assertEqual(sorted(before), ["next", "places", "reading"])
         self.assertNotIn("unnoted", before["reading"]["computers"][0])
         self.noted((0, SHEET), end=300)
         [place] = before["places"]
-        self.assertEqual(place["title"], "Files")
-        place["title"] = "LibreOffice Calc: north-shelves-count.ods"
+        self.assertEqual((place["title"], place["around"]), ("Files", []))
+        place.update(title="LibreOffice Calc: north-shelves-count.ods", around=["Files"])
         self.assertEqual(self.get("search", words="one"), before)
 
     def test_it_says_of_which_recordings_no_window_is_noted(self):

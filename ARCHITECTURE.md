@@ -3462,6 +3462,23 @@ the most of the words, and of those with as many the topmost. The boxes are in t
 recorded picture, so a place also has the width and the height of that (`size`): `frame` gives the
 picture in another width where it is asked for one.
 
+The line that answers a question often has none of its words: of a letter the search finds `Dear
+Ada,`, and what is asked of her stands three lines below. So where one answer has all places, and
+no more than three beside those of JobOS's own page (`FEW`), each of the three also has `around`,
+the rows of its picture that are nearest in height to its lines, from the top: nine at the most
+(`ROWS`), with no more than 900 characters together (`ROOM`), and of two that are as near the one
+below first. They are rows, as the text of a stretch has them, and not lines, because a recognizer
+makes a line of every entry of a menu and of every cell of a table. Nine lines next to `Dear Ada,`
+were the menu of the editor, its title and the first two lines of the letter. A row with a found
+line is among them where it has another one too, such as the number beside `row D`. The row of the
+title and the desktop's own lines are left out, unless the found lines look like the desktop's own
+as well: a window that stood there most of the time does, as on a second screen. A place that shows
+JobOS's own page has no `around`, and neither has one at whose moment something was left out,
+because nothing tells which of the rows are of that window. What is secret was taken out when the
+lines were written, and that looks at all lines of the picture together, so that the name of a
+password counts that stands in the cell beside it or heads its column. The page and `jobos server
+search` do not show these rows.
+
 The title of a place is that of the window that was in front when its picture was taken, behind the
 name of the application, by the log of the windows ([Which window was in
 front](#which-window-was-in-front)). The topmost row of a screen is often another thing: on Xfce the
@@ -6183,7 +6200,11 @@ the note it gave the right answer in nine of ten. `jobos_said` and `jobos_recall
 `jobos_search` in the same way, for what stood on the screens.
 
 Where `jobos_search` finds places, its `note` says that their `lines` are only those with the words,
-and that `jobos_activity` has the rest (`THE_REST`).
+and that `jobos_activity` has the rest (`THE_REST`). Where the server gives the rows `around` these
+lines, because it found few places, the note names them too (`NEXT_TO_THEM`). The note alone was not
+enough for a small model: in a call it then asked for the rest of a list of counts in four of five
+chats, and for that of a letter in none of five. With the rows it answered from the letter in four
+of five.
 
 Before a tool does its work it also removes the pictures of what a person had deleted. It asks the
 server for the job's deletions where the directory of the job's pictures holds one, once a minute at
