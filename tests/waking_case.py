@@ -280,6 +280,20 @@ class WakingCase(AutopilotCase):
                    "the end of the turns")
         return [self.turn(turn) for turn in turns]
 
+    def begins(self):
+        """Look once, and have no agent come to its end before the look is over. The first one that
+        meets what every task meets has the job rest, and none begins after that. So where a slow
+        disk holds the look up, fewer begin than may."""
+        over, worked = threading.Event(), self.waking._worked
+
+        def works(*given):
+            came = worked(*given)
+            over.wait(15)
+            return came
+        with mock.patch.object(self.waking, "_worked", works):
+            self.waking.look()
+        over.set()
+
     def cut_off(self, *turns):
         """Wait until each of these turns was cut off by what meets every task, and waits again. ->
         the rows. Where that does not come it says how each of them stands."""

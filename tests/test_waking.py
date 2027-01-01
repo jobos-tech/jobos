@@ -603,7 +603,7 @@ class Failing(WakingCase):
             with self.subTest(why=why):
                 self.does({"status": 1, "says": words})
                 tasks = [self.hand() for _ in range(5)]
-                self.waking.look()
+                self.begins()
                 turns = [turn for _, turn in tasks]
                 if why == "nothing":        # a fault of each alone, for all that is known
                     rows = self.ended(*turns[:3])
