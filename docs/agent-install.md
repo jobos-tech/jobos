@@ -32,7 +32,7 @@ no transcript. Of what JobOS keeps, read only what the commands below print.
    - Linux with X11: Debian 13 with Xfce
    - Linux with Wayland: Debian 13 with GNOME 48, Ubuntu 26.04 and 24.04, and KDE Plasma 6.3
    - Windows: Windows 11, without a graphics chip and with one of NVIDIA, and Windows 10 22H2
-   - macOS 15 or later: macOS 27.2 and 27.3 on Apple silicon
+   - macOS 15 or later: macOS 26.6, 27.2 and 27.3 on Apple silicon
 3. Find out how much room is free on the disk of the person's home directory, and tell them. JobOS
    needs 6.5 GB, on a Mac 8, and takes no recording with less than 5 free. Eight hours can be 3 GB.
 4. Find out whether there is a `jobos` command already. If `jobos --version` answers, run `jobos

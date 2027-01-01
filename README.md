@@ -16,7 +16,7 @@ On Linux:
 wget -nv -O- https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh
 ```
 
-On macOS, and on a Linux without `wget`:
+On macOS, and on Linux without `wget`:
 
 ```
 curl -LsSf https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh
@@ -145,7 +145,7 @@ JobOS is in early development and has no release yet: the lines above install th
 `jobos update` a newer one. JobOS supports four desktops: Windows 11, macOS 27 on Apple silicon,
 Ubuntu with GNOME on Wayland, and Debian with Xfce on X11. What is built for others stays, and
 nobody develops it further for now. JobOS was tried on Debian 13 with Xfce, Debian 13 with GNOME 48,
-Ubuntu 26.04 and 24.04, Windows 11 and 10, and macOS 27.2 and 27.3 on Apple silicon, always in
+Ubuntu 26.04 and 24.04, Windows 11 and 10, and macOS 26.6, 27.2 and 27.3 on Apple silicon, always in
 virtual machines without a real monitor or microphone. [The table](ARCHITECTURE.md#status) says of
 each part what was tried. [CONTRIBUTING.md](CONTRIBUTING.md) says how to report what fails.
 

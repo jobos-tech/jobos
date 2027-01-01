@@ -37,13 +37,13 @@ are logged in at the same time.
 | Linux with X11 | `loginctl` of systemd, `pactl`, `xdpyinfo`, the library `libxcb` | Debian 13 with Xfce |
 | Linux with Wayland | `loginctl` of systemd, `pactl`, GStreamer with its PipeWire source and its x264 encoder, and the system's Python with the D-Bus and GLib bindings | Debian 13 with GNOME 48, Ubuntu 26.04 and 24.04, and KDE Plasma 6.3 |
 | Windows | nothing | Windows 11, without a graphics chip and with one of NVIDIA, and Windows 10 22H2 |
-| macOS 15 or later | Xcode's command line tools, with which `jobos client helper build` builds a helper application on the Mac ([`helpers/macos`](../helpers/macos/README.md)) | macOS 27.2 and 27.3 on Apple silicon |
+| macOS 15 or later | Xcode's command line tools, with which `jobos client helper build` builds a helper application on the Mac ([`helpers/macos`](../helpers/macos/README.md)) | macOS 26.6, 27.2 and 27.3 on Apple silicon |
 
 Each was tried in a virtual machine without a real monitor or a real microphone. A second screen was
 always one that a program had drawn. On each of these systems JobOS was used with a call, a pause, a
-locked screen, and a new start of the computer, or on Ubuntu 24.04 a new login. On the four desktops
-that JobOS supports it also recorded through a night of eleven hours, without a gap of more than two
-seconds.
+locked screen, and a new start of the computer. On Ubuntu 24.04 the last was a new login, and on
+macOS 26.6 it was not tried. On the four desktops that JobOS supports it also recorded through a
+night of eleven hours, without a gap of more than two seconds.
 
 The graphics chip was a GeForce RTX 3050 of a laptop with NVIDIA's driver 621.47, given to such a
 virtual machine. It drew up to three screens there, which a virtual display driver made and none of
