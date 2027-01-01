@@ -462,20 +462,26 @@ REMEMBER = {
     },
 }
 
+_KEPT = (
+    "Write down what was decided, promised or left open, each with its source. Write statements "
+    "into the memory of this job: what was decided, what has to hold, what somebody promised, what "
+    "is open, what is to be done next, and facts worth knowing in a later chat. Each is one "
+    "sentence that can be read by itself. ")
+_QUOTED = (
+    "The server looks the quote up, and refuses a statement whose quote is not there. Give one "
+    "that is refused again with the words as they stand there, or leave it out. ")
+_UNREAD = (
+    "What you write is `unread` until the person accepts it. This tool only adds: the person "
+    "accepts, corrects and withdraws statements on the JobOS page or with `jobos server "
+    "statement`.")
+
 ADD_STATEMENTS = {
     "name": "jobos_add_statements",
     "description": (
-        "Write down what was decided, promised or left open, each with its source. Write "
-        "statements into the memory of this job: what was decided, what has to hold, what somebody "
-        "promised, what is open, what is to be done next, and facts worth knowing in a later chat. "
-        "Each is one sentence that can be read by itself. One call has one source. For a meeting "
-        "or a document give each statement a `quote`: an unbroken passage of it, word for word as "
-        "jobos_transcript or jobos_recall gave it in this chat. The server looks the quote up, and "
-        "refuses a statement whose quote is not there. Give one that is refused again with the "
-        "words as they stand there, or leave it out. For what the person tells you in this chat "
-        "give `day` and no quote, and only when they ask you to keep it. What you write is "
-        "`unread` until the person accepts it. This tool only adds: the person accepts, corrects "
-        "and withdraws statements on the JobOS page or with `jobos server statement`."
+        f"{_KEPT}One call has one source. For a meeting or a document give each statement a "
+        "`quote`: an unbroken passage of it, word for word as jobos_transcript or jobos_recall "
+        f"gave it in this chat. {_QUOTED}For what the person tells you in this chat give `day` and "
+        f"no quote, and only when they ask you to keep it. {_UNREAD}"
     ),
     "parameters": {
         "type": "object",
@@ -553,6 +559,40 @@ ADD_STATEMENTS = {
         "required": ["statements"],
     },
 }
+
+_OF_IT = ADD_STATEMENTS["parameters"]["properties"]
+OVER_MCP = ({
+    "name": ADD_STATEMENTS["name"],
+    "description": (
+        f"{_KEPT}One call is for one meeting. Give each statement a `quote`: an unbroken passage "
+        f"of the meeting, word for word as jobos_transcript gave it in this chat. {_QUOTED}What "
+        "the person tells you in this chat and asks you to keep is a note of the kind `fact`, and "
+        f"jobos_remember writes it. {_UNREAD}"
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "meeting": _OF_IT["meeting"],
+            "whole": _OF_IT["whole"],
+            "statements": _OF_IT["statements"] | {
+                "items": _OF_IT["statements"]["items"] | {
+                    "properties": _OF_IT["statements"]["items"]["properties"] | {
+                        "quote": {
+                            "type": "string",
+                            "description": (
+                                "The words of the meeting that it rests on, at least three, as "
+                                "they stand there in one piece."),
+                        },
+                    },
+                },
+            },
+        },
+        "required": ["meeting", "statements"],
+    },
+},)
+"""What an agent over MCP (`jobos.mcp`) reads of a tool in the place of what stands above. The
+server takes statements of a meeting from there and of nothing else, because it cannot tell whether
+a person asked for one. A model that had read of `day` tried it, and was refused."""
 
 WORK = {
     "name": "jobos_work",

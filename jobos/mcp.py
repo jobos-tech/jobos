@@ -6,7 +6,8 @@ with it over its standard input and output, by the Model Context Protocol, and t
 program. It runs on the computer that runs the JobOS server, as the account that owns it, and
 serves the one job that its argument names. The tools that it offers are the plugin's own
 (`hermes_plugin.TOOLS`): their names, what a model reads of them, their arguments and the code that
-answers. A tool that the plugin gets is offered here as well, unless it is of use in Hermes alone
+answers. One takes less here than in Hermes, and a model reads that (`TOLD_OTHERWISE`). A tool that
+the plugin gets is offered here as well, unless it is of use in Hermes alone
 (`hermes_plugin.ALONE`). Beside them it offers some requests that a person can choose in the agent
 (`jobos.prepared`), and nothing else.
 
@@ -88,6 +89,9 @@ READS = (schemas.COMPUTERS, schemas.TIMELINE, schemas.ACTIVITY, schemas.SEARCH, 
 """The tools that change nothing of what JobOS keeps. An agent can run one that only reads
 without asking the person, so a tool that the plugin gets counts as one that writes until it is
 named here."""
+
+TOLD_OTHERWISE = {one["name"]: one for one in schemas.OVER_MCP}
+"""What a model reads here of a tool that takes less from an agent over MCP than from Hermes."""
 
 SCREEN = schemas.SCREEN["name"]
 """The tool that answers with the path of a picture."""
@@ -333,10 +337,11 @@ def _offered() -> list[tuple]:
 
 
 def _list(job: str, params: dict) -> dict:
+    told = [TOLD_OTHERWISE.get(schema["name"], schema) for schema, _ in _offered()]
     return {"tools": [{"name": schema["name"], "description": schema["description"],
                        "inputSchema": schema["parameters"],
                        "annotations": {"readOnlyHint": schema in READS}}
-                      for schema, _ in _offered()]}
+                      for schema in told]}
 
 
 def _list_to_keep(job: str, params: dict) -> dict:

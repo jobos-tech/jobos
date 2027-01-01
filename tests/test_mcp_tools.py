@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 from jobos import files, hermes, hermes_plugin, paths, ring
+from jobos.hermes_plugin import schemas
 from jobos.server import run, transcribe
 from jobos.server.store import Store
 from tests import test_hermes_plugin as plugin
@@ -97,10 +98,12 @@ class Served(Case):
 class TheList(Case):
     def test_it_offers_what_the_plugin_registers(self):
         found = self.program().ask("tools/list")["result"]["tools"]
+        [of_a_meeting] = schemas.OVER_MCP
+        told = [of_a_meeting if name == of_a_meeting["name"] else schema
+                for name, (_, schema, _) in offered().items()]
         self.assertEqual(
             [(tool["name"], tool["description"], tool["inputSchema"]) for tool in found],
-            [(name, schema["description"], schema["parameters"])
-             for name, (_, schema, _) in offered().items()])
+            [(schema["name"], schema["description"], schema["parameters"]) for schema in told])
         self.assertIn("jobos_screen", [tool["name"] for tool in found])
 
     def test_a_tool_that_the_plugin_gets_is_offered_and_registered(self):

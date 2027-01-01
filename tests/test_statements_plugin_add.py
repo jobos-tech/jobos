@@ -2,6 +2,7 @@
 is called the way Hermes calls it, beside the server itself."""
 
 import calendar
+import json
 import unittest
 from unittest import mock
 
@@ -314,6 +315,43 @@ class WhatAModelReads(unittest.TestCase):
         self.assertIn(f"at most {kept.TEXT_LIMIT} characters",
                       each["properties"]["text"]["description"])
         self.assertIn(f"0 to {kept.AT_ONCE} ", self.TOLD["properties"]["statements"]["description"])
+
+
+class WhatAModelReadsOverMCP(unittest.TestCase):
+    """The server takes statements of a meeting from there, and of nothing else
+    (`tests/test_statements_store.py`)."""
+
+    [TOOL] = schemas.OVER_MCP
+
+    def test_it_is_asked_for_a_meeting_alone(self):
+        told, whole = self.TOOL["parameters"], schemas.ADD_STATEMENTS["parameters"]
+        self.assertEqual(self.TOOL["name"], schemas.ADD_STATEMENTS["name"])
+        self.assertEqual(list(told["properties"]), ["meeting", "whole", "statements"])
+        self.assertEqual(told["required"], ["meeting", "statements"])
+        for name in ("meeting", "whole"):
+            self.assertEqual(told["properties"][name], whole["properties"][name])
+        each, of_any = (one["properties"]["statements"]["items"] for one in (told, whole))
+        self.assertEqual(list(each["properties"]), list(of_any["properties"]))
+        self.assertEqual([name for name, what in each["properties"].items()
+                          if what != of_any["properties"][name]], ["quote"])
+        self.assertEqual(each["required"], of_any["required"])
+
+    def test_nothing_in_it_speaks_of_another_source(self):
+        said = json.dumps(self.TOOL)
+        for other in ("document", "`day`", "jobos_recall"):
+            self.assertNotIn(other, said)
+
+    def test_it_says_where_the_rest_goes(self):
+        said = self.TOOL["description"]
+        for sentence in (
+                "Each is one sentence that can be read by itself. One call is for one meeting.",
+                "Give each statement a `quote`: an unbroken passage of the meeting, word for word "
+                "as jobos_transcript gave it in this chat.",
+                "What the person tells you in this chat and asks you to keep is a note of the kind "
+                "`fact`, and jobos_remember writes it. What you write is `unread` until the person "
+                "accepts it."):
+            self.assertIn(sentence, said)
+        self.assertTrue(said.endswith(schemas.ADD_STATEMENTS["description"][-160:]))
 
 
 if __name__ == "__main__":

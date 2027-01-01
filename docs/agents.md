@@ -1404,9 +1404,10 @@ Five things are not as with the plugin in Hermes:
   characters.
 - There is no daily pass, which is a cron job of Hermes. The agent can write the same records with
   `jobos_remember` when you ask it to, and the statements of a meeting with `jobos_add_statements`.
-  The server takes statements from it for meetings alone, and none for a document or for a day.
-  There is no skill either: for a reply to a colleague the agent has what the descriptions of
-  `jobos_tasks` and `jobos_settle` say.
+  The server takes statements from it for meetings alone, and the agent reads that of the tool: what
+  you ask it in a chat to keep, it writes as a fact with `jobos_remember`. There is no skill either:
+  for a reply to a colleague the agent has what the descriptions of `jobos_tasks` and `jobos_settle`
+  say.
 - `jobos_remember` also writes a fact when nobody is in the chat, and `jobos_settle` stores a reply
   then. JobOS learns from Hermes that a scheduled job runs, and other agents have no way to say so.
 - An agent can stop using a program whose tools fail. Hermes, given the tools in this way, refuses

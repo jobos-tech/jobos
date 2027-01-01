@@ -6,7 +6,7 @@ the examples. The program is the real one, started with pipes."""
 import json
 import unittest
 
-from jobos import about, hermes, hermes_plugin, paths
+from jobos import about, hermes, hermes_plugin, mcp, paths
 from tests import test_hermes_plugin as plugin
 from tests.test_mcp_frame import Case, opening
 from tests.test_mcp_told import UNANSWERED
@@ -16,8 +16,8 @@ REVISION = "io.modelcontextprotocol/protocolVersion"
 CLIENT = "io.modelcontextprotocol/clientInfo"
 CAPABILITIES = "io.modelcontextprotocol/clientCapabilities"
 
-OFFERED = [(schema, handler) for schema, handler in hermes_plugin.TOOLS
-           if schema["name"] not in hermes_plugin.ALONE]
+OFFERED = [(mcp.TOLD_OTHERWISE.get(schema["name"], schema), handler)
+           for schema, handler in hermes_plugin.TOOLS if schema["name"] not in hermes_plugin.ALONE]
 """The tools that an agent other than Hermes is offered."""
 
 META = {REVISION: "2026-07-28", CLIENT: {"name": "ExampleClient", "version": "1.0.0"},
