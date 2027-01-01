@@ -5546,6 +5546,22 @@ does not find it by its name, as in the window of the first install. A program
 whose path Windows does not tell, as one of another account, is passed over. An agent that has the
 tools of `jobos mcp` keeps such a program running for as long as it is open.
 
+Where Smart App Control is on, Windows runs a program only if Microsoft's service takes it for safe
+or a certificate that Windows trusts has signed it. Nobody has signed the Python that uv fetches,
+and uv writes `jobos.exe` anew on each computer. So `install.ps1` reads the state of it in the
+registry. Where it is on, or in the evaluation after which Windows can switch it on by itself, the
+script installs JobOS on the Python of python.org, which is signed, and has winget bring that one
+where the computer lacks it. Whatever JobOS starts by itself it starts with that Python and `-m`.
+
+What is left is the command that a person types. Where the protection is on and uv has just written
+`jobos.exe`, `jobos/app_control.py` puts two files that are no programs in its place: `jobos.cmd`,
+and `jobos` for the sh of Git Bash. The script runs that module, and so does `jobos update
+--finish`. That one goes by the time at which the file was written, which the journal of the update
+notes before uv begins, because each start that Windows refuses shows the person a window. In the
+evaluation the program stays and is started once: Windows keeps to what it has decided about a file,
+also after it has switched the protection on. A `.cmd` file [has a
+price](docs/install.md#smart-app-control), so on every other Windows `jobos.exe` stays.
+
 ### Updating
 
 uv replaces the files of the package and nothing else. `jobos update` (`jobos/update.py`) does the
