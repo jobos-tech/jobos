@@ -1273,7 +1273,8 @@ function rested() {
    second before is chosen, `back` times at most. While the stretch that holds the moment is
    watched, the player goes there, and at once where the moment lies in the file that it has. Why
    there is no picture is brought into sight, but not where the page chose the moment by itself, or
-   asks by itself once more (`calm`). */
+   asks by itself once more (`calm`). The button that plays from the moment goes gray where there is
+   nothing to play. */
 async function choose(named, at, held, back = 0, offered = false, calm = offered) {
   const trouble = byId("trouble");
   const watched = stretch.watches(named, Number(at));
@@ -1321,6 +1322,10 @@ async function choose(named, at, held, back = 0, offered = false, calm = offered
       return;
     }
     page.player.still(null);
+    /* The recording would be taken from the same file as the picture. So where the server has none
+       of this moment, and none that comes, a press would lead nowhere. */
+    byId("play").disabled = ["no_picture", "not_kept"].includes(found.error) &&
+      !found.answer.coming;
     trouble.textContent = sentence(found);
     if (!calm) {
       reveal(trouble);

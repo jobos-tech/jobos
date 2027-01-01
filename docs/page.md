@@ -80,7 +80,8 @@ with a link to it.
 What you [delete](privacy.md#deleting-a-stretch) is gone from an open page within a minute while its
 tab is in front, also on a day that is over: the meetings with their words, the picture of the
 chosen moment, those of a stretch, and a recording that plays. In the place of a picture stands why
-there is none, and a stretch of which nothing is left is taken back. What is left stays as it is.
+there is none, with Play from here gray under it until you choose another moment, and a stretch of
+which nothing is left is taken back. What is left stays as it is.
 
 The address in the browser names the job, the view, the day, the moment and the task that is open.
 You can keep it and open it again in a tab that is signed in, and the browser's Back button leads to

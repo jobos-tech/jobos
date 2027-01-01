@@ -413,7 +413,7 @@ class OneComputer(Driven):
       seen["play " + at] = await after(function () { one("#play").click(); });
     }
     seen.gap = await after(function () { click(1, "11:30"); });
-    seen["play gap"] = await after(function () { one("#play").click(); });
+    seen["play gap"] = one("#play").disabled;
     seen.later = await after(function () { click(1, "18:00"); });
 
     seen.second = await heard(await after(function () { meetings()[1].click(); }));
@@ -511,8 +511,7 @@ class OneComputer(Driven):
                 self.assertTrue(self.step("click " + text)["moment"].startswith("laptop, "))
 
     def test_the_recording_is_played_from_the_same_pairing(self):
-        for text, key in (("08:30", "left"), ("10:30", "revoked"), ("13:30", "force"),
-                          ("gap", "revoked")):
+        for text, key in (("08:30", "left"), ("10:30", "revoked"), ("13:30", "force")):
             with self.subTest(clock=text):
                 step = self.step("play " + text)
                 self.assertEqual(step["asked"], [("play", [self.who[key]], [step["at"]])])
@@ -521,6 +520,7 @@ class OneComputer(Driven):
     def test_where_nothing_was_recorded_the_pairing_that_recorded_last_before_is_asked(self):
         self.assertAlmostEqual(self.showed("gap", "revoked", NOT_RECORDED), clock("11:30"),
                                delta=180)
+        self.assertTrue(self.seen["play gap"], "there is nothing to play, and the button is gray")
         self.showed("later", "force", NOT_RECORDED)
 
     def test_before_the_first_stretch_the_pairing_that_stands_for_the_computer_is_asked(self):
@@ -792,19 +792,19 @@ class NotKept(Driven):
     STEPS = """
     for (const at of ["08:30", "10:15"]) {
       seen["click " + at] = await after(function () { click(0, at); });
-      seen["play " + at] = await after(function () { one("#play").click(); });
+      seen["play " + at] = one("#play").disabled;
     }
     """
 
     def told(self, at, reason):
         """Whether the page shows the server's sentence `reason`, and nothing else, for the
-        picture of that moment and for the recording that is played from it."""
-        for step, kind in (("click ", "frame"), ("play ", "play")):
-            with self.subTest(asked=kind):
-                found = self.step(step + at)
-                self.assertEqual([asked[0] for asked in found["asked"]], [kind])
-                self.assertEqual((found["trouble"], found["color"]),
-                                 (f"The server answered: {reason}.", None))
+        picture of that moment, and offers no recording that would be played from it: the server
+        answers a question for that with the same sentence."""
+        found = self.step("click " + at)
+        self.assertEqual([asked[0] for asked in found["asked"]], ["frame"])
+        self.assertEqual((found["trouble"], found["color"]),
+                         (f"The server answered: {reason}.", None))
+        self.assertTrue(self.seen["play " + at], "the button is gray")
 
     def test_a_moment_that_was_deleted_is_shown_with_the_servers_sentence(self):
         self.told("10:15", "what was recorded at that time was deleted at a person's word on "

@@ -92,6 +92,7 @@ class Deletes(Watched):
       const picture = byId("picture");
       return Object.assign(stretch(), {
         picture: !picture.hidden && picture.src, player: !byId("player").hidden,
+        plays: !byId("play").disabled,
         says: byId("trouble").textContent, watch: byId("watch").textContent,
         stands: Math.round(byId("turns").getBoundingClientRect().top),
         letter: document.body.textContent.includes("To the doctor")
@@ -116,8 +117,8 @@ class Deletes(Watched):
         return 200, {}
 
     def gone(self, seen):
-        """That no picture and no recording is on the screen, and why."""
-        self.assertEqual((seen["picture"], seen["player"]), (False, False))
+        """That no picture and no recording is on the screen, and why. Nothing is left to play."""
+        self.assertEqual((seen["picture"], seen["player"], seen["plays"]), (False, False, False))
         self.assertTrue(seen["says"].startswith(DELETED), seen["says"])
 
 
@@ -317,6 +318,59 @@ class OtherTimes(Deletes):
         self.assertEqual(gone["small"], ["no longer kept"] + [16] * 5)
         self.assertEqual((sorted(gone["frames"]), rest["frames"]),
                          ([at("8:14"), at("8:14:30")], []))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class WhereThereIsNothingToPlay(Deletes):
+    """The button "Play from here" takes the recording from the same file as the picture."""
+
+    STEPS = SIX + """
+    await begun();
+    async function chosen(time) {
+      const one = bar(LAPTOP);
+      click(one, place(one, at(time)));
+      await sleep(1500);
+      return shown();
+    }
+    /* What is chosen while the server has this for an answer. */
+    async function answered(error, more) {
+      const fetched = window.fetch;
+      window.fetch = function (address, others) {
+        return new URL(address, location.href).pathname.endsWith("/frame") ? Promise.resolve(
+          new Response(JSON.stringify(Object.assign({ error: error, message: "it was so" }, more)),
+            { status: 404 })) : fetched.call(window, address, others);
+      };
+      const found = await chosen("8:45");
+      window.fetch = fetched;
+      return found;
+    }
+    await looks("client=" + WHO.laptop + "&at=" + at("8:31"));
+    seen.first = shown();
+    await deletes("8:30", "8:32");
+    await minute();
+    await sleep(1000);
+    seen.deleted = shown();
+    seen.next = await chosen("8:40");
+    seen.nothing = await chosen("9:40");
+    seen.back = await chosen("8:40");
+    seen.coming = await answered("no_picture", { coming: true });
+    seen.slow = await answered("timeout");
+    """
+
+    def test_it_goes_gray_with_the_picture_and_comes_back_with_the_next_one(self):
+        self.gone(self.seen["deleted"])
+        for name in ("first", "next", "back"):
+            with self.subTest(name):
+                self.assertTrue(self.seen[name]["picture"])
+                self.assertTrue(self.seen[name]["plays"])
+        nothing = self.seen["nothing"]
+        self.assertEqual((nothing["picture"], nothing["plays"]), (False, False), nothing["says"])
+
+    def test_it_can_be_pressed_where_the_recording_can_still_come(self):
+        for name in ("coming", "slow"):
+            with self.subTest(name):
+                seen = self.seen[name]
+                self.assertEqual((seen["picture"], seen["plays"]), (False, True), seen["says"])
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
