@@ -108,10 +108,16 @@ still for up to about four seconds at a time then. After a pause or a stop it ca
 half a minute there until JobOS records again, because Windows' virus scanner has to have its turn
 first. To leave JobOS's folder out of the scan does not change that. This was tried in virtual
 machines for a minute at a time, with four busy programs on four processors, and on the Mac with
-twelve on six. Where a slow computer with Windows is that busy for longer, more is missing at the
-moment in which one film ends and the next begins, about every five minutes. In a virtual machine on
-a slow laptop these were 91 to 105 seconds of the picture, while a film ran in the browser. What was
-recorded until then came late: it showed the screen as it had been about 18 seconds before.
+twelve on six. Where a computer with Windows is that busy for longer, more can be missing at the
+moment in which one film ends and the next begins, about every five minutes. How much that is
+depends most on whether a graphics chip reads the screen and makes the film. With one by NVIDIA
+nothing was missing at six of seven such moments, and 2.6 seconds at one. Without a chip the
+processor has to do that as well. The picture then stood still for eight seconds in the mean of 20
+such moments, and for 20 at the most. An old laptop needs much longer. One from 2020, whose
+processor ran at a sixth of its speed, lost 18 to 75 seconds of the picture at four such moments
+while a film ran in the browser, and 66 to 149 at three while another program kept all processors
+busy as well. What it recorded during the film came up to 19 seconds late. All of this was tried
+with Windows 11 in virtual machines with four processors.
 
 **When the clock of the computer is set,** back or forward by more than five seconds, the recorder
 begins new files. About six seconds of the picture were missing then on Ubuntu 24.04, half a second
