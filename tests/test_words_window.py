@@ -8,7 +8,7 @@ import os
 import unittest
 from unittest import mock
 
-from jobos import update
+from jobos import app_control, update
 from tests import test_care_update_window as updates
 from tests import test_install_scripts as scripts
 from tests.care_update_support import PIDS, Computer
@@ -68,6 +68,11 @@ class Puts(Computer):
         self.assertEqual(window.words[-1], update._window_lines(
             self.uv, self.python, self.tool, [os.getpid(), 61, 60],
             self.dirs.state / "update.window", False, fetched=True, beside=BESIDE))
+
+    def test_the_journal_tells_which_command_was_there_before_uv_is_asked(self):
+        with mock.patch.object(app_control, "written", lambda: 1_700_000_000_123_456_700):
+            self.put(updates.Window(self))
+        self.assertEqual(self.journal()["command"], 1_700_000_000_123_456_700)
 
     def test_where_nothing_runs_nothing_is_said_of_it(self):
         for role in ("server", "client"):

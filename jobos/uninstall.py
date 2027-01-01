@@ -65,7 +65,8 @@ from pathlib import Path
 from typing import Iterable, Iterator
 from urllib.parse import urlsplit
 
-from jobos import about, autostart, connect, files, hermes, own_files, paths, programs, ring, words
+from jobos import (about, app_control, autostart, connect, files, hermes, own_files, paths,
+                   programs, ring, words)
 from jobos.client import cli as client_cli
 from jobos.client import (deletions, describe, front_log, icon, icon_windows, leaving, pairing,
                           plasma, private_mac)
@@ -3095,13 +3096,18 @@ def _uninstall_lines(tool: Tool) -> list[str]:
     """The line with which a person has uv remove the tool. It names the uv that was found, if one
     was: a terminal can find another one, or none. It also names the directories where uv keeps
     this JobOS, unless uv looks there by itself (`about.named_places`). In PowerShell each of them
-    is set in a line of its own, as `jobos update` has it."""
+    is set in a line of its own, as `jobos update` has it.
+
+    The files that can stand for `jobos.exe` (`app_control`) go in the same line, once uv has
+    removed the tool. Where uv fails, `jobos uninstall` can be typed again."""
     windows = autostart._system() == "win32"
     called = "uv" if not tool.uv else (
         "& " + about.for_powershell(tool.uv[0]) if windows else _quoted(*tool.uv))
     line = f"{called} tool uninstall {TOOL}"
     places = about.named_places()
     if windows:
+        beside = app_control.standing()
+        line += f"; if ($?) {{ {_by_hand(*beside)} }}" if beside else ""
         return [*about.powershell_lines(places), line]
     return [" ".join([*(f"{name}={_quoted(place)}" for name, place in places.items()), line])]
 
@@ -3175,12 +3181,19 @@ def _summary(plan: Plan, report: Report, tool_goes: bool, by_hand: bool) -> list
 
 
 def _places_of_uv(tool: Tool) -> list[str]:
-    """Where uv keeps what is its own, as uv names it."""
+    """Where uv keeps what is its own, as uv names it, and on Windows the Python on which JobOS ran
+    where that is another one: `install.ps1` can have brought it (`app_control`)."""
     asked = [(what, _last_line(_ask("uv", *words, "dir", start=tool.uv))) for what, words in (
         ("its tools", ("tool",)), ("the Pythons that it has fetched", ("python",)),
         ("its downloads", ("cache",)))]
     named = [f"{what} in {where}" for what, where in asked if where]
-    return [f"uv keeps {_and(named)}."] if named else []
+    said, pythons = [f"uv keeps {_and(named)}."] if named else [], asked[1][1]
+    if autostart._system() == "win32" and pythons and not _inside(
+            Path(sys.base_prefix), Path(pythons)):
+        said.append(f"The Python in {sys.base_prefix}, on which JobOS ran, stays, because other "
+                    "programs may use it. Where none does, remove it in the settings of Windows, "
+                    "among the installed apps.")
+    return said
 
 
 def _caches_of_macos() -> list[str]:

@@ -449,6 +449,15 @@ def _install(named: dict[str, list[str]], anew: str | None = None) -> list[str]:
             *(word for words in named.values() for word in words), _source()]
 
 
+def on_this_python(asked: list[str]) -> list[str]:
+    """What `uv_words` asks of uv, with the Python that JobOS's environment was made from in the
+    place of the number of its version."""
+    own, asked = getattr(sys, "_base_executable", None), list(asked)
+    if own and os.path.isfile(own):
+        asked[asked.index("--python") + 1] = own
+    return asked
+
+
 def _lost() -> bool:
     """Whether uv keeps this JobOS and has lost its receipt of it."""
     environment = Path(sys.prefix)

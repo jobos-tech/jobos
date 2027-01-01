@@ -341,7 +341,7 @@ class Journal(Computer):
         found = update.look(self.dirs)
         self.assertEqual(update._begin(self.dirs, found, found.by_entry), self.journal())
         self.assertEqual(self.journal(), {
-            "jobos": OLD, "copy_records": False, "ends": {"server": None},
+            "jobos": OLD, "command": None, "copy_records": False, "ends": {"server": None},
             "roles": {role: state._asdict() for role, state in found.roles.items()}})
 
     def test_it_is_for_the_account_alone(self):

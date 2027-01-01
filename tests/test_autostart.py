@@ -1173,7 +1173,7 @@ class Registry:
     """A stand-in for the `winreg` module: the values under one account's keys. A value that is
     no text is kept with its type, as a pair of the two."""
 
-    HKEY_CURRENT_USER = "HKEY_CURRENT_USER"
+    HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE = "HKEY_CURRENT_USER", "HKEY_LOCAL_MACHINE"
     KEY_READ, KEY_SET_VALUE = 0x20019, 0x0002
     REG_NONE, REG_SZ, REG_BINARY, REG_DWORD = 0, 1, 3, 4
 

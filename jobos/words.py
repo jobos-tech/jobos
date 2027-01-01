@@ -637,12 +637,9 @@ class Install:
         of its version. By the number uv takes another one where it has fetched one since, and on
         Windows it does not know its own again. Then it removes the environment and makes a new one,
         below a JobOS that runs, and an install that breaks off there leaves no JobOS at all."""
-        asked = engines.uv_words(*(package for kind in kinds for package in PACKAGES[kind]),
-                                 anew=self.plan.anew if "screens" in kinds else None)
-        own = getattr(sys, "_base_executable", None)
-        if own and os.path.isfile(own):
-            asked[asked.index("--python") + 1] = own
-        return asked
+        return engines.on_this_python(engines.uv_words(
+            *(package for kind in kinds for package in PACKAGES[kind]),
+            anew=self.plan.anew if "screens" in kinds else None))
 
     def place(self) -> None:
         """Put the packages of each recognizer that works beside JobOS, and try them there."""

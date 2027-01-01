@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import about, autostart, files, hermes, paths, uninstall
+from jobos import about, app_control, autostart, files, hermes, paths, uninstall
 from jobos.client import cli as client_cli
 from jobos.client import deletions, leaving, pairing
 from jobos.client import run as client_run
@@ -1309,6 +1309,45 @@ class Windows(Ends):
                  f"keeps a `python.exe` in {self.prefix} running. Then run:",
             f"    & '{sys.executable}' tool uninstall jobos"])
         self.assertNotIn("What the system keeps:", lines)
+
+    def stand_for_the_command(self):
+        """The two files that stand for `jobos.exe` where Windows judges programs."""
+        found = [self.put(self.tmp / "bin" / name, 40) for name in app_control.COMMANDS]
+        self.enterContext(mock.patch.object(
+            app_control, "standing", lambda: [one for one in found if one.exists()]))
+        return found
+
+    def test_the_line_takes_the_files_along_that_stand_for_the_command(self):
+        """uv knows nothing of them. Where uv fails they stay, because `jobos uninstall` is what
+        names the line again."""
+        self.server_is_here()
+        found = self.stand_for_the_command()
+        gone = "; ".join(["", f"if ($?) {{ Remove-Item -Force -LiteralPath '{found[0]}', "
+                              f"'{found[1]}' }}"])
+        lines = self.ends()
+        self.assertEqual((lines[0], lines[-1]), (
+            BY_HAND, f"    & '{sys.executable}' tool uninstall jobos{gone}"))
+        self.assertTrue(lines[-2].endswith(" running. Then run:"), lines[-2])
+        for powershell in POWERSHELLS:
+            for status, stay in ((3, True), (0, False)):
+                typed = lines[-1].replace(
+                    "tool uninstall jobos", f"-c 'raise SystemExit({status})'", 1)
+                with contextlib.suppress(AssertionError):
+                    in_powershell(powershell, typed)
+                self.assertEqual([one.exists() for one in found], [stay, stay], powershell)
+            self.stand_for_the_command()
+
+    def test_the_python_of_another_that_jobos_ran_on_is_named_and_stays(self):
+        self.server_is_here()
+        python = self.tmp / "Python313"
+        said = (f"The Python in {python}, on which JobOS ran, stays, because other programs may "
+                "use it. Where none does, remove it in the settings of Windows, among the "
+                "installed apps.")
+        self.enterContext(mock.patch.object(sys, "base_prefix", str(python)))
+        self.assertEqual(self.group(self.ends(), "Not JobOS's, and left:")[-1], said)
+        self.leaves_a_log()
+        with mock.patch.object(sys, "base_prefix", str(self.tmp / "pythons" / "cpython-3.13")):
+            self.assertNotIn("on which JobOS ran", "".join(self.ends()), "uv's are named by then")
 
     def test_what_windows_notes_of_an_entry_that_is_switched_off_goes_with_it(self):
         self.server_is_here()

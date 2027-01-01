@@ -66,8 +66,8 @@ import time
 from pathlib import Path
 from typing import Callable, Collection, Iterator, NamedTuple
 
-from jobos import (about, autostart, connect, files, hermes, network, newer, paths, programs,
-                   uninstall, update_window)
+from jobos import (about, app_control, autostart, connect, files, hermes, network, newer, paths,
+                   programs, uninstall, update_window)
 from jobos.client import cli as client_cli
 from jobos.client import deletions, describe, pairing, screens_cli, told
 from jobos.client.icon import NOT_THERE
@@ -387,9 +387,9 @@ def read_journal(dirs: paths.Dirs) -> dict | None:
 
     `ends` names the roles that the update still has to start again, each with the moment at which
     it was ended, in seconds since 1970, or with None while it was not. `copy_records` says that
-    the server's records are still to be copied. `jobos` and `roles` are what was found when the
-    update began. The JobOS that reads the journal is another one than the JobOS that wrote it, so
-    what is not known here is left as it is."""
+    the server's records are still to be copied. `jobos`, `command` and `roles` are what was found
+    when the update began. The JobOS that reads the journal is another one than the JobOS that wrote
+    it, so what is not known here is left as it is."""
     found = files.read_json(journal_file(dirs))
     if not isinstance(found, dict) or not isinstance(found.get("ends"), dict):
         return None
@@ -403,12 +403,12 @@ def _write_journal(dirs: paths.Dirs, journal: dict) -> None:
 
 
 def _begin(dirs: paths.Dirs, found: Found, ends: list[str], jobos: str | None = None,
-           copy: bool = False) -> dict:
+           copy: bool = False, command: int | None = None) -> dict:
     """Write the journal of an update that ends the roles `ends`, and return it. A role that an
     earlier update ended and did not start again is this one's to start. `jobos` is the JobOS before
-    the update, where that is not the one that was found, and `copy` whether the records are to be
-    copied."""
-    journal = {"jobos": jobos or found.installed, "copy_records": copy,
+    the update, where that is not the one that was found, `copy` whether the records are to be
+    copied, and `command` when `jobos.exe` was written, before uv is asked (`app_control`)."""
+    journal = {"jobos": jobos or found.installed, "command": command, "copy_records": copy,
                "roles": {role: state._asdict() for role, state in found.roles.items()},
                "ends": {role: state.ended for role, state in found.roles.items()
                         if role in ends or state.ended is not None}}
@@ -861,6 +861,9 @@ class _Finish:
         """Take every step, and return the status of the command. The records are copied where
         `copy` or the journal says so."""
         earlier, installed = read_journal(self.dirs), self.found.installed
+        # Without a journal, or in that of an older JobOS, nothing says that uv has written it.
+        written = app_control.written()
+        had = (earlier or {}).get("command", written)
         if earlier is None:
             print(f"JobOS {installed} is installed.")
         elif _is(earlier.get("jobos"), installed):
@@ -879,9 +882,12 @@ class _Finish:
         sys.stdout.flush()
         try:
             self.journal = _begin(self.dirs, self.found, ends, (earlier or {}).get("jobos"),
-                                  copy or bool((earlier or {}).get("copy_records")))
+                                  copy or bool((earlier or {}).get("copy_records")), had)
         except OSError as error:
             return _not_begun(self.dirs, error, "`jobos update --finish`")
+        if written not in (None, had):
+            with self.trying("the command `jobos` could not be made one that Windows runs"):
+                app_control.renewed()
         if builds:
             # Behind the journal: a disk without room for that has none for the certificate either.
             self.announce_build()
@@ -1475,10 +1481,14 @@ def _anew(beside: Beside | None) -> list[str]:
     """What uv is asked where it has failed and left JobOS damaged: to install by force what it was
     to install, or in an update what is installed now, with its source and all that is beside it.
     The words are made while the receipt is there. uv upgrades nothing without one, and without
-    `--force` it takes what is left of JobOS for the program of another, and leaves none."""
+    `--force` it takes what is left of JobOS for the program of another, and leaves none. Where
+    Windows judges programs, or watches them to do so, JobOS stays on the Python that it has: by the
+    number uv takes one of its own where it has one, which nobody has signed."""
     if beside:
         return [*beside.asks, "--force"]
     *words, source = engines.uv_words()
+    if app_control.state():
+        words = engines.on_this_python(words)
     return [*words, _archive() or source, "--force"]
 
 
@@ -1714,7 +1724,8 @@ def put_beside(dirs: paths.Dirs, beside: Beside, say: Callable[[str], None]) -> 
     if found.by_entry:
         say(_again(found.by_entry, "in a moment"))
     try:
-        journal = _begin(paths.prepare(dirs), found, found.by_entry)
+        journal = _begin(paths.prepare(dirs), found, found.by_entry,
+                         command=app_control.written())
     except OSError as error:
         print(f"jobos: nothing was put beside JobOS: {_refused(error)}. Nothing was changed, and "
               f"what runs goes on. Run {Beside.AGAIN} again once that is put right.",
@@ -1740,7 +1751,8 @@ def _update(dirs: paths.Dirs, copy: bool) -> int:
         return 1
     print(_plan(found), flush=True)
     try:
-        journal = _begin(paths.prepare(dirs), found, found.by_entry, copy=copy)
+        journal = _begin(paths.prepare(dirs), found, found.by_entry, copy=copy,
+                         command=app_control.written())
     except OSError as error:
         return _not_begun(dirs, error, _again_with(copy))
     if autostart._system() == "win32":

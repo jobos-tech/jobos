@@ -13,11 +13,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import about, autostart, files, update, update_window
+from jobos import about, app_control, autostart, files, update, update_window
 from jobos.server import engines
 from tests import test_install_scripts as scripts
 from tests.care_update_support import NEW, OLD, Computer
 from tests.test_about import receipt
+from tests.test_app_control import ON, Policy
+from tests.test_autostart import Registry
 
 INSTALL_LINE = "irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex"
 
@@ -110,6 +112,12 @@ class Update(Computer):
         self.assertEqual(lines, update._window_lines(
             self.uv, self.python, self.tool, [os.getpid(), 61, 60],
             self.dirs.state / "update.window", copy=False))
+
+    def test_the_journal_tells_which_command_was_there_before_uv_is_asked(self):
+        for written in (1_700_000_000_123_456_700, None):
+            with mock.patch.object(app_control, "written", lambda: written):
+                self.run_with(Window(self))
+            self.assertEqual(self.journal()["command"], written)
 
     def receipt(self, *entries):
         """uv's receipt of the tool, with these requirements."""
@@ -252,6 +260,16 @@ class Update(Computer):
             words = ["uv", "tool", "install", "--python", "3.13", "--with", "rapidocr==3.10.1",
                      source, "--force"]
             self.assertIn(f"& {' '.join(map(about.for_powershell, words))}\n", lines)
+
+    def test_where_windows_judges_programs_it_is_installed_anew_on_the_python_that_it_has(self):
+        """By the number uv takes one of its own where it has one, and Windows refuses that."""
+        self.receipt(f"{{ name = 'jobos', url = '{ARCHIVE}' }}")
+        words = ["install", "--python", self.python, f"jobos @ {ARCHIVE}", "--force"]
+        self.registry = Policy(ON)
+        with mock.patch.object(sys, "prefix", str(self.tool)), \
+                mock.patch.object(sys, "_base_executable", self.python, create=True):
+            lines = update._window_lines(["uv"], "python", self.tool, [1], Path("mark"), False)
+        self.assertIn(f" {' '.join(map(about.for_powershell, words))}\n", lines)
 
     def test_a_copy_that_was_asked_for_is_the_windows_to_make(self):
         window = Window(self)
@@ -514,6 +532,7 @@ class Lines(unittest.TestCase):
         """Run the lines, with Enter pressed from the start, and with `apart` seconds before uv is
         asked again. Returns their output and what the stand-ins noted."""
         with mock.patch.object(autostart, "_system", lambda: "win32"), \
+                mock.patch.object(autostart, "_winreg", Registry), \
                 mock.patch.object(update, "AGAIN_SECONDS", apart):
             lines = update._window_lines([str(self.uv)], str(self.python), self.tool,
                                          [*waits_for] or [99999999], self.mark, False, seconds,

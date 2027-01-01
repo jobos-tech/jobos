@@ -11,11 +11,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import autostart, files, hermes, hermes_plugin, update
+from jobos import app_control, autostart, files, hermes, hermes_plugin, update
 from jobos.client import cli as client_cli
 from jobos.client.recorder import macos, macos_build
 from jobos.server import engines, run, store
 from tests.care_update_support import NEW, OLD, PIDS, SYSTEMS, Computer
+from tests.test_about import receipt
+from tests.test_app_control import ON, Policy
 from tests.test_autostart_windows_switch import OFF
 from tests.test_recorder_macos_build import Tools, with_a_shell
 from tests.test_words import were_read
@@ -37,7 +39,7 @@ class Finishing(Computer):
 
     def first_half(self):
         found = update.look(self.dirs)
-        update._begin(self.dirs, found, found.by_entry)
+        update._begin(self.dirs, found, found.by_entry, command=app_control.written())
         self.installed = NEW
 
     def updated(self):
@@ -68,6 +70,61 @@ class Finishing(Computer):
         self.assertEqual(self.roles, {"server": "entry", "client": "entry"})
         for role in autostart.ROLES:
             self.assertEqual(files.read_json(self.told_by(role))["jobos"], self.installed, role)
+
+
+class Command(Finishing):
+    """The command `jobos` on a Windows that runs only programs that it trusts. The window of
+    `jobos update` ends with this step, and that of `jobos words install` does as well."""
+
+    def setUp(self):
+        super().setUp()
+        self.system, self.registry = "win32", Policy(ON)
+        command = (self.bin / "jobos.exe").as_posix()
+        (self.tool / "uv-receipt.toml").write_text(receipt(
+            entrypoints=f'{{ name = "jobos", install-path = "{command}", from = "jobos" }}'),
+            encoding="utf-8")
+        self.enterContext(mock.patch.object(sys, "prefix", str(self.tool)))
+        self.updated()
+        (self.bin / "jobos.exe").touch()
+
+    def there(self):
+        return sorted(one.name for one in self.bin.glob("jobos*"))
+
+    def test_one_that_uv_has_written_for_this_makes_room_for_files_that_windows_runs(self):
+        self.finish()
+        self.assertEqual(self.there(), ["jobos", "jobos.cmd"])
+
+    def test_one_that_was_there_before_stays(self):
+        """Windows keeps to what it has decided about it. uv writes none where the number of the
+        version stays the same, and nobody has asked it where the finish is typed by hand."""
+        self.finish()
+        (self.bin / "jobos.exe").touch()
+        self.ends("server")
+        self.first_half()
+        self.finish()
+        self.assertEqual(self.there(), ["jobos", "jobos.cmd", "jobos.exe"], "uv wrote none")
+        self.finish()
+        self.assertEqual(self.there(), ["jobos", "jobos.cmd", "jobos.exe"], "typed by hand")
+        self.first_half()
+        self.older_journal()
+        self.finish()
+        self.assertEqual(self.there(), ["jobos", "jobos.cmd", "jobos.exe"], "nothing tells")
+
+    def older_journal(self):
+        """The journal is that of a JobOS which did not note the program."""
+        journal = self.journal()
+        del journal["command"]
+        files.write_json(update.journal_file(self.dirs), journal)
+
+    def test_a_command_that_cannot_be_made_good_is_said_and_every_role_runs_again(self):
+        refused = OSError(28, "No space left on device", str(self.bin / "jobos.cmd"))
+        with mock.patch.object(app_control, "renewed", side_effect=refused):
+            _, err = self.fails()
+        self.assertEqual(err, "jobos: the command `jobos` could not be made one that Windows "
+                              f"runs: {update._refused(refused)}.\n")
+        self.assert_in_line()
+        self.finish()
+        self.assertEqual(self.there(), ["jobos", "jobos.cmd"], "the journal lost what was there")
 
 
 class EndsAndStarts(Finishing):
