@@ -310,6 +310,12 @@ class _Chat:
     over: bool = False
     """Whether the next question begins another one: the turn before can be at work in this one
     still, or the chat itself is what is wrong."""
+    written: tuple | None = None
+    """When the agent's settings were last written as it began (`_written`). Hermes keeps the model
+    of a chat, and the person can have chosen another one since."""
+    refused: bool = False
+    """Whether the last question met a sign-in that is refused or a credit that is used up. The next
+    one begins another chat then, where the settings were written since this one began."""
 
 
 class _Ended(NamedTuple):
@@ -446,7 +452,8 @@ class Asking:
             if hindered:
                 raise Refused(409, "hindered", hindered["says"], does=hindered["does"])
             chat = self._chats.get((job, one.chat))
-            if chat is None or chat.over or (chat.agent, chat.place) != (agent, kind):
+            if chat is None or chat.over or (chat.agent, chat.place) != (agent, kind) \
+                    or chat.refused and chat.written != _written(agent):
                 chat = self._chats[job, one.chat] = _Chat(agent, kind)
             one.number = self._numbers[job] = self._numbers.get(job, 0) + 1
             one.at = self._store.clock()
@@ -624,6 +631,7 @@ class Asking:
             one.ended = self._store.clock()
             one.goes_on = goes_on
             chat.over = chat.over or why in ("nothing", "no_model")     # Hermes keeps its model
+            chat.refused = why in ("no_sign_in", "no_credit")
             self._under_way[job].remove(one)
             self._give_places(job)
         one.over.set()
@@ -662,6 +670,7 @@ class Asking:
         with self._as_a_file(one.picture) as attached:
             while True:
                 goes_on = ["--resume", chat.session] if chat.session else []
+                chat.written = chat.written if goes_on else written
                 ended = _run([*_apart(), *command, *attached, *goes_on], said, env, where, until,
                              one.stop)
                 if not goes_on or not ended.status or _NO_CHAT not in ended.notes:

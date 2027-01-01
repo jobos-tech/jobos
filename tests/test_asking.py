@@ -638,6 +638,42 @@ class Failures(Case):
             self.asking.ask("acme", "bot", text)
         self.assertEqual(self.asking.ask("acme", "bot", "recall it").answer, "recall it")
 
+    def test_a_chat_is_left_where_another_model_can_have_been_chosen(self):
+        """On the page and in the bot. Hermes keeps the model of a chat, so a sign-in to another
+        plan helps only the next one. Where nothing was changed the credit can be renewed."""
+        def said(text):
+            if chat != asking.PAGE:
+                return self.asking.ask("acme", chat, text).answer
+            self.ask(text)
+            return self.over()["answer"]
+
+        for chat, why in ((asking.PAGE, "no_sign_in"), (asking.PAGE, "no_credit"),
+                          ("bot", "no_sign_in"), ("bot", "no_credit")):
+            with self.subTest(chat=chat, why=why):
+                (self.place / "fails.txt").write_text(SEEN[why][0], encoding="utf-8")
+                said("empty")       # the chat of the case before this one is over
+                said("tell a")
+                self.on()
+                self.assertIn("tell a", said("recall it"), "it answers, whatever was written")
+                said("fails late")
+                self.assertEqual(said("recall b"), "recall b", "written before it failed")
+                said("fails late")
+                self.assertIn("recall b", said("recall c"), "nothing was written")
+                said("fails late")
+                self.on()
+                self.assertEqual(said("recall d"), "recall d", "written after it failed")
+
+    def test_a_chat_that_was_deleted_begins_anew_with_the_settings_of_then(self):
+        self.answered("tell a")
+        self.on()
+        for path in (self.place / "chats").iterdir():
+            path.unlink()
+        self.answered("tell b")
+        (self.place / "fails.txt").write_text(SEEN["no_credit"][0], encoding="utf-8")
+        self.ask("fails late")
+        self.over()
+        self.assertIn("tell b", self.answered("recall it"))
+
     def test_a_chat_that_failed_for_another_reason_goes_on(self):
         self.answered("tell a")
         for why in ("no_sign_in", "no_credit", "busy"):
