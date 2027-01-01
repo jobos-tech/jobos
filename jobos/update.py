@@ -1428,6 +1428,11 @@ def _upgrade(dirs: paths.Dirs, found: Found, journal: dict) -> int:
 
 # -- the window, on Windows ------------------------------------------------------------------
 
+AGED = ("Windows runs only what it knows here, or may begin to (Smart App Control). So no package "
+        "that JobOS needs is taken that is younger than a week.")
+"""What the window says where `app_control.of_age` holds. Without it a person waits for the repair
+of a library that came out yesterday."""
+
 WAIT = "Type no other `jobos` command until that window asks for Enter. If it is closed before,"
 """What the command that opens the window says of it at its end. What is left to do then follows. An
 agent reads no more than this of the window, and would type the next command at once."""
@@ -1457,8 +1462,8 @@ def _fetched(uv: list[str], archive: str) -> str | None:
     commit of the JobOS that was fetched, an empty text where that names none, and None where uv
     failed."""
     with tempfile.TemporaryDirectory(prefix="jobos-", ignore_cleanup_errors=True) as aside:
-        if _ask_uv([*uv, "pip", "install", "--target", aside, "--refresh-package", "jobos",
-                    "--python", autostart._python(), archive]) != 0:
+        if _ask_uv([*uv, "pip", "install", *app_control.of_age(), "--target", aside,
+                    "--refresh-package", "jobos", "--python", autostart._python(), archive]) != 0:
             return None
         return about._packed(Path(aside, "jobos", about.COMMIT_FILE.name)) or ""
 
@@ -1540,8 +1545,13 @@ def _window_lines(uv: list[str], python: str, tool: Path, waits_for: list[int], 
         "The install line installs it anew:",
         "install it anew, one after the other in PowerShell:").split("\n"))
     under = quoted(os.path.join(tool, ""))
-    first = " ".join(map(quoted, beside.asks)) if beside else " ".join(UPGRADE)
+    first = (" ".join(map(quoted, beside.asks)) if beside else
+             " ".join([*UPGRADE, *map(quoted, app_control.of_age_beside_jobos())]))
+    # Where uv chooses every package anew it has not fetched them, and would say at length that it
+    # finds none.
+    fetched = fetched and quoted("--reinstall") not in first
     begins = "uv installs what it has fetched ..." if fetched else "Asking uv for the newest ..."
+    judged = f"\nWrite-Host {quoted(AGED)}" if app_control.state() else ""
     what, again = (("What reads the words is put beside JobOS", Beside.AGAIN) if beside else
                    ("JobOS is brought up to date", _again_with(copy)))
     failed = ("uv did not put it beside JobOS" if beside else "uv did not bring JobOS up to date")
@@ -1557,7 +1567,7 @@ if ($done) {{
     & {quoted(python)} -P -m jobos {' '.join(map(quoted, beside.then))}
 }}""" if beside else "")
     return f"""{holds}{places}
-Write-Host '{what} in this window. Leave it open until it asks for Enter.'
+Write-Host '{what} in this window. Leave it open until it asks for Enter.'{judged}
 $done = $false
 $whole = $true
 $command = @(Get-Process -Id {','.join(map(str, waits_for))} -ErrorAction SilentlyContinue)
@@ -1645,9 +1655,10 @@ def _in_a_window(dirs: paths.Dirs, found: Found, journal: dict) -> int:
 
     What uv has to fetch it fetches first, where JobOS was installed from an archive. If that is the
     JobOS that is installed, nothing has to be replaced, and the update is finished here without a
-    window. Otherwise the window comes next. One that does not begin is closed, and every role runs
-    on. After that its lines decide: they go on whether the roles were ended or not, and ask uv only
-    where nothing is left that runs."""
+    window, unless a package beside it can be too new for this Windows. Otherwise the window comes
+    next. One that does not begin is closed, and every role runs on. After that its lines decide:
+    they go on whether the roles were ended or not, and ask uv only where nothing is left that
+    runs."""
     archive = _archive()
     if archive:
         print("Asking uv for the newest ...", flush=True)
@@ -1658,7 +1669,8 @@ def _in_a_window(dirs: paths.Dirs, found: Found, journal: dict) -> int:
             return _not_done(dirs, journal, f"{why}: {_refused(error)}.")
         if commit is None:
             return _not_done(dirs, journal, f"{why}. What it said stands above.", whole=True)
-        if commit and commit == about._packed():
+        if (commit and commit == about._packed()
+                and "--reinstall" not in app_control.of_age_beside_jobos()):
             return _Finish(dirs).run(journal["copy_records"])
     why, status = _hand_over(dirs, found, journal, fetched=archive is not None)
     if why is not None:

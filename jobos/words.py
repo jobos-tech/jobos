@@ -41,7 +41,7 @@ from pathlib import Path
 from typing import Callable, Iterator, NamedTuple
 
 import jobos
-from jobos import about, autostart, files, network, paths, programs
+from jobos import about, app_control, autostart, files, network, paths, programs
 from jobos.client import pairing
 from jobos.server import clock, engines, live_hearing, memory, run, text_engines
 from jobos.server.store import Store, StoreError
@@ -574,8 +574,9 @@ class Install:
             rows.append(row)
             self._of_uv(row)
 
-        status = self._run([*self.uv, "pip", "install", "--target", str(self.aside), "--python",
-                            autostart._python(), *self.plan.packages], line)
+        status = self._run([*self.uv, "pip", "install", *app_control.of_age(), "--target",
+                            str(self.aside), "--python", autostart._python(), *self.plan.packages],
+                           line)
         self._arrived = self._packages
         return None if status == 0 else f"uv did not fetch the packages. {_said(rows)}"
 

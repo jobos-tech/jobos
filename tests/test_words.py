@@ -25,14 +25,15 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from jobos import (about, autostart, cli, files, network, own_files, paths, ring, setup, update,
-                   words)
+from jobos import (about, app_control, autostart, cli, files, network, own_files, paths, ring,
+                   setup, update, words)
 from jobos.client import pairing
 from jobos.client.recorder import supervisor
 from jobos.server import engines, memory, run, text_engines
 from jobos.server.store import Store
 from tests.test_low_memory import tells
 from tests.test_about import installed
+from tests.test_autostart import Registry
 from tests.test_repairs8_server_install_line import JOBOS, SOURCE, receipt
 
 UV = r"""
@@ -268,6 +269,7 @@ class Case(unittest.TestCase):
                                                           str(self.tmp / "uv.py")]),
                 mock.patch.object(autostart, "runs", lambda role: self.runs),
                 mock.patch.object(autostart, "_system", lambda: self.system),
+                mock.patch.object(autostart, "_winreg", Registry),
                 # A system that does not tell how much memory it has. A test of that writes it.
                 mock.patch.object(memory, "INFO", self.tmp / "meminfo"),
                 mock.patch.object(shutil, "disk_usage",
@@ -586,6 +588,19 @@ class Installs(Beside):
                       'name = "rapidocr", specifier = "==3.10.1"'):
             self.assertIn(entry, held)
         self.assertEqual(list(self.dirs.state.glob("words-*")), [])
+
+    def test_where_windows_judges_programs_no_package_is_a_new_one(self):
+        """Neither of those that are tried, nor of those that come beside JobOS, nor by the line
+        that a person runs. What is there already may be too new, so uv chooses all anew."""
+        with mock.patch.object(app_control, "state", lambda: app_control.ON):
+            limit = app_control.of_age()
+            line = engines.line_for(engines.PACKAGE)
+            code, out, err = self.run_command("install", "calls")
+        self.assertEqual((code, err), (0, ""), out)
+        fetched, placed = self.asked()
+        self.assertEqual(fetched[:4], ["pip", "install", *limit])
+        self.assertEqual(placed[5:8], [*limit, "--reinstall"])
+        self.assertIn(f" --python 3.13 {' '.join(limit)} --reinstall ", line)
 
     def test_without_the_python_that_jobos_was_made_from_its_version_is_named(self):
         self.python.unlink()

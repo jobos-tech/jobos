@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 import venv
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -163,6 +164,63 @@ class Renewed(Case):
         with mock.patch.object(app_control.files, "write_atomic", side_effect=OSError(28, "full")):
             self.assertRaises(OSError, app_control.renewed)
         self.assertEqual(self.there(), ["jobos.exe"])
+
+
+class AWeekOld(Case):
+    """What uv is told of the age of the packages that it takes for JobOS. By uv 0.8 and 0.14: an
+    upgrade holds to the limit in the receipt until it is given another one, and no limit takes a
+    package back that is there already, unless all are chosen anew."""
+
+    BEFORE, OTHERS = "2026-12-20T00:00:07Z", "2026-11-30T00:00:00Z"
+    """Limits in a receipt: one that JobOS has given, and one that a person has."""
+
+    def limit(self):
+        """The one that is given now: midnight seven days back, and seven seconds."""
+        return f"{datetime.now(timezone.utc) - timedelta(days=7):%Y-%m-%d}T00:00:07Z"
+
+    def held(self, limit):
+        """uv's receipt has this limit; None for none."""
+        text = receipt() + (f'\n[tool.options]\nexclude-newer = "{limit}"\n' if limit else "")
+        (self.tool / "uv-receipt.toml").write_text(text, encoding="utf-8")
+
+    def told(self, state, held):
+        self.registry.state = state
+        self.held(held)
+        return app_control.of_age(), app_control.of_age_beside_jobos()
+
+    def test_where_windows_judges_programs_nothing_younger_is_taken(self):
+        for state in (ON, EVALUATION):
+            with self.subTest(state):
+                limit = ["--exclude-newer", self.limit()]
+                self.assertEqual(self.told(state, self.BEFORE), (limit, limit))
+
+    def test_what_was_chosen_without_that_limit_is_chosen_anew(self):
+        """Also behind the limit of a person, behind the one that lifts that of JobOS, and behind
+        one that JobOS gave while the clock of the computer was ahead."""
+        ahead = f"{datetime.now(timezone.utc) + timedelta(days=3):%Y-%m-%d}T00:00:07Z"
+        for held in (None, self.OTHERS, app_control.NO_LIMIT, ahead):
+            with self.subTest(held):
+                limit = ["--exclude-newer", self.limit()]
+                self.assertEqual(self.told(ON, held), (limit, [*limit, "--reinstall"]))
+
+    def test_where_it_is_off_the_limit_of_jobos_is_lifted_and_no_other(self):
+        for state in (OFF, None):
+            for held in (self.BEFORE, None, self.OTHERS, app_control.NO_LIMIT):
+                lifts = ["--exclude-newer", app_control.NO_LIMIT] if held == self.BEFORE else []
+                with self.subTest(state=state, held=held):
+                    self.assertEqual(self.told(state, held), ([], lifts))
+
+    def test_a_receipt_that_cannot_be_read_names_no_limit(self):
+        for text in ("no receipt", "[tool]\noptions = 7\n",
+                     "[tool.options]\nexclude-newer = false\n"):
+            with self.subTest(text):
+                (self.tool / "uv-receipt.toml").write_text(text, encoding="utf-8")
+                self.registry.state = ON
+                self.assertEqual(app_control.of_age_beside_jobos()[2:], ["--reinstall"])
+                self.registry.state = OFF
+                self.assertEqual(app_control.of_age_beside_jobos(), [])
+        (self.tool / "uv-receipt.toml").unlink()
+        self.assertEqual(app_control.of_age_beside_jobos(), [])
 
 
 class Place(Case):

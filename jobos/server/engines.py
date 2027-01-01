@@ -73,7 +73,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, NamedTuple, Sequence
 
-from jobos import about, entrypoints, network, programs
+from jobos import about, app_control, entrypoints, network, programs
 from jobos.server import memory
 
 log = logging.getLogger("jobos.server.engines")
@@ -443,9 +443,11 @@ def uv_words(*packages: str, anew: str | None = None) -> list[str]:
 def _install(named: dict[str, list[str]], anew: str | None = None) -> list[str]:
     """The words with which uv installs this JobOS with the packages `named` beside it. Where uv
     has lost its receipt it has to be forced. It takes the command `jobos` for another program's
-    then, and would remove JobOS and install nothing."""
+    then, and would remove JobOS and install nothing. Where Windows judges programs, no package is
+    a new one (`app_control.of_age`)."""
     return ["tool", "install", "--python", PYTHON, *(["--force"] if _lost() else []),
             *(["--reinstall-package", anew] if anew else []),
+            *app_control.of_age_beside_jobos(),
             *(word for words in named.values() for word in words), _source()]
 
 

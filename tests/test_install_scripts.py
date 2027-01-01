@@ -21,10 +21,11 @@ import sys
 import tempfile
 import threading
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from jobos import autostart, network
+from jobos import app_control, autostart, network
 from jobos.server import engines, text_engines
 from tests.account_names import NAMES
 from tests.documents import flat, guide, read
@@ -1786,6 +1787,16 @@ class SmartAppControl(PowerShellStage):
         python.parent.mkdir(parents=True, exist_ok=True)
         python.touch()
 
+    def limit(self, day=None):
+        """What uv is told of the age of packages: none that is younger than a week."""
+        day = day or f"{datetime.now(timezone.utc) - timedelta(days=7):%Y-%m-%d}"
+        return f"--exclude-newer {day}T00:00:07Z"
+
+    def holds(self, limit):
+        """uv's receipt of the JobOS that is installed has this limit."""
+        with open(self.kept / "jobos" / "uv-receipt.toml", "a", encoding="utf-8") as receipt:
+            receipt.write(f'\n[tool.options]\nexclude-newer = "{limit}"\n')
+
     def installs(self, python, *words, source=None):
         return " ".join(["uv tool install --python", str(python), "--upgrade", ANEW, *words,
                          source or str(self.source)])
@@ -1796,7 +1807,8 @@ class SmartAppControl(PowerShellStage):
         code, out, err = self.run_script(STAND_IN_BRINGS=str(self.of_the_account))
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.calls(), ASKED + [
-            WINGET, self.installs(self.of_the_account), EXCHANGE, "jobos --version"])
+            WINGET, self.installs(self.of_the_account, self.limit()), EXCHANGE,
+            "jobos --version"])
         self.assertIn(TRUSTED + BRINGS, out)
         self.assertIn(f"\nSet this computer up with:\n\n    {self.call} setup\n", out)
         self.assertFalse((self.tools / "jobos.exe").exists())
@@ -1809,6 +1821,27 @@ class SmartAppControl(PowerShellStage):
         self.assertEqual(self.calls(), self.installed)
         self.assertNotIn(TRUSTED, out)
 
+    def test_the_limit_of_a_week_is_given_in_the_years_of_uv(self):
+        """A Windows in Thai counts them from another one."""
+        self.has(self.of_all)
+        self.on()
+        code, _, err = self.run_script(
+            pasted=True, first="[Threading.Thread]::CurrentThread.CurrentCulture = 'th-TH'; ")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.calls()[2], self.installs(self.of_all, self.limit()))
+
+    def test_where_it_is_off_the_limit_of_jobos_is_lifted_and_no_other(self):
+        """As where Windows has switched it off after the evaluation."""
+        self.smart_app_control(0)
+        for limit, lifted in (("2026-12-20T00:00:07Z", " --exclude-newer 2999-12-31T00:00:00Z"),
+                              ("2026-12-20T00:00:00Z", ""), ("2999-12-31T00:00:00Z", "")):
+            with self.subTest(limit):
+                self.install_before(holds=COMMIT)
+                self.holds(limit)
+                code, _, err = self.run_script(JOBOS_SOURCE=None, STAND_IN_SOURCE_HOLDS=COMMIT)
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(self.calls(), HAD + [UPGRADE + lifted, "jobos --version"])
+
     def test_in_the_evaluation_the_command_stays_as_uv_writes_it_and_runs_once(self):
         """Windows refuses nothing then, and keeps to what it decides about a program that runs."""
         self.stand_in("winget", self.bin)
@@ -1818,7 +1851,7 @@ class SmartAppControl(PowerShellStage):
         code, out, err = self.run_script(STAND_IN_BRINGS=str(self.of_the_account))
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.calls(), ASKED + [
-            WINGET, self.installs(self.of_the_account), "jobos --version"])
+            WINGET, self.installs(self.of_the_account, self.limit()), "jobos --version"])
         self.assertIn(TRUSTED + BRINGS, out)
 
     def test_that_python_is_taken_where_the_computer_has_it_for_the_account_or_for_all(self):
@@ -1832,7 +1865,7 @@ class SmartAppControl(PowerShellStage):
                 code, out, err = self.run_script()
                 self.assertEqual((code, err), (0, ""))
                 self.assertEqual(self.calls(), ASKED + [
-                    self.installs(python), EXCHANGE, "jobos --version"])
+                    self.installs(python, self.limit()), EXCHANGE, "jobos --version"])
                 self.assertIn(TRUSTED, out)
                 self.assertNotIn(BRINGS, out)
 
@@ -1847,13 +1880,19 @@ class SmartAppControl(PowerShellStage):
         self.assertEqual(list(self.tools.iterdir()), [])
 
     def test_a_jobos_that_answers_is_brought_up_to_date_as_it_is(self):
-        """Its programs have run before, and Windows keeps to what it has decided about them."""
-        self.install_before(holds=COMMIT)
-        for state in (1, 2):
+        """Its programs have run before, and Windows keeps to what it has decided about them. What
+        uv chose beside it without the limit of a week can be too new, and is chosen anew."""
+        for state, limit, anew in (
+                (1, None, True), (2, None, True), (1, "2026-12-20T00:00:07Z", False),
+                (2, "2999-12-31T00:00:00Z", True)):
+            self.install_before(holds=COMMIT)
+            if limit:
+                self.holds(limit)
             self.smart_app_control(state)
             code, out, err = self.run_script(JOBOS_SOURCE=None, STAND_IN_SOURCE_HOLDS=COMMIT)
             self.assertEqual((code, err), (0, ""))
-            self.assertEqual(self.calls(), HAD + [UPGRADE, "jobos --version"])
+            self.assertEqual(self.calls(), HAD + [
+                f"{UPGRADE} {self.limit()}{' --reinstall' if anew else ''}", "jobos --version"])
             self.assertTrue(out.startswith(UP_TO_DATE), out)
             self.assertTrue(out.endswith(SAME + NOW.format(self.call)), out)
             self.assertNotIn(TRUSTED, out)
@@ -1864,7 +1903,8 @@ class SmartAppControl(PowerShellStage):
         self.on()
         code, _, err = self.run_script(JOBOS_SOURCE=None, STAND_IN_RENEWS=str(self.refused))
         self.assertEqual((code, err), (0, ""))
-        self.assertEqual(self.calls(), HAD + [UPGRADE, EXCHANGE, "jobos --version"])
+        self.assertEqual(self.calls(), HAD + [
+            f"{UPGRADE} {self.limit()} --reinstall", EXCHANGE, "jobos --version"])
 
     def test_a_jobos_that_windows_refuses_is_installed_anew_on_the_signed_python(self):
         """As an install line that knew nothing of this has left it. It is started once: Windows
@@ -1876,7 +1916,8 @@ class SmartAppControl(PowerShellStage):
         code, out, err = self.run_script(JOBOS_SOURCE=None, STAND_IN_FAILS="refused-jobos")
         self.assertEqual(code, 0, err)
         self.assertEqual(self.calls(), ASKED + [
-            "refused-jobos --version", self.installs(self.of_all, "--force", source=REPOSITORY),
+            "refused-jobos --version", self.installs(
+                self.of_all, self.limit(), "--reinstall", "--force", source=REPOSITORY),
             EXCHANGE, "jobos --version"])
         self.assertIn(TRUSTED, out)
         self.assertNotIn(UP_TO_DATE, out)
@@ -1888,6 +1929,8 @@ class WhatTheScriptsAre(unittest.TestCase):
     def setUp(self):
         self.texts = {name: (ROOT / name).read_text(encoding="utf-8")
                       for name in ("install.sh", "install.ps1")}
+        # Where the computer of the test judges programs, a line for uv has more words.
+        self.enterContext(mock.patch.object(app_control, "state", lambda: 0))
 
     def head(self, name):
         """The comment at the top of a script, with one blank between two words."""
@@ -1944,7 +1987,7 @@ class WhatTheScriptsAre(unittest.TestCase):
         for name, text in self.texts.items():
             with self.subTest(name):
                 lines = text.splitlines()
-                self.assertLess(len(lines), {"install.sh": 220, "install.ps1": 290}[name])
+                self.assertLess(len(lines), {"install.sh": 220, "install.ps1": 300}[name])
                 self.assertLessEqual(max(map(len, lines)), 100)
                 self.assertTrue(text.isascii(), "plain text in every shell's encoding")
                 self.assertNotIn("\t", text)
@@ -1991,11 +2034,11 @@ class WhatTheScriptsAre(unittest.TestCase):
         one over an installed JobOS alike, and both carry the words. `--force` stands
         before the source, and only where the script found a JobOS that does not run."""
         install = (r'tool install --python "?\$python"? --upgrade ' + re.escape(ANEW)
-                   + r' (\$\{broken:\+--force\} "\$from"|@force \$from)( |$)')
+                   + r' (\$\{broken:\+--force\} "\$from"|@age @force \$from)( |$)')
         for name in self.texts:
             with self.subTest(name):
                 # A command that is broken over two lines is one command.
-                code = " ".join(self.code(name).replace("\\\n", " ").split())
+                code = " ".join(re.sub(r"[\\`]\n", " ", self.code(name)).split())
                 self.assertEqual(code.count("tool upgrade "), 1)
                 self.assertIn(f"tool upgrade jobos {ANEW}", code)
                 self.assertEqual(code.count("tool install "), 1)

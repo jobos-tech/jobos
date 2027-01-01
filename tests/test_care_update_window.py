@@ -18,7 +18,7 @@ from jobos.server import engines
 from tests import test_install_scripts as scripts
 from tests.care_update_support import NEW, OLD, Computer
 from tests.test_about import receipt
-from tests.test_app_control import ON, Policy
+from tests.test_app_control import EVALUATION, ON, Policy
 from tests.test_autostart import Registry
 
 INSTALL_LINE = "irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex"
@@ -159,6 +159,26 @@ class Update(Computer):
         self.assertTrue(out.endswith(", the server and the recorder.\n"), out)
         self.assertIsNone(self.journal())
 
+    def test_where_windows_can_refuse_a_package_beside_the_newest_the_window_opens_once(self):
+        """A person whose recognizer does not load any more types this command, and there need not
+        be a newer JobOS. Once the receipt has the limit of a week, nothing is ended again."""
+        self.registry = Policy(ON)
+        for limit, opens in ((None, 1), ("2026-12-20T00:00:07Z", 0)):
+            with self.subTest(limit), self.installed_of(COMMIT), self.fetching(commit=COMMIT), \
+                    mock.patch.object(sys, "prefix", str(self.tool)):
+                self.set_up()
+                self.events.clear()
+                self.receipt(f"{{ name = 'jobos', url = '{ARCHIVE}' }}")
+                if limit:
+                    with open(self.tool / "uv-receipt.toml", "a", encoding="utf-8") as file:
+                        file.write(f'[tool.options]\nexclude-newer = "{limit}"\n')
+                code, out, err = self.run_with(
+                    Window(self) if opens else AssertionError("a window was opened"))
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(self.events, ["end server", "end client"] * opens)
+                self.assertEqual(out.endswith(GOES_ON), bool(opens), out)
+                files.remove(update.journal_file(self.dirs))
+
     def test_a_role_that_runs_from_an_older_jobos_is_started_again_there_too(self):
         """As after the install line, where the finish was not run."""
         self.receipt(f"{{ name = 'jobos', url = '{ARCHIVE}' }}")
@@ -264,12 +284,43 @@ class Update(Computer):
     def test_where_windows_judges_programs_it_is_installed_anew_on_the_python_that_it_has(self):
         """By the number uv takes one of its own where it has one, and Windows refuses that."""
         self.receipt(f"{{ name = 'jobos', url = '{ARCHIVE}' }}")
-        words = ["install", "--python", self.python, f"jobos @ {ARCHIVE}", "--force"]
         self.registry = Policy(ON)
+        words = ["install", "--python", self.python, *app_control.of_age(), "--reinstall",
+                 f"jobos @ {ARCHIVE}", "--force"]
         with mock.patch.object(sys, "prefix", str(self.tool)), \
                 mock.patch.object(sys, "_base_executable", self.python, create=True):
             lines = update._window_lines(["uv"], "python", self.tool, [1], Path("mark"), False)
         self.assertIn(f" {' '.join(map(about.for_powershell, words))}\n", lines)
+
+    def test_where_windows_judges_programs_no_package_is_a_new_one(self):
+        """uv is told so when it fetches, and in the window, which says so as well."""
+        limit = app_control.OURS
+        said = f"\nWrite-Host {about.for_powershell(update.AGED)}\n"
+        for state, options, anew in ((ON, "", True), (ON, f'"2026-12-20{limit}"', False),
+                                     (EVALUATION, f'"2026-12-20{limit}"', False)):
+            with self.subTest(state=state, options=options), self.fetching(), \
+                    mock.patch.object(sys, "prefix", str(self.tool)):
+                self.registry = Policy(state)
+                self.set_up()
+                self.receipt(f"{{ name = 'jobos', url = '{ARCHIVE}' }}")
+                if options:
+                    with open(self.tool / "uv-receipt.toml", "a", encoding="utf-8") as file:
+                        file.write(f"[tool.options]\nexclude-newer = {options}\n")
+                window = Window(self)
+                code, _, err = self.run_with(window)
+                self.assertEqual((code, err), (0, ""))
+                told = app_control.of_age()
+                self.assertEqual(self.fetched[0][0][3:5], told)
+                more = [*told, "--reinstall"] if anew else told
+                asks = " ".join([*update.UPGRADE, *map(about.for_powershell, more)])
+                lines = window.words[-1]
+                self.assertIn(f" {asks}\n", lines)
+                self.assertEqual(f" {asks} --offline\n" in lines, not anew)
+                self.assertIn(said, lines)
+                files.remove(update.journal_file(self.dirs))
+        self.registry = Policy(None)
+        self.assertNotIn(said, update._window_lines(["uv"], "python", self.tool, [1],
+                                                    Path("mark"), False))
 
     def test_a_copy_that_was_asked_for_is_the_windows_to_make(self):
         window = Window(self)

@@ -19,7 +19,7 @@ import wave
 from pathlib import Path
 from unittest import mock
 
-from jobos import programs
+from jobos import app_control, programs
 from jobos.server import engines, transcribe
 from tests.test_about import installed, not_installed
 
@@ -415,6 +415,7 @@ class BeforeTheLine(unittest.TestCase):
             with mock.patch.object(engines, "_importable", lambda name: False), \
                     mock.patch.object(engines, "_beside", lambda: {}), \
                     installed(None), on_python(python), \
+                    mock.patch.object(app_control, "state", lambda: 0), \
                     mock.patch.object(sys, "platform", system):
                 return engines.FasterWhisper({}).missing()
 

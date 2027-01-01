@@ -445,7 +445,7 @@ class OnWindows(Computer):
         refused = OSError(22, "An Application Control policy has blocked this file")
         refused.winerror = 4551
         for state, more in ((app_control.ON, " Smart App Control does that with a file that it does "
-                                             "not know yet, as with a new version for some hours."),
+                                             "not know yet, such as a new version."),
                             (0, "")):
             with self.subTest(state), mock.patch.object(app_control, "state", lambda: state), \
                     mock.patch.object(needs.subprocess, "run", side_effect=refused):

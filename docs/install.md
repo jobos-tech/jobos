@@ -222,8 +222,11 @@ Some things are different there:
   quotation marks in PowerShell, as in `jobos server search acme '"Q&A"'`. In the command prompt
   `"Q&A"` is enough.
 - **ffmpeg and some libraries of the recognizers** are not signed, and run because Microsoft's
-  service knows them. Windows can refuse a new version of one for some hours. `jobos client check`
-  says so of ffmpeg.
+  service knows them. Windows can refuse a new version of one until that service knows it. `jobos
+  client check` says so of ffmpeg.
+- **The packages that JobOS needs** are at least a week old, also in the evaluation. uv takes no
+  younger one at the install, at `jobos words install` and at an update that has to ask the network,
+  because Windows could refuse a library in it. JobOS itself is the newest.
 
 A Hermes Agent can meet the same. [A report of November
 2026](https://github.com/NousResearch/hermes-agent/issues/148950) says that Windows refused a part

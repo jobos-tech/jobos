@@ -181,6 +181,17 @@
             -Encoding UTF8 -ErrorAction SilentlyContinue }
         $beside = $receipt -match '^\s*\{ name = "(?!jobos")'
 
+        # Windows refuses a new library until Microsoft's service knows it, so uv takes none there
+        # that is younger than a week (`jobos/app_control.py`). uv leaves what is installed, so it
+        # chooses all anew where its receipt does not have that limit, which JobOS knows by the
+        # seconds. An upgrade holds to the limit of the receipt until it is given another one.
+        $limited = $receipt -match '^exclude-newer = .*T00:00:07Z'
+        $age = @(if ($state) {
+            "--exclude-newer", [DateTime]::UtcNow.AddDays(-7).ToString("yyyy-MM-dd'T00:00:07Z'",
+                [Globalization.CultureInfo]::InvariantCulture)
+            if ($had -and -not $limited) { "--reinstall" }
+        } elseif ($limited) { "--exclude-newer", "2999-12-31T00:00:00Z" })
+
         # Every commit of JobOS carries one version of the package, and uv takes the installed
         # JobOS for a newer archive of that version. So uv is told to install the package of
         # JobOS itself anew, and no other package, wherever it upgrades or installs JobOS.
@@ -188,7 +199,7 @@
         $upgraded = $false
         if ($had -and -not $env:JOBOS_SOURCE -and -not ($left -and $state -eq 1)) {
             Write-Host "Bringing the installed JobOS up to date, with what was installed beside it."
-            & $uv tool upgrade jobos --reinstall-package jobos
+            & $uv tool upgrade jobos --reinstall-package jobos @age
             $upgraded = $LASTEXITCODE -eq 0
             if (-not $upgraded) {
                 Write-Host "uv could not bring JobOS up to date. Installing it anew from $from"
@@ -223,7 +234,8 @@
             $whole = -not ($left -and $state) -and
                 (Test-Path -LiteralPath "$tool/uv-receipt.toml") -and (Read-Version $bin)
             $force = @(if ($left -or ($had -and -not $whole)) { "--force" })
-            & $uv tool install --python $python --upgrade --reinstall-package jobos @force $from
+            & $uv tool install --python $python --upgrade --reinstall-package jobos `
+                @age @force $from
             if ($LASTEXITCODE -ne 0) { throw "uv could not install JobOS from $from" }
         }
 

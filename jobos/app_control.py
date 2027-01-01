@@ -23,6 +23,10 @@ package. A `jobos.exe` that was there before stays, because Windows keeps to wha
 about a file, also from the time in which it only watched. `install.ps1` runs this module where it
 has had uv write the file, and `jobos update --finish` does the same, with which the window of
 `jobos update` and of `jobos words install` ends.
+
+The libraries of the recognizers are judged as well, and many of them nobody has signed. Windows
+refuses a new version of one until the service knows it. So uv is told there to take no package that
+is younger than a week (`of_age`).
 """
 
 from __future__ import annotations
@@ -32,6 +36,7 @@ import os
 import shlex
 import subprocess
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from jobos import about, autostart, files
@@ -45,6 +50,18 @@ runs on the computer, and then switches Smart App Control on or off by itself.""
 
 COMMANDS = ("jobos.cmd", "jobos")
 
+AGE = timedelta(days=7)
+"""How old a package is at least that uv takes for JobOS where Windows judges programs, or watches
+them to do so. Nobody says how long Microsoft's service needs for a new one."""
+
+OURS = "T00:00:07Z"
+"""The time of day in the limit that JobOS gives uv. uv keeps a limit in its receipt and holds to it
+at each upgrade. By these seconds JobOS knows its own there, and leaves that of a person alone."""
+
+NO_LIMIT = "2999-12-31T00:00:00Z"
+"""What lifts the limit in a receipt, in a form that every uv takes. An upgrade that is given none
+holds to that one."""
+
 
 def state() -> int:
     """The state of Smart App Control: `ON`, `EVALUATION`, or 0 where it is off or not there."""
@@ -57,6 +74,37 @@ def state() -> int:
     except OSError:
         return 0            # a Windows without it
     return found if found in (ON, EVALUATION) else 0
+
+
+def of_age() -> list[str]:
+    """What uv is told wherever it looks for packages for JobOS. It does not look for JobOS itself,
+    which comes from an archive, so that one is the newest all the same."""
+    if not state():
+        return []
+    return ["--exclude-newer", f"{datetime.now(timezone.utc) - AGE:%Y-%m-%d}{OURS}"]
+
+
+def of_age_beside_jobos() -> list[str]:
+    """`of_age` for the tool itself, whose receipt has the limit by which its packages were chosen.
+    uv leaves one that is there already, however young it is. So all are chosen anew where JobOS has
+    not given that limit, or where it is a later one, by a clock that was wrong. Where Windows does
+    not judge programs any more, the limit is lifted."""
+    held = _limit()
+    if limit := of_age():
+        return limit if held and held <= limit[1] else [*limit, "--reinstall"]
+    return ["--exclude-newer", NO_LIMIT] if held else []
+
+
+def _limit() -> str:
+    """The limit in uv's receipt of this JobOS, where JobOS has given it, and else nothing."""
+    try:
+        import tomllib      # which nothing else here needs
+
+        with open(Path(sys.prefix, "uv-receipt.toml"), "rb") as file:
+            limit = str(tomllib.load(file)["tool"]["options"]["exclude-newer"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""           # none, or a receipt in a form that is not known here
+    return limit if limit.endswith(OURS) else ""
 
 
 def _commands() -> list[Path]:

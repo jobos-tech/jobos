@@ -425,8 +425,8 @@ computer belongs to, does not let Windows run a file."""
 
 def _refusal(ffmpeg: str, error: OSError) -> str:
     """What is said of an ffmpeg that Windows does not run with this `error`."""
-    smart = (" Smart App Control does that with a file that it does not know yet, as with a new "
-             "version for some hours.") if app_control.state() == app_control.ON else ""
+    smart = (" Smart App Control does that with a file that it does not know yet, such as a new "
+             "version.") if app_control.state() == app_control.ON else ""
     return (f"Windows does not run {ffmpeg}: {error.strerror}.{smart} Once it does, start the "
             "recorder again with `jobos client autostart on`")
 

@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import cli
+from jobos import app_control, cli
 from jobos.server import engines
 from tests.test_about import installed
 
@@ -62,6 +62,7 @@ class Line(unittest.TestCase):
                 mock.patch.object(engines, "_importable",
                                   lambda name: self.pip and name == "pip"),
                 mock.patch.object(engines, "_python", lambda: engines.PYTHON),
+                mock.patch.object(app_control, "state", lambda: 0),
                 mock.patch.object(sys, "platform", "linux")):
             patch.start()
             self.addCleanup(patch.stop)
