@@ -592,9 +592,12 @@ class Failures(Case):
         self.assertEqual(self.asking.ask("acme", "bot", "fails late").sentence,
                          " ".join(said[False]))
         # With the same settings, what is no matter of a key has the sentence that it had.
-        (self.place / "fails.txt").write_text(SEEN["no_credit"][0], encoding="utf-8")
-        self.ask("fails late")
-        self.assertEqual(self.over()["says"], asking.SAYS["no_credit"][0])
+        for why, does in (("nothing", "hermes -p default chat"), ("no_credit", "")):
+            with self.subTest(why=why):
+                (self.place / "fails.txt").write_text(SEEN[why][0], encoding="utf-8")
+                self.ask("fails late")
+                found = self.over()
+                self.assertEqual((found["says"], found["does"]), (asking.SAYS[why][0], does))
 
     def test_a_model_that_its_provider_does_not_have_is_named(self):
         """On the page and to whoever waits for the answer, as the bot does. Hermes can have no name
