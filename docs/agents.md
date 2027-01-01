@@ -48,9 +48,10 @@ default gateway restart`, or with `hermes -p NAME gateway restart` where that ag
 its own. Where Hermes has no service for its gateway, as after an install of Hermes with
 `--no-gateway-service`, that command does not come back on Linux and macOS: it is the gateway from
 there on, and ends with its terminal. JobOS says so where it names the command. With a service it
-needs no terminal: type `hermes -p default gateway stop`, then `hermes -p default gateway install`,
-which starts it again. The second one alone leaves a gateway that runs as it is, without the tools.
-A session started afterward has eighteen tools:
+needs no terminal: type `hermes -p default gateway stop`, then `hermes -p default gateway install`.
+Press Enter where that one asks whether to start the gateway now and at each login. The second line
+alone leaves a gateway that runs as it is, without the tools. A session started afterward has
+eighteen tools:
 
 | Tool | What the agent learns |
 |---|---|
