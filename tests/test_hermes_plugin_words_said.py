@@ -195,9 +195,28 @@ class TheAnswer(Asked):
 
 
 class TheNote(Asked):
+    NOTHING = ("No place has all these words. A word that was heard in a call can be misheard: "
+               "look for the one that it sounds like.")
+
     def note(self, *places, **missing):
+        """The note without the sentence on what else to look for, which stands there once where
+        nothing was found in meetings that there are."""
         self.answers[SAID] = answered(*places, **missing)
-        return self.search()["note"]
+        note = self.search()["note"]
+        if places or not (missing.get("meetings", 14) or missing.get("open")):
+            return note
+        lines = note.split("\n")
+        lines.remove(self.NOTHING)
+        return "\n".join(lines) or None
+
+    def test_where_nothing_was_found_it_says_what_else_to_look_for(self):
+        for places, args, said in (((), {}, self.NOTHING), ((talk(),), {}, None),
+                                   ((), {"next": f"{T}200:c_1:{MEETING}"}, None)):
+            with self.subTest(places=len(places), args=args):
+                self.answers[SAID] = answered(*places)
+                self.assertEqual(self.search(**args)["note"], said)
+        self.answers[SAID] = answered(meetings=0)
+        self.assertNotIn("misheard", self.search()["note"])
 
     def test_where_nothing_is_missing_there_is_none(self):
         """Whether something was found or not."""
@@ -447,7 +466,8 @@ class TheRecords(Meetings, BesideTheServer):
                          (10, "them", f"The ballads go to the carrier, {number}."),
                          (300, "me", "The gate is open."))
         told = self.tool("jobos_said", words="pallets carrier pallets gate")
-        self.assertEqual((told["places"], told["next"], told["note"]), ([], None, None))
+        self.assertEqual((told["places"], told["next"], told["note"]),
+                         ([], None, TheNote.NOTHING))
         self.assertEqual(
             {word: [place["turns"] for place in places] for word, places in told["alone"].items()},
             {"pallets": [],

@@ -108,11 +108,13 @@ unless nobody spoke for a minute. The place says how many turns between these ar
 where the next ones are still to come, as in the middle of a call. Otherwise the agent could take a
 question for one that nobody answered. A recognizer mishears a word now and then, and then no place
 has all the words that the agent asks for. It is told in that case where each of them was said by
-itself. A later meeting can change what an older one said and
-have only one of these words, as in "then we move the start of the pilot". So the agent is also told
-where a word was said again after the newest place that has them all. In both cases that is two
-places for each word and four words at the most, those that were said the least often.
-`jobos_transcript` gives the whole of a meeting that `jobos_said` names.
+itself, and to look for the word that the one in question sounds like. A later meeting can change
+what an older one said and have only one of these words, as in "then we move the start of the
+pilot". So the agent is also told where a word was said again after the newest place that has them
+all. In both cases that is two places for each word and four words at the most, those that were said
+the least often. `jobos_transcript` gives the whole of a meeting that `jobos_said` names. Where
+nothing is found on the screens or in the notes, the answer says that `jobos_said` finds what was
+said.
 
 The tools take and give every time by the clock of the job ([What you set for a
 job](job.md#what-you-set-for-a-job)), and each answer that holds a time says whose clock that is. On

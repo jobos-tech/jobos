@@ -123,10 +123,12 @@ class Remarks(unittest.TestCase):
     def test_from_when_to_when_the_screens_are_read_where_a_search_found_nothing(self):
         value = reading(computer(read_from=T0 + 5, read_to=T0 + 600))
         self.assertIsNone(note(value))
-        self.assertEqual(note(value, found=False), f"The screen is read from {span(5, 600)}.")
+        self.assertEqual(note(value, found=False),
+                         f"{words.SAID_ELSEWHERE}\nThe screen is read from {span(5, 600)}.")
         value["computers"].append(computer("c_2", read_from=T0 + 7))
         value["computers"].append(nothing("c_3"))
         self.assertEqual(note(value, NAMES | {"c_3": "hall"}, found=False),
+                         f"{words.SAID_ELSEWHERE}\n"
                          f"The screen of 'laptop' is read from {span(5, 600)}.\n"
                          f"The screen of 'tower' is read from {span(7, HOUR)}.")
 
@@ -170,10 +172,12 @@ class Remarks(unittest.TestCase):
                                             [[T0, T0 + 60]]), **more)
 
         self.assertEqual(note(reading(times()), end=None, deleted=True, found=False).split("\n"), [
+            words.SAID_ELSEWHERE,
             *(begins.format("") + span(0, 60) + "." for begins in KINDS.values()),
             f"The screen is read from {span(0, HOUR)}.", LAST])
         self.assertEqual(note(reading(times(skipped=True, recorded=[]), sentence=OFF), end=None,
                               deleted=True, found=False).split("\n"), [
+            words.SAID_ELSEWHERE,
             WHY + OFF,
             "By the server's settings the screen is not read.",
             "No screen is recorded in what was asked for.",
@@ -222,8 +226,8 @@ class NothingRead(unittest.TestCase):
         value = reading(computer(read=[], unread=[[T0, END]], read_from=None, read_to=None))
         self.assertTrue(words._nothing_read(value))
         words._refuse_unread(value)
-        self.assertEqual(note(value, found=False),
-                         KINDS["unread"].format("") + span(0, HOUR) + ".")
+        self.assertEqual(note(value, found=False), "\n".join((
+            words.SAID_ELSEWHERE, KINDS["unread"].format("") + span(0, HOUR) + ".")))
 
 
 class Room(unittest.TestCase):
@@ -322,7 +326,8 @@ class Room(unittest.TestCase):
         computers = value["computers"]
         kinds = [kind for kind in KINDS if kind != "deleted" or asked["deleted"]]
         lately = asked["end"] is None or NOW - asked["end"] < 900
-        return (bool(value["sentence"]) + sum(one["skipped"] for one in computers)
+        return ((not asked["found"]) + bool(value["sentence"])
+                + sum(one["skipped"] for one in computers)
                 + (not any(one["recorded"] for one in computers))
                 + sum(bool(one[kind]) for one in computers for kind in kinds)
                 + (not asked["found"]) * sum(one["read_from"] is not None for one in computers)

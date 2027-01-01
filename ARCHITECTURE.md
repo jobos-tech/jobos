@@ -6131,6 +6131,14 @@ these requests are one search, and the person's list of what was read has one li
 still to come, up to when a meeting is searched that may still be going on, and what speech
 recognition lacks.
 
+Where a search for words finds nothing, the `note` says what to do next, because a small model stops
+at an empty answer (`MISHEARD`, `SAID_ELSEWHERE`). `jobos_said` and `jobos_recall` ask for the word
+that the one in question sounds like. Told that only with the question in a call, such a model
+looked once, and in 3 of 20 chats it then gave the person a sentence to say that promised what
+somebody else had promised; with the note it did so in none of 30. `jobos_search` and
+`jobos_recall` say that what was said is found by `jobos_said`: with the tools over MCP the same
+model chose by their names, and did not look there in any of ten chats.
+
 Before a tool does its work it also removes the pictures of what a person had deleted. It asks the
 server for the job's deletions where the directory of the job's pictures holds one, once a minute at
 most, and waits three seconds for the answer. It goes by the rule of the server's own removal

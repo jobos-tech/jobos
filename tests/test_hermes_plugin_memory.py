@@ -428,6 +428,17 @@ class Recall(Memory):
     NONE = {"job": "acme", "notes": [],
             "note": "This job has no notes that match what was asked."}
 
+    def test_where_the_words_are_nowhere_it_says_what_else_to_look_for(self):
+        """Without words nothing was looked for, and a list that only ends has more above it."""
+        self.note(title="Who signs", text="The office manager signs every order.")
+        self.assertEqual(self.call("jobos_recall", words="roofer"), self.NONE | {"note": (
+            f"{self.NONE['note']} A word that was heard in a call can be misheard: look for the "
+            "one that it sounds like. What was said in meetings is not searched here: jobos_said "
+            "finds it.")})
+        for args in ({"words": "manager"}, {"words": "manager", "skip": 1}, {"kind": "day"}):
+            with self.subTest(args=args):
+                self.assertNotIn("misheard", self.call("jobos_recall", **args)["note"])
+
     def test_the_notes_are_listed_newest_change_first_each_with_its_text(self):
         fact = self.note(title="Who signs", text="The office manager signs every order.")
         record = self.note("meeting", "Weekly planning", "We planned the week.\nNothing is open.",
@@ -455,7 +466,7 @@ class Recall(Memory):
     def test_a_job_without_a_note_that_matches_is_told_so(self):
         self.assertEqual(self.call("jobos_recall"), self.NONE)
         self.note()
-        self.assertEqual(self.call("jobos_recall", words="nothing of the kind"), self.NONE)
+        self.assertEqual(self.call("jobos_recall", kind="day"), self.NONE)
         self.assertEqual(self.call("jobos_recall")["note"], "1 note, the newest change first.")
 
     def test_texts_come_whole_while_they_fit_into_one_answer_and_by_first_lines_after(self):
@@ -637,8 +648,8 @@ class Recall(Memory):
             with self.subTest(name=name):
                 del self.kept.asked[:]
                 self.assertEqual(self.call("jobos_recall", **{name: given}), {
-                    "error": f"jobos_recall takes no `{name}`. It looks for `words`, and `kind` and "
-                             "`days` narrow what it finds."})
+                    "error": f"jobos_recall takes no `{name}`. It looks for `words`, and `kind` "
+                             "and `days` narrow what it finds."})
                 self.assertEqual(self.kept.asked, [], "the server was asked all the same")
         for given in ({"text": ""}, {"text": None}, {"limit": 5}):
             with self.subTest(given=given):

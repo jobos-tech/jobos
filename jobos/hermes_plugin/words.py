@@ -77,6 +77,17 @@ JobOS's own has the command that installs a recognizer, and between 500 and 600 
 TIMES = 3
 """How many times of one kind a note tells for a computer. It counts the others."""
 
+MISHEARD = ("A word that was heard in a call can be misheard: look for the one that it sounds "
+            "like.")
+"""What is told where a search for words found nothing, here and in the notes of the job
+(`memory.recall`). The question that is asked in a call says it as well
+(`jobos.server.bot.meeting`). With one of the two a small model mostly looked once. Some of its
+answers then had the person promise aloud what somebody else in the call had promised."""
+
+SAID_ELSEWHERE = "What was said in meetings is not searched here: jobos_said finds it."
+"""What is told where a search in anything else found nothing. A small model with tools over MCP
+chose by their names, never looked into what was said, and answered that nothing was known."""
+
 KINDS = {"unread": "The words of these times{of} are not read",
          "in_part": "The words of these times{of} are read in part",
          "failed": "The words of these times{of} could not be read",
@@ -248,7 +259,8 @@ def spoken(settings: dict, args: dict) -> dict:
     return {"job": server.job, "clock": clock.said,
             "places": [_talk(place, called, clock, query["words"]) for place in found["places"]],
             **({"alone": alone} if alone else {}),
-            "next": found["next"], "note": _without(found["missing"], clock)}
+            "next": found["next"],
+            "note": _without(found["missing"], clock, found=bool(found["places"] or query["next"]))}
 
 
 def _alone(server: Server, query: dict, together: list[dict]) -> dict[str, list]:
@@ -381,9 +393,10 @@ def _part(text: str, words: str, most: int = TURN) -> str:
             + ("\u2026" if begins + most < len(text) else ""))
 
 
-def _without(missing: dict, clock: Clock) -> str | None:
+def _without(missing: dict, clock: Clock, found: bool = True) -> str | None:
     """What a search in the meetings does not know, by what the server says is `missing`: a remark
-    on each line, and None where there is nothing to say."""
+    on each line, and None where there is nothing to say. Where no place was `found`, the first one
+    says what else to look for."""
     meetings, remarks = missing["meetings"], []
     # None of these is told by an older server. One that does not know `open_until` searches no
     # meeting before it is over.
@@ -392,6 +405,8 @@ def _without(missing: dict, clock: Clock) -> str | None:
     without = missing["without"] - part
     if not meetings and not going:
         remarks.append("There is no meeting in what was asked for.")
+    elif not found:
+        remarks.append(f"No place has all these words. {MISHEARD}")
     if without:
         remarks.append(f"{without} of {meetings} meeting{'' if meetings == 1 else 's'} "
                        f"{'has' if without == 1 else 'have'} no transcript, so what was said there "
@@ -447,9 +462,10 @@ def _note(reading: dict, names: dict[str, str], end: float | None, now: float, c
     `names` has what each computer is called, by its identifier, and is empty where the job has one
     computer, which then needs no name. `end` is where what was asked about ends, None where it goes
     on. The times are by `clock`. With `deleted` those are told that a person had deleted, and where
-    no place was `found` the note says from when to when the screens are read. `lately` are the
-    remarks on the last minutes (`tools.behind`), where these were asked for, and `coming` is
-    whether they say that a recording is on its way.
+    no place was `found` the note begins with where else to look (`SAID_ELSEWHERE`), and says from
+    when to when the screens are read. `lately` are the remarks on the last minutes
+    (`tools.behind`), where these were asked for, and `coming` is whether they say that a recording
+    is on its way.
 
     A note has `NOTE` characters at the most. The remarks are told in their order as far as there is
     room for them, and the last sentence counts the others.
@@ -459,7 +475,8 @@ def _note(reading: dict, names: dict[str, str], end: float | None, now: float, c
         # A computer gives itself its name, so the name is told in quotes and on one line.
         return f" of {names[one['client']]!r}" if one["client"] in names else ""
 
-    computers, sentence, said = reading["computers"], reading["sentence"], []
+    computers, sentence = reading["computers"], reading["sentence"]
+    said = [] if found else [SAID_ELSEWHERE]
     if sentence:
         said.append("The words of new recordings are not read. Tell the person why: "
                     + _cut(sentence, SENTENCE))

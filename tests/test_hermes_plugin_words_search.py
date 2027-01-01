@@ -22,6 +22,7 @@ from tests.text_search_case import T0
 
 SEARCH = JOB + "/search"
 
+ELSEWHERE = "What was said in meetings is not searched here: jobos_said finds it."
 NOT_READ = ("The words on this job's recorded screens are not read. Tell the person why:\n"
             f"{OFF}\njobos_timeline and jobos_screen work without the words.")
 
@@ -189,7 +190,8 @@ class TheNote(Searched):
         self.answers[SEARCH] = found(computers=(computer(),))
         self.assertEqual(self.search(to=local(T)), {
             "job": "acme", "clock": NO_ZONE, "places": [], "next": None,
-            "note": f"The screen of 'laptop' is read from {local(T0)} to {local(T0 + HOUR)}."})
+            "note": f"{ELSEWHERE}\nThe screen of 'laptop' is read from {local(T0)} to "
+                    f"{local(T0 + HOUR)}."})
 
     def test_it_speaks_of_the_last_minutes_by_the_clock(self):
         for ago, said in ((0, LAST), (14, LAST), (16, None)):
@@ -209,8 +211,8 @@ class TheNote(Searched):
                                                         unread=[[T, T + 60]]),))
         self.assertEqual(self.search(to=local(T + 60)), {
             "job": "acme", "clock": NO_ZONE, "places": [], "next": None,
-            "note": f"The words of these times of 'laptop' are not read: {local(T)} to "
-                    f"{local(T + 60)}."})
+            "note": f"{ELSEWHERE}\nThe words of these times of 'laptop' are not read: {local(T)} "
+                    f"to {local(T + 60)}."})
 
 
 def row(when, said, args, **more):

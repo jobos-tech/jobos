@@ -16,7 +16,7 @@ import time
 from itertools import zip_longest
 from urllib.parse import quote
 
-from . import schemas, statements, tools
+from . import schemas, statements, tools, words
 from .clock import Clock
 from .tools import Failed, No, Server, answering, clock_of, server_of
 
@@ -144,6 +144,8 @@ def recall(settings: dict, args: dict) -> dict:
                                 "This job has no notes that match what was asked."))
     if not given and (held or every):
         said = [f"There is nothing more: the list has {len(held) + every}."]
+    elif not given and asked["words"]:
+        said += [words.MISHEARD, words.SAID_ELSEWHERE]
     elif goes_on:
         said.append(f"With `skip` {passed + given} the list goes on. For a shorter one {NARROWER}")
     if older and not goes_on:
