@@ -110,7 +110,8 @@ first. To leave JobOS's folder out of the scan does not change that. This was tr
 machines for a minute at a time, with four busy programs on four processors, and on the Mac with
 twelve on six. Where a slow computer with Windows is that busy for longer, more is missing at the
 moment in which one film ends and the next begins, about every five minutes. In a virtual machine on
-a slow laptop these were 80 and 88 seconds of the picture, while a film ran in the browser.
+a slow laptop these were 91 to 105 seconds of the picture, while a film ran in the browser. What was
+recorded until then came late: it showed the screen as it had been about 18 seconds before.
 
 **When the clock of the computer is set,** back or forward by more than five seconds, the recorder
 begins new files. About six seconds of the picture were missing then on Ubuntu 24.04, half a second
