@@ -221,12 +221,12 @@ Some things are different there:
 - **The Python.** Nobody has signed the Python that uv fetches. Where Smart App Control is on or in
   evaluation, the script installs JobOS on the Python of python.org, which is signed. If the
   computer has no Python 3.13 from there, `winget` installs it, for your account alone; 28.5 MB are
-  fetched. Where `winget` is missing or brings nothing, the script ends before anything of JobOS is
-  there. A new Windows gets `winget` by itself some minutes after the first login, so wait then and
-  run the line again. Or install Python 3.13 yourself before that, and no newer one: take "Windows
-  installer (64-bit)" on the page of
-  [Python 3.13.17](https://www.python.org/downloads/release/python-31317/). This Python stays when
-  you remove JobOS, because other programs may use it.
+  fetched. A new account gets `winget` by itself some minutes after its first login, and the script
+  asks Windows for it where it is not there yet. Where `winget` is missing even so, or brings
+  nothing, the script ends before anything of JobOS is there. Run the line again in a few minutes
+  then, or install Python 3.13 yourself before that, and no newer one: take "Windows installer
+  (64-bit)" on the page of [Python 3.13.17](https://www.python.org/downloads/release/python-31317/).
+  This Python stays when you remove JobOS, because other programs may use it.
 - **The command.** uv writes `jobos.exe` anew on each computer, so Windows refuses it. Where Smart
   App Control is on, two small files do its work: `jobos.cmd` in PowerShell and in the command
   prompt, and `jobos` in Git Bash. The script makes these two, and an install by hand from a clone

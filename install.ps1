@@ -212,6 +212,12 @@
             Write-Host "Control). So JobOS is installed on python.org's Python, which is signed."
             $signed = Find-Signed $python
             $winget = Find-Program "winget"
+            if (-not ($signed -or $winget)) {   # a new account has it after some minutes, or now
+                $ProgressPreference = "SilentlyContinue"    # its bar would stay until the end
+                try { Add-AppxPackage -RegisterByFamilyName -ErrorAction Stop `
+                    -MainPackage "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe" } catch { }
+                $winget = Find-Program "winget"
+            }
             if (-not $signed -and $winget) {
                 Write-Host "Installing Python $python first, for this account alone, with winget."
                 & $winget install --id "Python.Python.$python" --exact --source winget `
@@ -219,13 +225,9 @@
                 $signed = Find-Signed $python
             }
             if (-not $signed) {     # the page is that of the last one with an installer
-                $page = "https://www.python.org/downloads/release/python-31317/"
-                $said = "JobOS needs the Python $python of python.org here, and winget"
-                if ($winget) { throw "$said did not bring it. Install it from $page and run the " +
-                    "install line again" }
-                throw "$said, which would bring it, is not there. A new Windows gets winget some " +
-                    "minutes after the first login, so wait and run the install line again. Or " +
-                    "install that Python from $page first"
+                throw "JobOS needs the Python $python of python.org here, and winget could not " +
+                    "bring it. Run the install line again in a few minutes, or install it from " +
+                    "https://www.python.org/downloads/release/python-31317/ first"
             }
             $python = $signed
         }
@@ -243,8 +245,7 @@
             if ($LASTEXITCODE -ne 0) { throw "uv could not install JobOS from $from" }
         }
 
-        # Windows refuses a jobos.exe that uv has just written. JobOS puts files in its place that
-        # are no programs.
+        # Windows refuses a jobos.exe that uv has just written, so JobOS puts plain files there.
         if ($state -eq 1 -and (Read-Time $exe) -ne $written) {
             & (Find-Program "python" @("$tool/Scripts")) -P -m jobos.app_control
         }

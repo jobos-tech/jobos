@@ -199,10 +199,12 @@ STAND_IN_REMOVED is what the installed `jobos` says to `update --removed`, and S
 the file into which it writes the receipt that it was given there. Without the first it does not
 know these words, as an older JobOS does not.
 
-`winget` brings the file STAND_IN_BRINGS, if that is named. uv puts the programs of STAND_IN_SCRIPTS
-into the environment of the tool. The `python` among them starts JobOS's module for the command,
-which leaves the files of STAND_IN_EXCHANGED in the place of `jobos.exe`. An upgrade writes those of
-STAND_IN_RENEWS into STAND_IN_TOOL_BIN, as uv does where the number of the version is another.
+`winget` brings the file STAND_IN_BRINGS, if that is named. `Add-AppxPackage`, a command of
+Windows's PowerShell, puts the files of STAND_IN_REGISTERS on the PATH. uv puts the programs of
+STAND_IN_SCRIPTS into the environment of the tool. The `python` among them starts JobOS's module for
+the command, which leaves the files of STAND_IN_EXCHANGED in the place of `jobos.exe`. An upgrade
+writes those of STAND_IN_RENEWS into STAND_IN_TOOL_BIN, as uv does where the number of the version
+is another.
 
 Every answer is written in UTF-8, whatever the encoding of the console is, as uv writes its own
 on every system. STAND_IN_NOTICE is what stands before the name of a directory in uv's answer.
@@ -297,6 +299,8 @@ elif name == "winget":
     if "STAND_IN_BRINGS" in os.environ:
         os.makedirs(os.path.dirname(os.environ["STAND_IN_BRINGS"]), exist_ok=True)
         open(os.environ["STAND_IN_BRINGS"], "w").close()
+elif name == "Add-AppxPackage":
+    copies("STAND_IN_REGISTERS", os.path.join(os.path.dirname(sys.argv[0]), "bin"))
 elif name == "python":
     copies("STAND_IN_EXCHANGED", os.environ["STAND_IN_TOOL_BIN"])
     os.unlink(os.path.join(os.environ["STAND_IN_TOOL_BIN"], "jobos.exe"))
@@ -1174,14 +1178,16 @@ class PowerShellStage(Stage):
 
     def run_script(self, pasted=False, first="", then="", **changes):
         """Run the script as a file, or `pasted`: as `irm ... | iex` evaluates its text in
-        the PowerShell a person typed that into, with `first` as what stands before it there
-        and `then` as what they type next."""
+        the PowerShell a person typed that into, with `then` as what they type next. Either
+        way `first` is what stands before it there."""
         flags = ["-NoProfile", "-NonInteractive"]
         if WINDOWS:
             flags += ["-ExecutionPolicy", "Bypass"]
         if pasted:
             words = ["-Command", f"{first}Get-Content -Raw -LiteralPath '{ROOT / self.script}' "
                                  f"| Invoke-Expression{then}"]
+        elif first:
+            words = ["-Command", f"{first}& '{ROOT / self.script}'; exit $LASTEXITCODE"]
         else:
             words = ["-File", str(ROOT / self.script)]
         done = subprocess.run([POWERSHELL, *flags, *words], stdin=subprocess.DEVNULL,
@@ -1743,6 +1749,15 @@ class InstallPs1(SecondRun, PowerShellStage):
 WINGET = (f"winget install --id Python.Python.{PYTHON} --exact --source winget --scope user "
           "--silent --accept-package-agreements --accept-source-agreements")
 
+REGISTER = "Add-AppxPackage True Microsoft.DesktopAppInstaller_8wekyb3d8bbwe SilentlyContinue"
+"""What the script asks of a Windows whose account has no winget yet, and how: without the bar of
+PowerShell, which would stay over the first lines of the window until the script has ended."""
+
+REGISTERS = ("function Add-AppxPackage { param([switch] $RegisterByFamilyName, $MainPackage, "
+             "$ErrorAction) & $env:STAND_IN_PYTHON -I -S $env:STAND_IN_PROGRAM Add-AppxPackage "
+             "$RegisterByFamilyName $MainPackage $ProgressPreference }; ")
+"""The stand-in for the command that it asks. PowerShell takes a function before its own."""
+
 EXCHANGE = "python -P -m jobos.app_control"
 """What the script asks of the JobOS that it has installed where Smart App Control is on."""
 
@@ -1870,18 +1885,30 @@ class SmartAppControl(PowerShellStage):
                 self.assertNotIn(BRINGS, out)
 
     def test_without_that_python_it_stops_before_anything_of_jobos_is_there(self):
-        """A Windows on which somebody has just logged in for the first time has no winget yet."""
         self.on()
-        page = "https://www.python.org/downloads/release/python-31317/"
-        said = f"JobOS needs the Python {PYTHON} of python.org here, and winget"
-        self.assertStopped(
-            self.run_script(), f"{said}, which would bring it, is not there. A new Windows gets "
-            "winget some minutes after the first login, so wait and run the install line again. Or "
-            f"install that Python from {page} first", ASKED)
+        said = (f"JobOS needs the Python {PYTHON} of python.org here, and winget could not bring "
+                "it. Run the install line again in a few minutes, or install it from "
+                "https://www.python.org/downloads/release/python-31317/ first")
+        refuses = "function Add-AppxPackage { throw 'Deployment failed.' }; "
+        self.assertStopped(self.run_script(first=refuses), said, ASKED)
+        self.assertStopped(self.run_script(first=REGISTERS), said, ASKED + [REGISTER])
         self.stand_in("winget", self.bin)
-        self.assertStopped(self.run_script(), f"{said} did not bring it. Install it from {page} "
-                                              "and run the install line again", ASKED + [WINGET])
+        self.assertStopped(self.run_script(first=REGISTERS), said, ASKED + [WINGET])
         self.assertEqual(list(self.tools.iterdir()), [])
+
+    def test_an_account_that_has_no_winget_yet_is_given_the_one_of_windows(self):
+        """Windows does that by itself too, some minutes after the first login."""
+        self.on()
+        registered = self.tmp / "registered"
+        registered.mkdir()
+        self.stand_in("winget", registered)
+        code, out, err = self.run_script(first=REGISTERS, STAND_IN_REGISTERS=str(registered),
+                                         STAND_IN_BRINGS=str(self.of_the_account))
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.calls(), ASKED + [
+            REGISTER, WINGET, self.installs(self.of_the_account, self.limit()), EXCHANGE,
+            "jobos --version"])
+        self.assertIn(TRUSTED + BRINGS, out)
 
     def test_a_jobos_that_answers_is_brought_up_to_date_as_it_is(self):
         """Its programs have run before, and Windows keeps to what it has decided about them. What
