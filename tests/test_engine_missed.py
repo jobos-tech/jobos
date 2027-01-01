@@ -444,8 +444,8 @@ class Missed(unittest.TestCase):
 
     def test_the_word_that_closes_the_place_begins_behind_the_sentence(self):
         """The model timed it over all that it had lost. Its end can lie before that of the word
-        that now stands in front of it."""
-        for ends, window in ((29.6, 29.6), (28.5, 29)):
+        that now stands in front of it. Then it begins with that word."""
+        for ends, window, begins in ((29.6, 29.6, 28.6), (28.5, 29, 27.8)):
             with self.subTest(ends=ends):
                 self.assertEqual(
                     self.said([ASKED, piece((24, ends, "Thursday")),
@@ -453,7 +453,54 @@ class Missed(unittest.TestCase):
                               *twice(piece(*((0.6 + at * 0.8, 1.4 + at * 0.8, word) for at, word in
                                              enumerate("I will send it on Thursday".split()))))),
                     [(31, 34, QUESTION), (34.6, 38.6, "I will send it on"),
-                     (min(38.6, 10 + ends), 10 + ends, "Thursday"), (43, 50, LATER)])
+                     (10 + begins, 10 + ends, "Thursday"), (43, 50, LATER)])
+
+    def test_a_word_without_a_length_gets_one_where_it_stands_alone(self):
+        """The model gives some words none. One that stands by itself then would lie over no sound,
+        and what lies over no sound is left out of the transcript. A piece without a length that
+        nothing was taken from is left as it is."""
+        said, house = "Of the shady arch that vaulted the alley.", "house is where we meet."
+        nothing = evenly(60, 60, "Thank you.", window=29.6)
+        self.assertEqual(
+            self.said([ASKED, piece((24, 24, "So"), (24, 29.6, "of"), (29.6, 29.6, "this")),
+                       evenly(29.6, 32.1, house, window=29.6), LAST, nothing],
+                      *twice(evenly(0.6, 5, said), evenly(5.1, 8.1, "This " + house))),
+            [(31, 34, QUESTION), (33.6, 34, "So"), (34.6, 39, said), (39.05, 39.6, "this"),
+             (39.6, 42.1, house), (43, 50, LATER), (70, 70, "Thank you.")])
+
+    def test_such_a_word_begins_behind_the_beginning_of_the_word_before_it(self):
+        """The turns of a transcript stand in the order of their beginning."""
+        long, rest = "notwithstanding", "that we meet today."
+        self.assertEqual(
+            self.said([evenly(21, 24, "When does it have to be there?"),
+                       piece((24, 24, long), (24, 29.6, "I"), (29.6, 29.6, long)),
+                       evenly(29.6, 31.6, rest, window=29.6), LAST],
+                      *twice(evenly(0.7, 5.5, SAID), piece((5.5, 5.9, long)),
+                             evenly(5.9, 7.9, rest))),
+            [(31, 34, "When does it have to be there?"), (33.57, 34, long), (34.7, 39.5, SAID),
+             (38.7, 39.6, long), (39.6, 41.6, rest), (43, 50, LATER)])
+
+    def test_such_a_word_stays_as_it_is_where_the_times_are_out_of_order(self):
+        """It would end before it begins, and an engine that gives such a piece is refused with all
+        that it heard."""
+        self.assertEqual(
+            self.said([ASKED, piece((24.2, 24.5, "Well.")), piece((24, 24, "So"), (24, 29.6, "I")),
+                       LAST], *twice(evenly(0.6, 5.5, SAID))),
+            [(31, 34, QUESTION), (34.2, 34.5, "Well."), (34, 34, "So"), (34.6, 39.5, SAID),
+             (43, 50, LATER)])
+
+    def test_what_follows_does_not_come_to_stand_before_the_end_of_the_sentence(self):
+        """The model can time a word up to a second earlier the first time than the second time.
+        Where it ends there before the word in front of it has begun, the two hearings do not meet
+        in it, and nothing goes in."""
+        first = [ASKED, piece((24, 29.6, "I")), MORE, LAST]
+        late = evenly(6.5, 8.2, "So that we have one day more.")
+        late.words = [*piece((6, 6.5, "Thursday.")).words, *late.words]
+        late.start, late.text = 6, " Thursday." + late.text
+        found = self.said(first, *twice(evenly(0.6, 5.6, "I will send the file to the printer on"),
+                                        late))
+        self.assertEqual([text for _, _, text in sorted(found, key=lambda one: one[0])],
+                         self.texts(first))
 
     def test_where_the_two_hearings_do_not_meet_nothing_goes_in(self):
         """Nobody knows then what would have to give way. A word can end up to a second earlier or

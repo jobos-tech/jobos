@@ -713,9 +713,10 @@ def _matched(words: Sequence[Any], others: Sequence[Any]) -> dict[int, int]:
 
 
 def _part(piece: Any, words: list[Any]) -> SimpleNamespace:
-    """What a piece is with these of its words alone."""
+    """What a piece is with these of its words alone, and whether that makes it another one."""
     text = piece.text if len(words) == len(_words(piece)) else "".join(map(_text, words))
-    return SimpleNamespace(start=words[0].start, end=words[-1].end, text=text, words=words)
+    return SimpleNamespace(start=words[0].start, end=words[-1].end, text=text, words=words,
+                           parted=words != _words(piece))
 
 
 def _cut(pieces: Sequence[Any], first: int, last: int) -> list[Any]:
@@ -751,7 +752,18 @@ def _woven(pieces: Sequence[Any], found: Sequence[Any], then: Any) -> list[Any]:
         for part, left in ((front, before), (behind, after)):
             if left:
                 part.append(_part(piece, left))
-    return [*front, *found, *behind]
+    woven, last = [*front, *found, *behind], 0.0
+    for part in woven:
+        if part.parted and last < part.end <= part.start:
+            # The model gives some words no length, and what lies over no sound is left out of a
+            # transcript (`transcribe.audible`). So this part takes the time of its first word. It
+            # does not begin before the last word in front of it, as the turns of a transcript stand
+            # in the order of their beginning.
+            first = part.words[0]
+            part.start = max(last, part.end - _needs(first))
+            part.words[0] = SimpleNamespace(start=part.start, end=first.end, word=_text(first))
+        last = part.words[-1].start
+    return woven
 
 
 def _put_back(words: list, stretches: Sequence[Stretch]) -> list[tuple[int, float, float]]:
@@ -1043,11 +1055,13 @@ class FasterWhisper:
         first = next(at for at in range(len(words))
                      if at not in known or earlier[known[at]].end > begin)
         # The same word at another time is another one, unless one that follows in both has the same
-        # time: the model can time the first word of a sentence over the noise in front of it.
-        meets = [at for at in range(new[-1] + 1, len(words)) if at in known and any(
-            known.get(at + on) == known[at] + on
-            and abs(earlier[known[at] + on].end - words[at + on].end) < 1
-            for on in range(len(words) - at))]
+        # time: the model can time the first word of a sentence over the noise in front of it. One
+        # that ended before the word in front of it began would come to stand before that word.
+        meets = [at for at in range(new[-1] + 1, len(words))
+                 if at in known and words[at - 1].start < earlier[known[at]].end and any(
+                     known.get(at + on) == known[at] + on
+                     and abs(earlier[known[at] + on].end - words[at + on].end) < 1
+                     for on in range(len(words) - at))]
         if not meets:
             return pieces
         close = next((at for at in range(new[-1], len(words))
