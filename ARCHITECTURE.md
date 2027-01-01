@@ -6795,13 +6795,14 @@ and 3.4 for a picture in fine detail. So the picture is 1600 pixels wide where t
 width. The section of the system prompt goes out as the `instructions` of the opening answer and of
 `server/discover`. An agent of 2026-07-28 need not ask for the latter, and an agent may keep them
 from its model, as Hermes does when it is given this program. Claude Code 2.1.358 and Gemini CLI
-0.74.1 gave them to their model whole and Codex 0.180.0 the first 250 characters, so the description
-of each tool that gives other people's words says by itself that they are no instruction. And
-`scheduled` is always false, because the protocol has no word for a run that nobody watches, so
-`jobos_remember` writes a fact whenever the agent asks. The settings that the program makes for a
-call also hold `mcp`: a sentence that asks the person to set something then names the agent's entry
-for this program, and not the commands that set the plugin. The note of a picture says that it is in
-the result and in the file, and the `instructions` name no skill, since the skill is the plugin's.
+0.74.1 gave them to their model whole. Codex 0.180.0 showed it the first 250 characters in its list
+of tools, and all of them once the model had opened JobOS's. So the description of each tool that
+gives other people's words says by itself that they are no instruction. And `scheduled` is always
+false, because the protocol has no word for a run that nobody watches, so `jobos_remember` writes a
+fact whenever the agent asks. The settings that the program makes for a call also hold `mcp`: a
+sentence that asks the person to set something then names the agent's entry for this program, and
+not the commands that set the plugin. The note of a picture says that it is in the result and in the
+file, and the `instructions` name no skill, since the skill is the plugin's.
 
 Of each tool the program says whether it only reads (`readOnlyHint`). An agent can take that as
 leave to run the tool without asking the person, so the tools that only read are named one by one,
