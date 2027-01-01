@@ -53,6 +53,7 @@ def receipt(*requirements):
 
 class Line(unittest.TestCase):
     def setUp(self):
+        cli.build_parser()      # imports zoneinfo, which looks for a file named after the platform
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
