@@ -929,6 +929,12 @@ A deletion does not reach everything. These can stay:
   page](agents.md#asking-on-the-servers-page)). A question in a [meeting
   chat](telegram.md#the-meeting-chat) has words of the call in it, and stays in Hermes in the same
   way.
+- **What your agent read for the bot in Telegram.** Each Past 24h and Next 24h has a chat of its own
+  in Hermes, with the words on the day's screens that the agent read for it. So have your questions
+  there, the preparation of a meeting and the reading of your calendar. Hermes keeps them until you
+  delete them: `hermes sessions prune --source tool` lists them, with the questions that you asked
+  on the server's page and whatever another program had Hermes do under that name, asks, and deletes
+  them. An agent with a name is given as `hermes -p NAME sessions ...`.
 - **What your agent did for a task of yours.** What you said with the task, and what the agent asked
   and answered, are words of the task and go as those of a reply do. A file that the agent wrote or
   changed stays, and so does whatever it sent. Hermes keeps the chat until you delete it there ([The
