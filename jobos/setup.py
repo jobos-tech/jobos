@@ -142,22 +142,22 @@ def _run(args: argparse.Namespace) -> int:
                       yes=args.yes, autostart=not args.no_autostart, wait=not args.no_wait,
                       words=args.words)
     try:
-        return first_run.run()
+        status = first_run.run()
     except (KeyboardInterrupt, EOFError):
         # Ctrl-C, or the end of the input, at one of the questions.
         print()
         print("jobos: the setup was left before it was done. What it had done by then stays: "
               "`jobos client status` says how this computer stands, and `jobos setup` can be "
               "run again.", file=sys.stderr)
-        return 1
+        status = 1
     except StoreError as error:
         # The server's records refuse to be read, as a file does that a newer JobOS wrote.
         # Whichever step opened them, the setup ends as the server's own commands do.
         print(f"jobos: {error}", file=sys.stderr)
         return 1
-    finally:
-        # What ended it has named the command that goes on with it.
-        first_run.where_to_type()
+    # What ended it has named the command that goes on with it.
+    first_run.where_to_type()
+    return status
 
 
 class Unsupported(Exception):

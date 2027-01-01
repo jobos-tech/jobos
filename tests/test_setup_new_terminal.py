@@ -6,7 +6,6 @@ early.
 The computer is the one of `tests/test_setup.py`, with the agents of `tests/test_setup_agents.py`.
 """
 
-import argparse
 import contextlib
 import io
 import os
@@ -14,7 +13,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from jobos import hermes, setup
+from jobos import cli, hermes, setup
+from jobos.server.store import StoreError
 from tests import test_setup_agents
 
 FINDS = setup._finds        # unreplaced: whether a program is found by its name
@@ -94,13 +94,11 @@ class WhereItEndsEarly(unittest.TestCase):
 
     def ends(self, run, finds=()):
         """What a setup prints whose steps are these."""
-        out = io.StringIO()
+        self.out = out = io.StringIO()
         with mock.patch.object(setup.Setup, "run", run), \
                 mock.patch.object(setup, "_finds", lambda name: name in finds), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-            code = setup._run(argparse.Namespace(
-                job=None, join=None, name=None, yes=False, no_autostart=False, no_wait=False,
-                words=False))
+            code = setup._run(cli.build_parser().parse_args(["setup"]))
         return code, out.getvalue()
 
     def test_after_a_ctrl_c_it_stands_behind_the_command_to_run_it_again(self):
@@ -115,6 +113,18 @@ class WhereItEndsEarly(unittest.TestCase):
     def test_after_a_step_that_failed(self):
         code, out = self.ends(lambda flow: print("jobos: `jobos setup` tries again.") or 1)
         self.assertEqual((code, out), (1, f"jobos: `jobos setup` tries again.\n{SAID}"))
+
+    def test_not_behind_what_names_no_command(self):
+        def refused(flow):
+            raise StoreError("unreadable", "the server's records: disk I/O error")
+
+        def fails(flow):
+            raise OSError(28, "No space left on device")
+
+        self.assertEqual(self.ends(refused), (1, "jobos: the server's records: disk I/O error\n"))
+        with self.assertRaises(OSError):
+            self.ends(fails)
+        self.assertEqual(self.out.getvalue(), "")
 
     def test_it_is_not_said_a_second_time(self):
         code, out = self.ends(lambda flow: flow.later("jobos client status") or 0)
