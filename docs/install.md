@@ -43,7 +43,9 @@ Each was tried in a virtual machine without a real monitor or a real microphone.
 always one that a program had drawn. On each of these systems JobOS was used with a call, a pause, a
 locked screen, and a new start of the computer. On Ubuntu 24.04 the last was a new login, and on
 macOS 26.6 it was not tried. On the four desktops that JobOS supports it also recorded through a
-night of eleven hours, without a gap of more than two seconds.
+night of eleven hours, without a gap of more than two seconds. In another night the sound on Ubuntu
+26.04 had three gaps of six to eight seconds, while the computer's disk took nothing. JobOS has been
+changed to keep the sound of such a moment, and no night on Linux was recorded since.
 
 The graphics chip was a GeForce RTX 3050 of a laptop with NVIDIA's driver 621.47, given to such a
 virtual machine. It drew up to three screens there, which a virtual display driver made and none of
