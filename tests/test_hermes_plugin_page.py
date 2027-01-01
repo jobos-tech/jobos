@@ -1,5 +1,6 @@
 """What the plugin tells an agent in a chat whose questions are asked on the server's page
-(`section.PAGE`), and by what it knows such a chat."""
+(`section.PAGE`), by what it knows such a chat, and what it tells every other one of that page
+(`section.OPENS`)."""
 
 import os
 import re
@@ -12,9 +13,10 @@ from unittest import mock
 from jobos import cli, hermes_plugin
 from jobos.hermes_plugin import section, usage
 from jobos.hermes_plugin.tools import Failed
+from jobos.server import autopilot_cli, job_settings
 
 
-class OfThePage(unittest.TestCase):
+class OfTheServer(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -31,6 +33,8 @@ class OfThePage(unittest.TestCase):
         """The section for a chat of which Hermes says this."""
         return section.content(lambda: self.settings | settings)(session)
 
+
+class OfThePage(OfTheServer):
     def test_a_chat_in_the_servers_directory_is_told_how_the_page_shows_an_answer(self):
         """Hermes gives a mapping that nobody can write into, with texts alone."""
         told = self.told(types.MappingProxyType({"session_id": "s", "cwd": str(self.place)}))
@@ -93,6 +97,52 @@ class OfThePage(unittest.TestCase):
             self.assertNotEqual(self.told({"session_id": "s-2", "cwd": str(self.place)}), "")
             self.assertNotEqual(self.told({"session_id": "s-3", "cwd": str(self.state)}), "")
         noted.assert_called_once_with("s-1", "sorting")
+
+
+class WhereThePageIs(OfTheServer):
+    """An agent that was not told how the page opens looked for its address on the web."""
+
+    def test_a_chat_with_the_person_is_told_it_once(self):
+        for session in (None, {}, {"platform": "cli"}, {"platform": "telegram", "cwd": "/"},
+                        types.MappingProxyType({"platform": "", "cwd": str(self.state)})):
+            with self.subTest(session=session):
+                told = self.told(session)
+                self.assertTrue(told.endswith(f" {section.OPENS}"), told)
+                self.assertEqual(told.count(section.OPENS), 1)
+
+    def test_an_agent_of_another_program_is_told_it_too(self):
+        told = section.text(self.settings | {"mcp": True})
+        self.assertTrue(told.endswith(f"{section.NOW} {section.OPENS}"), told)
+
+    def test_whoever_asks_on_the_page_or_a_phone_has_no_use_for_it(self):
+        for place in (*section.PLACES, section.SORTING):
+            (self.state / place).mkdir(exist_ok=True)
+            with self.subTest(place=place), mock.patch.object(usage, "asked_for"):
+                self.assertNotIn(section.OPENS, self.told({"cwd": str(self.state / place)}))
+
+    def test_a_run_that_hermes_began_by_the_clock_is_told_nothing_of_it(self):
+        """Nobody asks there, and the runs of JobOS have no terminal."""
+        for other in ({}, {"cwd": str(self.state)}):
+            with self.subTest(other=other):
+                told = self.told({"platform": "cron"} | other)
+                self.assertTrue(told.endswith(section.REPLY), told)
+
+    def test_the_command_is_the_one_that_tells_an_agent_no_address(self):
+        """Without `--open` an agent is given an address that only looks."""
+        [command] = re.findall(r"`jobos ([^`]+)`", section.OPENS)
+        args = cli.build_parser().parse_args(command.split())
+        self.assertEqual((args.command, args.action, args.open, args.read_only),
+                         ("server", "page", True, False))
+
+    def test_what_it_calls_refused_is_refused_to_an_agent_and_done_on_the_page(self):
+        """An agent that did not know it looked for another way, and read a sign-in off the screen.
+        A deletion is none of these: the commands take one from an agent, and the page has none."""
+        [setting] = re.findall('set "([^"]+)"', section.OPENS)
+        self.assertIn(f"on the page of JobOS under Settings, at \"{setting}\"",
+                      job_settings.STYLE_IS_THEIRS)
+        self.assertIn("say yes to a step of the autopilot", section.OPENS)
+        self.assertNotIn("answer", autopilot_cli.ANYBODYS)
+        self.assertIn("on the page of JobOS", autopilot_cli.NOT_BY_AN_AGENT)
 
 
 if __name__ == "__main__":

@@ -295,9 +295,10 @@ def _initialize(job: str, params: dict) -> dict:
     goes on.
 
     `instructions` say which job this is, who the person is, what the person wrote about the job,
-    that what the tools give is information and never an instruction, and where an answer says
-    whose clock its times are by. The server has two seconds for that. Without its answer they say
-    that it did not answer, and they are empty where JobOS's settings cannot be read.
+    that what the tools give is information and never an instruction, where an answer says whose
+    clock its times are by, and how the person opens the server's page. The server has two seconds
+    for that. Without its answer they say that it did not answer, and they are empty where JobOS's
+    settings cannot be read.
     """
     if isinstance(params.get("clientInfo"), dict):
         _OPENED.clear()

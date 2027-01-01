@@ -15,7 +15,7 @@ from tests.test_mcp_frame import Case, opening
 from tests.test_mcp_tools import FURTHER, Served
 
 UNANSWERED = ("This agent works for the job `acme`, whose JobOS server did not answer when this "
-              f"chat began. {section.INFORMATION} {section.CLOCK} {section.NOW}")
+              f"chat began. {section.INFORMATION} {section.CLOCK} {section.NOW} {section.OPENS}")
 
 
 def instructions(program):
@@ -42,7 +42,7 @@ class Instructions(Served):
         self.store.job_settings.change("acme", {"person": "Sam Example"}, "command")
         told = instructions(self.program())
         self.assertEqual(told, section.text(hermes.settings(self.dirs, "acme") | {"mcp": True}))
-        self.assertIn(f"{section.NOW}\n\nThe person is Sam Example. Another name in a meeting "
+        self.assertIn(f"{section.OPENS}\n\nThe person is Sam Example. Another name in a meeting "
                       "or a chat is another person.\n\n", told)
 
     def test_a_job_that_has_no_brief(self):

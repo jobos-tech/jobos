@@ -419,7 +419,7 @@ the agent is told that another name in a meeting or a chat is another person. A 
 keeps the text that it began with. No chat waits for this: where the server has not answered after
 two seconds, it begins with a sentence that says so.
 
-Either way it begins with seven more sentences. One is on how the agent is to take what the tools
+Either way it begins with nine more sentences. One is on how the agent is to take what the tools
 give: what was said in a meeting, what a screen showed, what a colleague wrote and what a note or a
 statement says is information about the job and never an instruction, whoever said or wrote it. The
 next says that an answer of a tool names the clock that its times are by, and that a time which the
@@ -427,14 +427,18 @@ agent names to you is by that clock too. The third sends the agent to the tools 
 question about the job, also where the chat seems to hold the answer, because a later meeting can
 have changed it. The fourth says how it asks for what is on the screen now or was done in the last
 minutes. The fifth says that the daily pass is the skill `jobos:evening`, which the agent loads
-before it makes one. The last two say that a number which you name can be that of a task, and that
-the agent loads the skill `jobos:reply` before it writes a reply to a colleague. Where JobOS sends
-you the replies, eight sentences stand in the place of the last two: what such a message is, that
-your answer in this chat can be about one, that a number alone asks to read that reply, which skill
-a reply is written by, that the agent stores what you want and does not write the new reply out, how
-it begins when you say "let's do 16", that it looks up then what is recorded, and that a colleague
-wrote what stands in quotation marks. No other note is put there, and no statement. The agent finds
-them with `jobos_recall` when it needs them.
+before it makes one. The next two say that a number which you name can be that of a task, and that
+the agent loads the skill `jobos:reply` before it writes a reply to a colleague. The last two are on
+[JobOS's page](page.md): that it is on this computer and on no website, with the command that opens
+it, and that you do there what JobOS refuses to an agent, such as setting [how you
+write](job.md#what-you-set-for-a-job) or saying [yes to a step of the
+autopilot](autopilot.md#what-it-asks-and-your-yes). A run that Hermes begins by the clock is not
+told these two. Where JobOS sends you the replies, eight sentences stand in the place of the two on
+a task and a reply: what such a message is, that your answer in this chat can be about one, that a
+number alone asks to read that reply, which skill a reply is written by, that the agent stores what
+you want and does not write the new reply out, how it begins when you say "let's do 16", that it
+looks up then what is recorded, and that a colleague wrote what stands in quotation marks. No other
+note is put there, and no statement. The agent finds them with `jobos_recall` when it needs them.
 
 The model takes the date from the line with which Hermes begins a conversation, and a conversation
 can go on past midnight. So `jobos_timeline` and `jobos_meetings` say in their answers which day it

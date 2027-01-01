@@ -13,7 +13,7 @@ from tests.documents import read
 from tests.test_fast_told_documents import section as part
 from tests.test_hermes_plugin_evening import Context, load
 
-NUMBERS = "no one two three four five six seven eight".split()
+NUMBERS = "no one two three four five six seven eight nine".split()
 
 
 class Case(unittest.TestCase):
@@ -66,7 +66,7 @@ class TheGuide(Case):
     def test_with_how_many_sentences_a_chat_begins(self):
         """The guide counts them, and says what each of them is about."""
         always = " ".join((section.INFORMATION, section.CLOCK, section.NOW, section.PASS,
-                           section.REPLY))
+                           section.REPLY, section.OPENS))
         many = len(re.findall(r"\.(?= |$)", always))
         self.says(part("docs/agents.md", "### What the agent knows and remembers"),
                   f"Either way it begins with {NUMBERS[many]} more sentences.",
