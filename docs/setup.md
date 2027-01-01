@@ -228,7 +228,8 @@ time, so an answer of "No" or "Not now" is not for good. What the recorder needs
 it runs as well: one that runs goes on with a program that was removed, and fails at its next start.
 Where the server is this computer, the setup looks for what reads the words on your screens and in
 calls, and for an AI agent that has the recordings. On GNOME it names the command for [JobOS's
-extension](leave-out.md#gnome-with-wayland). That there is nothing to set up it says only where
+extension](leave-out.md#gnome-with-wayland). Where nothing starts the recorder or the server at the
+next login, as after a start by hand, it says so. That there is nothing to set up it says only where
 nothing of this is missing.
 
 A settings file that is refused ([The settings files](privacy.md#the-settings-files)) ends the setup

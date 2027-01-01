@@ -136,12 +136,13 @@ class WhoseRecorderDoesNotRun(Paired):
 class WhoseRecorderRuns(Paired):
     def test_nothing_is_started_and_the_computer_is_told_so(self):
         self.recorder()
+        self.starts.entries.add("client")
         for options in ({}, {"yes": True}, {"terminal": False}, {"job": "Acme", "yes": True}):
             with self.subTest(options):
                 self.assertEqual(self.again(**options), (0, [PAIRED, NOTHING], ""))
-        # The system is asked for an entry that the person has switched off. None is there.
-        self.assertEqual((self.starts.roles, self.starts.asked, self.checked),
-                         ([], ["client"] * 4, ["linux"] * 4))
+        # The system is asked for the entry, which can be gone or switched off.
+        self.assertEqual((self.starts.roles, set(self.starts.asked), self.checked),
+                         ([], {"client"}, ["linux"] * 4))
 
 
 class ThatIsToRecordForAnotherServer(Paired):

@@ -1110,6 +1110,7 @@ class OnOneComputer(Computer):
                                token="a token", job={"slug": "acme", "name": "Acme Ltd"})
         pairing.save(self.dirs, made)
         self.recorder()
+        self.starts.entries.add("client")
 
         def files_here():
             return {str(path): path.read_bytes() for path in self.home.rglob("*")

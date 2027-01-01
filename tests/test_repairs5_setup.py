@@ -218,6 +218,7 @@ class AComputerThatIsPairedAlready(stand_ins.Computer):
         self.serve()
         self.recorder()
         self.assertEqual(self.first_run(job="Acme Ltd", yes=True, wait=False)[0], 0)
+        self.starts.entries.add("server")       # the setup found one that ran, and made no entry
         # It has what reads the words, and an agent. What is said where they are missing is in
         # `tests/test_setup_again.py`.
         self.enterContext(mock.patch.object(words, "stands", lambda *_: []))
@@ -283,8 +284,9 @@ class AComputerThatIsPairedAlready(stand_ins.Computer):
     def test_nobody_is_asked_who_has_no_entry_or_wants_none_or_wants_to_leave(self):
         self.switch_off()
         join = "http://192.0.2.10:8760 AAAA-AAAA-AAAA"
+        named = self.AS_BEFORE.removeprefix("There is nothing to set up. ")
         for entries, options, last, asked in (
-                ({"server"}, {}, self.AS_BEFORE, ["client"]),
+                ({"server"}, {}, named, ["client", "server", "client"]),
                 ({"server", "client"}, {"autostart": False}, self.AS_BEFORE, []),
                 ({"server", "client"}, {"join": join}, self.LEAVE, [])):
             with self.subTest(entries=entries, options=options):

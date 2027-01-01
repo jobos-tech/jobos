@@ -630,9 +630,9 @@ class Setup:
         recorder does not run, the steps that start one in a first run are taken, and no other.
         Where it runs and its entry is switched off in the system's settings, the person is
         asked about the start at login, because nothing else shows it before the day on which
-        nothing is recorded. An entry that is not there is one that they have not wanted, and
-        nobody is asked about it. Returns the command's status, which is 1 where the recorder
-        does not run after that.
+        nothing is recorded. An entry that is not there can be one that they have not wanted. So
+        nobody is asked about it, and it is named with its command (`not_at_login`). Returns the
+        command's status, which is 1 where the recorder does not run after that.
 
         Where it runs and the system keeps the screen from it, or macOS the microphone, that is said
         before the agents come, and the system is asked as in a first run (`kept_from_it`).
@@ -690,11 +690,29 @@ class Setup:
             lacks = self.left_open(self.look()[0]) or lacks
             self.first_look()
         lacks = self.missing_beside(not another) or lacks or leave_out.extension_is_off(self.dirs)
+        if not another and self.autostart:
+            lacks = self.not_at_login() or lacks
         other = another and (", and `jobos client leave` ends this pairing first where this "
                              f"computer is to record for another {another}")
         nothing = "" if lacks else f"There is nothing{more} to set up. "
         self.terminal.say(f"{nothing}`jobos client status` says what the recorder is doing{other}.")
         return 0
+
+    def not_at_login(self) -> bool:
+        """Name what no entry starts at the next login, as on a computer that somebody has set up by
+        hand, each with its command. The server counts where it is this computer. Returns whether
+        there was something."""
+        roles = ["client"]
+        if run.reaches_only_this_computer(self.known.server):
+            roles.insert(0, "server")
+        roles = [role for role in roles if not self.starter.installed(role)]
+        if not roles:
+            return False
+        names = " or ".join(f"the {'recorder' if role == 'client' else role}" for role in roles)
+        ways = " and ".join(f"`jobos {role} autostart on`" for role in roles)
+        self.terminal.say(f"The next login does not start {names}: JobOS has no entry for that. "
+                          f"{ways} change{'s' if len(roles) == 1 else ''} it.")
+        return True
 
     def kept_from_it(self, asks: bool) -> bool:
         """Whether the system keeps the screen from the recorder that runs, as after a no to its

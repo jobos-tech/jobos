@@ -22,6 +22,8 @@ FFMPEG = needs.Need("ffmpeg", False, "it makes the recordings", packages=("ffmpe
 SCREENS = words.Stand("screens", "The words on the screen are not read.", False, True, False)
 CALLS = words.Stand("calls", "What is said in calls is not written down.", False, True, False)
 NO_AGENT = "No AI agent looks into the recordings of Acme Ltd yet."
+NO_RECORDER = ("The next login does not start the recorder: JobOS has no entry for that. `jobos "
+               "client autostart on` changes it.")
 NOTES = leave_out_cli.NOTED[True]
 
 # The stand-ins say that there is no question of the extension.
@@ -39,6 +41,7 @@ class Again(stand_ins.Computer):
             server=self.server, client="c_0123456789ab", token="a token",
             job={"slug": "acme", "name": "Acme Ltd"}))
         self.recorder()
+        self.starts.entries |= {"server", "client"}
         self.words = [one._replace(there=True) for one in (SCREENS, CALLS)]
         hermes.agents_file(self.dirs).write_text(json.dumps(
             [{"home": str(self.tmp), "profile": None, "job": "acme"}]), "utf-8")
@@ -69,6 +72,28 @@ class WhereTheRecorderRuns(Again):
             with self.subTest(options):
                 self.assertEqual(self.says(**options), [NOTHING])
         self.assertEqual(self.checked, ["linux"] * 2)
+
+    def test_what_the_next_login_does_not_start_is_named_and_nobody_is_asked(self):
+        """As where somebody has set the computer up by hand. A person can have wanted it so."""
+        both = ("The next login does not start the server or the recorder: JobOS has no entry for "
+                "that. `jobos server autostart on` and `jobos client autostart on` change it.")
+        for there, says in (
+                ((), both),
+                (("client",), "The next login does not start the server: JobOS has no entry for "
+                              "that. `jobos server autostart on` changes it."),
+                (("server",), NO_RECORDER)):
+            self.starts.entries = set(there)
+            for options in ({}, {"yes": True}):
+                with self.subTest(there=there, options=options):
+                    self.checked.clear()
+                    self.assertEqual(self.says(**options), [says, STATUS])
+        self.assertEqual((self.starts.roles, self.person.questions), ([], []))
+
+    def test_whoever_wants_no_entry_or_wants_to_leave_hears_nothing_of_it(self):
+        self.starts.entries.clear()
+        self.assertEqual(self.says(autostart=False), [NOTHING])
+        [said] = self.says(job="Globex")
+        self.assertIn("`jobos client leave` ends this pairing first", said)
 
     def test_a_program_that_is_gone_is_named_although_it_still_records(self):
         """What runs of it keeps its file open, so nothing else shows it before the next start."""
@@ -158,6 +183,10 @@ class WhereTheRecorderRuns(Again):
 class WithTheServerElsewhere(Again):
     server = "http://192.0.2.10:8760"
 
+    def test_what_starts_the_server_is_that_computers(self):
+        self.starts.entries.clear()
+        self.assertEqual(self.says(), [NO_RECORDER, STATUS])
+
     def test_the_words_and_the_agents_are_that_computers(self):
         self.no_agent()
         self.words = [SCREENS, CALLS]
@@ -241,12 +270,13 @@ class OnAMacThatKeepsSomethingFromIt(Again):
 
     def test_a_recorder_in_a_terminal_needs_that_terminals_permission(self):
         """Of the application's it has nothing, so macOS is not asked about that one."""
-        self.starts.entries.clear()
+        self.starts.entries.remove("client")
         self.clock.after(20, lambda: self.recorder("recording"))
         said = self.says()
         self.assertEqual(said[:2], self.IN_A_TERMINAL)
         self.assertIn(" that runs in a terminal has that terminal's permissions. ", said[2])
-        self.assertEqual(said[3:], ["", f"    '{self.helper}'", "", self.RECORDS, STATUS])
+        self.assertEqual(said[3:], ["", f"    '{self.helper}'", "", self.RECORDS, NO_RECORDER,
+                                    STATUS])
         self.assertEqual(self.allowed, [])
 
     def test_where_the_microphone_alone_is_missing_macos_is_asked_too(self):
