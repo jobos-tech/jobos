@@ -277,7 +277,18 @@ class OnAnotherSystem(AfterIt):
 
     def test_a_recorder_that_records_already_is_not_waited_for(self):
         self.first(wait=False)
-        self.assertTrue(self.again(arrives=False).endswith(NOTHING))
+        said = self.again(arrives=False)
+        self.assertTrue(said.endswith(NOTHING), said)
+        self.assertNotIn(LATER, said)
+
+    def test_a_computer_that_has_recordings_has_no_first_one_to_wait_for(self):
+        """Nobody has noted that one was shown, as where the person ended the wait for it."""
+        self.first(wait=False)
+        self.deliver(int(self.clock.now), picture=False)
+        self.recorder_ends()
+        said = self.again(None, arrives=False)
+        self.assertIn(RECORDS, said)
+        self.assertNotIn(LATER, said)
 
     def test_a_server_that_has_ended_is_named_and_ends_the_wait(self):
         self.does_not_start()
