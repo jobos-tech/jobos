@@ -249,7 +249,8 @@ class Readers(Case):
 
     def command(self, *words):
         """What a command that lists names prints in a process of its own: the first word of
-        each line, and the complaint. It fails, because its list is short of some names."""
+        each line, and the complaint. It fails, because its list is short of some names. What one
+        of them is missing on this computer can stand below the list, behind an empty line."""
         modules._read.cache_clear()
         self.packages.restart()
         out, err = io.StringIO(), io.StringIO()
@@ -257,7 +258,8 @@ class Readers(Case):
             self.assertEqual(cli.main(list(words)), 1)
         if "--json" in words:
             return [line["name"] for line in json.loads(out.getvalue())], err.getvalue()
-        return [line.split()[0] for line in out.getvalue().splitlines()], err.getvalue()
+        listed = out.getvalue().split("\n\n")[0].splitlines()
+        return [line.split()[0] for line in listed], err.getvalue()
 
     def test_the_capture_modules(self):
         self.assertEqual([(entry.name, entry.source, entry.unused)
