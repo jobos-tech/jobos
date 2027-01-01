@@ -54,12 +54,17 @@ NARROWER = "ask with more words, a kind or fewer days."
 
 
 def _told(note: dict, clock: Clock) -> dict:
-    """A note as the agent is told of it, without its text."""
+    """A note as the agent is told of it, without its text. The record of a meeting has `from` and
+    `to`, when that was, unless the server is an older one. An agent that had the identifier of the
+    meeting alone took the time in that for the beginning of the call."""
     told = {"id": note["id"], "kind": note["kind"], "title": note["title"],
             "changed": tools._local(note["changed"], clock), "characters": note["characters"]}
     for key in ("meeting", "day"):
         if note.get(key):
             told[key] = note[key]
+    if "began" in note:
+        told |= {"from": tools._from(note["began"], clock),
+                 "to": tools._local(note["until"], clock)}
     return told
 
 

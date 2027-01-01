@@ -206,7 +206,8 @@ class Writing(AddressCase):
                                           "characters": 22, "input": LATER_INPUT,
                                           "changed": T0 + 60.0})
         self.refused((400, "bad_note"), "POST", NOTES, self.of_meeting(ours, input="3F" * 32))
-        self.assertEqual(self.ask("GET", f"{NOTES}/{added['id']}")[1]["note"], answer["note"])
+        self.assertEqual(self.ask("GET", f"{NOTES}/{added['id']}")[1]["note"],
+                         {**answer["note"], "began": T0, "until": T0 + 900})
 
     def test_a_fact_and_a_document_are_new_each_time_and_replaced_by_their_id(self):
         first, second = self.written(fact()), self.written(fact())
@@ -392,6 +393,21 @@ class Listing(AddressCase):
         self.assertEqual((newest["title"], newest["characters"]), ("Brief", 419))
         self.assertEqual(newest["excerpt"], ("About anvils. " * 30)[:300])
         self.assertEqual(self.listed(job="globex"), {"notes": [], "more": False})
+
+    def test_the_record_of_a_meeting_alone_has_its_time_as_long_as_the_job_has_that(self):
+        """What the list of meetings tells of it. A day's note names a day and has none."""
+        self.one_of_each()
+        met = self.ask("GET", "/v1/owner/jobs/acme/meetings")[1]["meetings"][0]
+        kept = self.listed()["notes"]
+        self.assertEqual([(note["kind"], note["began"], note["until"])
+                          for note in kept if "began" in note or "until" in note],
+                         [("meeting", met["began"], met["until"])])
+        self.store.set_meetings("acme", self.laptop.id, T0, [])
+        [gone] = self.listed("?kind=meeting")["notes"]
+        whole = self.ask("GET", f"{NOTES}/{gone['id']}")[1]["note"]
+        self.assertEqual(whole["meeting"], met["id"])
+        for note in (gone, whole):
+            self.assertFalse({"began", "until"} & set(note), note)
 
     def test_a_question_finds_by_words_whatever_their_case(self):
         self.written(fact("The budget is decided in the spring.", "Planning"))

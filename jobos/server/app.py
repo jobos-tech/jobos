@@ -802,14 +802,27 @@ class Service:
     def notes(self, job: str, query: dict[str, list[str]],
               identifier: str | None = None) -> dict:
         """The notes of a job, or one of them. A document comes with its `wording`, by which a
-        request to write statements says which text its quotes were taken from."""
+        request to write statements says which text its quotes were taken from, and the record of a
+        meeting with when that was."""
         self.store.job(job)
         if identifier is None:
-            return self.store.notes.asked(job, query)
+            found = self.store.notes.asked(job, query)
+            return {**found, "notes": self._with_their_times(job, found["notes"])}
         note = self.store.notes.note(job, identifier)
         if note["kind"] == "document":
             note["wording"] = statements.wording_of(note["text"])
-        return {"note": note}
+        return {"note": self._with_their_times(job, [note])[0]}
+
+    def _with_their_times(self, job: str, found: list[dict]) -> list[dict]:
+        """These notes, where a record of a meeting that the job has gets the `began` and the
+        `until` of that, as the list of meetings tells them. The identifier of a meeting looks like
+        a time and is the one of its recordings, which can begin a quarter of an hour earlier."""
+        of = {note["meeting"] for note in found if note["kind"] == "meeting"}
+        met = {one["id"]: meetings.shown(meetings.told(self.store, one))
+               for one in (self.store.meetings(job, open=True) if of else ()) if one["id"] in of}
+        return [{**note, "began": one["began"], "until": one["until"]}
+                if (one := met.get(note["meeting"])) is not None and note["kind"] == "meeting"
+                else note for note in found]
 
     def record(self, job: str, query: dict[str, list[str]]) -> dict:
         """The record of a meeting or of a day (`Notes.record`), for the page. Its key opens no

@@ -65,6 +65,18 @@ class InTheAnswers(SoFar):
         self.assertEqual([answer[key] for key in ("from", "to")],
                          [told[key] for key in ("from", "to")])
 
+    def test_its_record_has_the_same(self):
+        """The identifier looks like a time and is the one of the recordings. An agent that had no
+        other told the person that the call began with them."""
+        self.narrow()
+        self.call()
+        written = self.remember()["id"]
+        told = self.listed()
+        for note in (*self.tool("jobos_recall")["notes"], self.tool("jobos_recall", id=written)):
+            self.assertEqual([note[key] for key in ("meeting", "from", "to")],
+                             [self.known, told["from"], told["to"]])
+            self.assertEqual(note["from"], f"{DAY}T10:41:00")
+
     def test_so_it_is_while_more_can_come(self):
         """The call was hung up, and the mark stays for some minutes more."""
         self.narrow()
@@ -87,14 +99,18 @@ class InTheAnswers(SoFar):
 
         def older(server, what, *more, **query):
             answer = json.loads(about(server, what, *more, **query))
-            for meeting in answer.get("meetings", [answer.get("meeting", {})]):
+            told = [*answer.get("meetings", ()), *answer.get("notes", ())]
+            for one in (*told, answer.get("meeting", {}), answer.get("note", {})):
                 for key in ("began", "ended", "until", "minutes"):
-                    meeting.pop(key, None)
+                    one.pop(key, None)
             return json.dumps(answer).encode()
 
         self.narrow()
         with mock.patch.object(tools.Server, "about_job", older):
             told, answer = self.listed(), self.call()
+            self.remember()
+            [note] = self.tool("jobos_recall")["notes"]
+        self.assertFalse({"from", "to"} & set(note), note)
         self.assertEqual([told[key] for key in ("from", "to", "minutes")],
                          [f"{DAY}T10:35:00", f"{DAY}T10:50:00", 15])
         self.assertEqual([answer[key] for key in ("from", "to")],

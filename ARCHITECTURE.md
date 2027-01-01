@@ -3690,7 +3690,8 @@ kept. Only a preparation is forgotten by its age, and nothing limits how many no
 ```
 GET  /v1/owner/jobs/<job>/notes              the notes, the newest change first; `words`,
                                              `kind`, `since`, `meeting`, `day` and `limit`
-                                             narrow them
+                                             narrow them; the record of a meeting has when that
+                                             was, `began` and `until`, also where one is given
 POST /v1/owner/jobs/<job>/notes              write a note: 201 for one that was added, 200
                                              for one that was replaced
 GET  /v1/owner/jobs/<job>/notes/<id>         one note, whole

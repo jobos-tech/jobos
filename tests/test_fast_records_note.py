@@ -79,7 +79,8 @@ class ARecordThatNamesAWording(Recorded):
                 self.assertEqual(self.marks(), ("current", everybody))
         self.assertEqual(self.kept(), [("The plan", self.wording())])
         self.assertNotIn("wording", note)
-        self.assertEqual(self.ask("GET", f"{NOTES}/{note['id']}", TOKEN)[1], {"note": note})
+        read = self.ask("GET", f"{NOTES}/{note['id']}", TOKEN)[1]["note"]
+        self.assertEqual(read, {**note, "began": read["began"], "until": read["until"]})
 
     def test_a_record_of_words_that_were_deleted_while_it_was_written_is_refused(self):
         self.said(2)

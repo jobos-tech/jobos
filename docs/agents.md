@@ -63,7 +63,7 @@ eighteen tools:
 | `jobos_meetings` | the meetings found in the job's recordings on a day or over several days, whether one may still be going on, where the transcript of each stands, whether the job's notes hold a record of it, and whether it was read for statements |
 | `jobos_said` | when given words were said in the job's meetings, the newest place first: its time, its meeting, up to three of the turns with the words, and after each of them the two that came next |
 | `jobos_transcript` | what was said in one meeting, or so far in one that may still be going on, turn by turn, with `me` for the microphone and `them` for what the computer played; a long one in parts |
-| `jobos_recall` | the job's notes and statements, found by words, kind or age, the newest first, a long list in parts; one of them whole, a long note in parts |
+| `jobos_recall` | the job's notes and statements, found by words, kind or age, the newest first, a long list in parts, the record of a meeting with the time of that; one of them whole, a long note in parts |
 | `jobos_remember` | writes a note of the job: the record of a meeting, the record of a day, or a fact |
 | `jobos_add_statements` | writes down what was decided, promised or left open: from a meeting or a document, each with its quote, or what you ask it in a chat to keep |
 | `jobos_work` | what a day or several days went to: the pieces of work with their hours, and for one day their times and what has no name yet, with what stood on the screens; or one piece of work, and where you left it |
