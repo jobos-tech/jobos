@@ -1046,7 +1046,11 @@ class Pass:
         how = ("took longer than ten minutes and was ended" if late
                else f"ended with status {status}")
         if outcome is not None and outcome["broken"] is not None:
-            self._cannot(self._engine, outcome["broken"])
+            # A package can go while the server runs, as in an install over an older version. It is
+            # looked for then as one that was never there (`_go_on`).
+            gone = text_engines.absent(self.settings)
+            self._cannot(None if gone else self._engine, outcome["broken"],
+                         IDLE if gone else AGAIN)
         elif outcome is not None and outcome["failure"] is not None:
             self._failed(outcome["failure"])
         elif outcome is not None:

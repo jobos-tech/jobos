@@ -3159,7 +3159,9 @@ That is so where the engine is missing or does not work, where ffmpeg or the pro
 be started, where less than 0.2 gigabytes are free on the disk beside the reserve, and where JobOS
 was brought up to date under the running server and the newer process does not know the older one's
 task. The reason goes into the records and once into the log, and the reading is tried again ten
-minutes later. Where the memory runs short it is tried again at other times
+minutes later. A recognizer whose package is not there is looked for every twenty seconds instead,
+also where it went while the server ran, as in an install of JobOS over an older version. Where the
+memory runs short the reading is tried again at other times
 ([below](#the-memory-of-the-computer)). For each day the server's log has how many pictures were
 read and how many failed, and nothing of what stood on them.
 

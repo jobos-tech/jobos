@@ -437,6 +437,32 @@ class WithoutAnEngine(Reading):
             self.assertEqual({"rapidocr", "onnxruntime"} & set(sys.modules), set())
         self.assertEqual(text_pass.IDLE, 20)
 
+    def test_one_that_went_while_the_server_ran_is_found_as_soon_once_it_is_back(self):
+        """An install of JobOS over an older version takes the recognizer away beside the server. The
+        process that reads finds none then, and `jobos words install` brings it back."""
+        self.recorded()
+        self.reading, sentence = self.server("rapidocr"), "No text recognition is installed."
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(sys, "path", [directory, *sys.path]):
+            packages = [Path(directory, name) for name in ("rapidocr", "onnxruntime")]
+
+            def installs():
+                for package in packages:
+                    package.mkdir()
+                    (package / "__init__.py").write_text("")
+
+            installs()
+            self.looks()
+            for package in packages:
+                shutil.rmtree(package)
+            self.child.is_done(broken=sentence)
+            self.looks()
+            state = self.texts.state()
+            self.assertEqual((state["engine"], state["sentence"]), (None, sentence))
+            installs()
+            self.looks(int(text_pass.IDLE / text_pass.LOOK))
+            self.assertEqual(len(self.started), 2)
+
     def test_ten_minutes_stay_where_something_is_there_and_cannot_be_used(self):
         """An engine of a package that lacks something, a name that nobody has registered, and a
         reading that is turned off."""
