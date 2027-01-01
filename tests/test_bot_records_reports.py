@@ -380,8 +380,46 @@ class Lacks(live_case.Case):
             self.meets(self.studio, (SINCE, SINCE + 600, True))
             return "An answer."
         self.agent.answers = [comes]
-        self.assertEqual(self.lacks(), "\n\nThe call that ended at 14:47 is not in it yet.")
+        self.assertEqual(self.lacks(), "\n\nThe call that ended at 14:47 may not be whole in it "
+                                       "yet.")
         self.assertEqual(self.lacks(), "")
+
+    def test_what_was_said_before_it_is_none_of_its_words(self):
+        """A meeting can begin before the call that is heard in it."""
+        self.begins()
+        self.goes_on()
+
+        def before():
+            self.recorded(self.studio, SINCE - 400, (5, "them", "Is this the gate?"))
+            self.meets(self.studio, (SINCE - 400, SINCE + 200, True))
+            return "An answer."
+        self.agent.answers = [before]
+        for _ in range(2):
+            self.assertEqual(self.lacks(), "\n\nThe call since 14:43 is not in it yet.")
+
+    def test_one_of_which_more_comes_while_the_agent_writes(self):
+        """The same holds of the words behind those that it had. What another computer heard
+        meanwhile changes nothing."""
+        laptop = self.pairs("laptop")
+        self.begins()
+        self.goes_on()
+        self.recorded(self.studio, SINCE, (5, "them", "Shall we start?"))
+        self.meets(self.studio, (SINCE, SINCE + 600, True))
+
+        def elsewhere():
+            self.recorded(laptop, SINCE, (5, "them", "Is this the gate?"))
+            self.meets(laptop, (SINCE, SINCE + 600, True))
+            return "An answer."
+
+        def more():
+            self.recorded(self.studio, SINCE + 300, (5, "them", "And the date?"))
+            self.store.heard.work_out(self.studio.id, SINCE, SINCE + 600)
+            return "An answer."
+        self.agent.answers = [elsewhere, more]
+        self.assertEqual(self.lacks(), "\n\nOf the call since 14:43 on studio, what was said after "
+                                       "14:48 is not in it yet.")
+        self.assertEqual(self.lacks(), "\n\nThe call since 14:43 on studio may not be whole in it "
+                                       "yet.")
 
     def test_one_that_goes_on_for_long(self):
         self.begins()

@@ -146,9 +146,10 @@ class Memory(Feature):
             self._present.ask(job)
             self._asking.leave(job, REPORTS)
             asked = reports.asks(report.what, by, report.at, store.calendar.was_read(job))
-            lacks = reports.lacks(store, job, by, store.clock())    # what comes later is too late
+            unread = reports.unread(store, job, by, store.clock())
             came = self._asking.ask(job, REPORTS, asked, seconds=REPORT_SECONDS,
                                     reads=report.least == "subscriber")
+            lacks = reports.lacks(store, job, by, unread, store.clock())
             when = reports.of_when(report.what, by, report.at)
             report.came = Screen(
                 (Bold(label), f"\n{when} {reports.UNCHECKED}\n\n",

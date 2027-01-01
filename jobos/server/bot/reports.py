@@ -13,7 +13,8 @@ What was said in a meeting is in no statement and in no record before the daily 
 at first. So both texts have the agent read the words of the newest meetings.
 
 The recordings of a call come some minutes after it, and until then the agent finds nothing of it.
-Its report would look whole, so the bot writes under it which calls are not in it (`lacks`).
+Its report would look whole, so the bot writes under it which calls are not in it (`lacks`). Where
+their words come while the agent writes, nobody knows whether it has seen them, and that is said.
 
 Both texts are for whoever asks. They name no tool that shows a task or a draft, so a report for an
 admin and one for somebody who reads along are made of the same.
@@ -162,19 +163,29 @@ def of_when(what: str, by: Clock, now: float) -> str:
             f"{times.written(by, now, now)}.")
 
 
-def lacks(store, job: str, by: Clock, now: float) -> str:
-    """Which calls an agent cannot have read to their end that is asked for a report now, in a
-    sentence for each. Empty where there is none."""
+def unread(store, job: str, by: Clock, now: float) -> list[tuple[Call, int | None]]:
+    """The calls that an agent cannot read to their end that is asked for a report now, each with
+    the moment up to which it can, None where there is nothing of it yet."""
+    return list(_unread(store, job, begins(PAST, by, now), now))
+
+
+def lacks(store, job: str, by: Clock, before: list[tuple[Call, int | None]], now: float) -> str:
+    """Which calls are not whole in a report that the agent has written by now, in a sentence for
+    each. Empty where there is none. `before` is what was `unread` when it began."""
     said = []
-    for call, upto in _unread(store, job, begins(PAST, by, now), now):
+    for call, upto in before:
         # Each end is told by the minute that everybody is told of it.
         name = (f"call that ended at "
                 f"{times.written(by, meetings.until(call.since, call.ended), now)}"
                 if call.is_over else f"call since {times.written(by, call.since, now)}")
         name += live.where(store, job, call.client)
-        said.append(f"The {name} is not in it yet." if upto is None else
-                    f"Of the {name}, what was said after "
-                    f"{times.written(by, meetings.nearest(upto), now)} is not in it yet.")
+        if _said_until(store, _meetings(store, call, now)) > (upto or call.since):
+            said.append(f"The {name} may not be whole in it yet.")
+        elif upto is None:
+            said.append(f"The {name} is not in it yet.")
+        else:
+            said.append(f"Of the {name}, what was said after "
+                        f"{times.written(by, meetings.nearest(upto), now)} is not in it yet.")
     return " ".join(said)
 
 
@@ -195,12 +206,23 @@ def _unread(store, job: str, since: float, now: float) -> Iterator[tuple[Call, i
             call = last                 # with its end, and not the moment of that message
         if not call.is_over and call != last:
             continue                    # nobody knows how it goes on, or when it ended
-        until = call.ended or now
-        there = [one for one in store.meetings(job, call.since - DAY, int(until), open=True)
-                 if one["client"] == client and one["end"] > call.since]
-        upto = max((store.heard.said_until(one) or 0 for one in there), default=0)
-        if not call.is_over or upto < until - HEARS and not _is_settled(store, call, there, now):
+        there = _meetings(store, call, now)
+        upto = _said_until(store, there)
+        if not call.is_over or upto < call.ended - HEARS and not _is_settled(
+                store, call, there, now):
             yield call, upto if upto > call.since else None
+
+
+def _meetings(store, call: Call, now: float) -> list[dict]:
+    """The meetings that are known of a call by now."""
+    return [one for one in store.meetings(call.job, call.since - DAY, int(call.ended or now),
+                                          open=True)
+            if one["client"] == call.client and one["end"] > call.since]
+
+
+def _said_until(store, there: list[dict]) -> int:
+    """Up to when the words of these meetings go, 0 where there are none."""
+    return max((store.heard.said_until(one) or 0 for one in there), default=0)
 
 
 def _is_settled(store, call: Call, there: list[dict], now: float) -> bool:
