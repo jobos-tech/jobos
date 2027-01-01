@@ -432,16 +432,15 @@ _KEPT = ("jobos: nothing is recorded: the recorder runs, and macOS does not let 
 ANSWER_MACOS = (
     f"{_KEPT}Somebody at the Mac has to answer macOS's questions about JobOS: "
     f"{client_cli.MACOS_STEPS}. The recording begins by itself a few seconds after the last "
-    "answer. Where it does not, `jobos client allow` at the Mac has macOS ask again. "
-    f"{client_cli.NO_RESTART}")
+    "answer. Where it does not, run `jobos client allow` at the Mac: macOS asks again then, or the "
+    f"list opens, as after a Deny. {client_cli.NO_RESTART}")
 ASK_MACOS = (
-    f"{_KEPT}Run `jobos client allow` at the Mac and answer macOS's questions: "
-    f"{client_cli.MACOS_STEPS}. The recording begins by itself a few seconds after the last "
-    f"answer. {client_cli.NO_RESTART}")
+    f"{_KEPT}{client_cli.MACOS_GOES_ON.format(client_cli.ALLOW)} The recording begins by itself a "
+    f"few seconds later. {client_cli.NO_RESTART}")
 """The last words where macOS keeps the recorder from the screen, for whoever reads them, who can be
-an agent away from the Mac: where this command has had macOS ask, and where it has not. In the
-second case no question need stand on the screen, so the first step there is the command that
-asks."""
+an agent away from the Mac: where this command has just had macOS ask and waits for nobody, and
+where it has not asked or has waited. In the second case no question and no list need stand on the
+screen, so the first step there is the command that brings them."""
 
 
 def _joined(words: list[str]) -> str:
@@ -957,8 +956,10 @@ class _Finish:
             asked, refused = lets is not None, not lets
         if refused:
             sys.stdout.flush()
-            print(client_cli.MACOS_REFUSES if not autostart.runs("client") else
-                  ANSWER_MACOS if asked else ASK_MACOS, file=sys.stderr, flush=True)
+            print(client_cli.MACOS_REFUSES.format(client_cli.ALLOW)
+                  if not autostart.runs("client") else
+                  ANSWER_MACOS if asked and not client_cli._at_a_terminal() else ASK_MACOS,
+                  file=sys.stderr, flush=True)
             return 1
         # Somebody whose output goes into a file would not see what the command waits for.
         if status == 0 and client_cli._at_a_terminal() and sys.stdout.isatty():

@@ -226,6 +226,17 @@ class Lines(unittest.TestCase):
                 self.assertIn("The desktop has not been allowed to share the screen",
                               describe.word(found, {}, NOW, None, None, "linux")[1])
 
+    def test_a_caller_that_names_another_way_to_allow_the_screen_names_that_one_alone(self):
+        found = status("consent_needed", video="idle", audio="idle")
+        for system, kept in (("darwin", "macOS does not let it record the screen"),
+                             ("linux", "the desktop has not been allowed to share the screen")):
+            with self.subTest(system):
+                self.assertEqual(describe.lines(found, NOW, system, way="Do this."),
+                                 [f"The recorder runs, but {kept}. Do this."])
+                self.assertEqual(describe.lines(found, NOW, system, way=""),
+                                 [f"The recorder runs, but {kept}."])
+                self.assertIn("jobos client allow", self.said(found, system))
+
     def test_a_reason_this_program_does_not_know_is_still_told(self):
         said = self.said(status("eclipse", video="idle", audio="idle"))
         self.assertIn("records nothing", said)

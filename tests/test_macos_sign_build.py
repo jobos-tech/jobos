@@ -19,7 +19,7 @@ from jobos import paths, setup, update
 from jobos.client.recorder import macos, macos_build, macos_sign, needs
 from tests import forked
 from tests.test_care_update_finish import GOES_ON
-from tests.test_care_update_macos import ALLOWED, NOTHING, STAYS
+from tests.test_care_update_macos import ALLOWED, ASK, STAYS
 from tests.test_care_update_macos import OnAMac as AnUpdate
 from tests.test_macos_permissions import APPLICATION, Building, CtrlC, on_a_stand_in_mac
 from tests.test_recorder_macos_build import Person
@@ -445,7 +445,7 @@ class TheUpdate(AnUpdate):
     def test_a_person_who_has_never_answered_is_asked_again(self):
         """macOS goes by the same as before, and the application says that it may not record."""
         self.mac.change(allows=[])
-        self.assertEqual(self.run_command("--finish")[::2], (1, NOTHING))
+        self.assertEqual(self.run_command("--finish")[::2], (1, ASK))
         self.next_update("the third build")
         self.mac.change(allows=["microphone", "screen"], microphone={}, screen={}, noted=False)
         out = self.finish()

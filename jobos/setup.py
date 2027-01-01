@@ -44,6 +44,9 @@ USAGE = """jobos setup
        jobos setup --job NAME [--words] [--yes] [--no-autostart] [--no-wait]
        jobos setup --join "SERVER CODE" [--name NAME] [--yes] [--no-autostart]"""
 
+SETUP = "jobos setup"
+"""The command that goes on with a setup in which nothing could be recorded yet."""
+
 WAIT_SECONDS = 60
 """How long a program that the system has just started may take to answer, and a recorder
 that runs to record."""
@@ -1130,7 +1133,7 @@ class Setup:
                         self.terminal.progress("Waiting for the recorder to record, "
                                                f"{math.ceil(deadline - now)} s left.")
                     self.sleep(1)
-        recording, lines = self.look()
+        recording, lines = self.look(way="")
         for line in lines:
             self.terminal.say(line)
         if not recording:
@@ -1193,7 +1196,7 @@ class Setup:
         if said:
             self.terminal.say(said)
 
-    def look(self) -> tuple[bool, list[str]]:
+    def look(self, way: str | None = None) -> tuple[bool, list[str]]:
         """Whether this computer records at this moment, and what `jobos client status` would
         say of the recorder. Both come from one reading of the recorder's status, so that they
         cannot contradict each other.
@@ -1201,13 +1204,18 @@ class Setup:
         Where this setup has installed the entry that starts the recorder at login, that
         entry is how a recorder that does not run is started. The setup knows what it did,
         and does not ask the system for that. What became of a recorder that has written
-        nothing of itself only the system knows."""
+        nothing of itself only the system knows.
+
+        `way` is what is said of how macOS comes to allow the screen for a recorder that its entry
+        starts: nothing where that was said just now, and otherwise the command that goes on. One
+        that runs in a terminal needs other words, which are those of the status."""
         status, now, held, paused = self.status(), self.clock(), self.held(), self.paused()
         entry = self.started.get("client") == "login"
         unheard = self.starter.unheard("client") if entry and not status else ""
         return (records(status, now, held, paused),
                 describe.lines(status, now, self.system, entry=entry, held=held,
-                               installed=about.version(), paused=paused, unheard=unheard))
+                               installed=about.version(), paused=paused, unheard=unheard,
+                               way=way if entry and self.system == "darwin" else None))
 
     def allow(self) -> bool:
         """Step 8: say what the system is about to show, and have it asked as `jobos client
@@ -1259,8 +1267,8 @@ class Setup:
                               f"answer. {dialog.before_it()}")
             if self.asks:
                 self.terminal.line("Press Enter to see the dialog:")
-        return client_cli._allow(argparse.Namespace(explained=True,
-                                                    then="the setup goes on")) == 0
+        return client_cli._allow(argparse.Namespace(explained=True, then="the setup goes on",
+                                                    again=SETUP)) == 0
 
     def with_words(self, local: bool, recording: bool | None = None) -> None:
         """The words, and around their install the steps after step 9: it goes on while they are
@@ -1681,7 +1689,7 @@ class Setup:
         where = "this computer" if local else f"the server at {self.known.server}"
         job = client_cli._job(self.known)
         self.terminal.say()
-        recording, lines = self.look()
+        recording, lines = self.look(client_cli.MACOS_GOES_ON.format(SETUP))
         if recording:
             self.terminal.say(f"This computer records for {job}, and the recordings are kept on "
                               f"{where}.")

@@ -1345,6 +1345,9 @@ def _modules(args: argparse.Namespace) -> int:
     return 0
 
 
+ALLOW = "jobos client allow"
+"""The command that has the system asked."""
+
 ALLOW_SECONDS = 300.0
 """How long `jobos client allow` waits for the person's answer to the desktop's question."""
 
@@ -1377,7 +1380,7 @@ def _left() -> int:
     print()         # below the sign that the terminal wrote for the Ctrl-C
     print("jobos: this command waits no longer. A question of macOS that stands on the screen can "
           "still be answered, and a recorder that runs begins to record a few seconds after the "
-          f"last answer. `jobos client allow` asks again. {NO_RESTART}"
+          f"last answer. {MACOS_GOES_ON.format(ALLOW)} {NO_RESTART}"
           if _system() == "darwin" else
           "jobos: nobody waits for your answer any more. `jobos client allow` asks again.",
           file=sys.stderr)
@@ -1433,7 +1436,8 @@ def _allow(args: argparse.Namespace) -> int:
               "recorder then records what they name without asking the system for anything.")
         return 0
     if system == "darwin":
-        return _allow_macos(cfg, getattr(args, "waits", True), getattr(args, "then", ""))
+        return _allow_macos(cfg, getattr(args, "waits", True), getattr(args, "then", ""),
+                            getattr(args, "again", ALLOW))
 
     # Whether it runs, and the command that starts it, are what `jobos client status` says.
     status = _read(pairing.recorder_dir(dirs) / "status.json")
@@ -1530,17 +1534,23 @@ NO_RESTART = ("Do not restart the Mac before macOS has been answered: a restart 
               "about the microphone counts as Don't Allow, and it does not ask about that again.")
 """The end of whatever a command says last while a question of macOS can stand on the screen."""
 
-# macOS asks about the screen once the question about the microphone is answered, and lists the
-# application only once it has asked. So the questions come before System Settings here. The switch
-# of an entry that macOS made for another build stands at on, and does nothing for this one. Only
-# without the entry does macOS ask again.
+MACOS_GOES_ON = (
+    "To allow the screen, run `{}` at the Mac. macOS asks about it only once: after a Deny that "
+    "command opens the list in which you turn JobOS on, in System Settings under Privacy & "
+    "Security, Screen & System Audio Recording.")
+"""What stands behind a wait that ended without the permission for the screen, with the command that
+goes on. `MACOS_STEPS` stand before a wait, where the list opens by itself. Behind one the person
+may have chosen Deny a moment ago, and no list is open: the application opens it when it is asked
+the next time. No command hears of the Deny, so the words hold after every answer and after none,
+and the steps come from the command that they name."""
+
+# macOS lists the application only once it has asked, which the command has it do. The switch of an
+# entry that macOS made for another build stands at on, and does nothing for this one. Only without
+# the entry does macOS ask again.
 MACOS_REFUSES = (
-    "jobos: macOS does not let JobOS record the screen. Run `jobos client allow` again at the Mac "
-    f"and answer its questions: {MACOS_STEPS}. The list with JobOS is in System Settings, under "
-    "Privacy & Security, Screen & System Audio Recording. Where JobOS is on there already, that "
-    "entry belongs to another build of the application: select it, press the minus sign under the "
-    "list, and run `jobos client allow` once more. "
-    f"{NO_RESTART}")
+    f"jobos: macOS does not let JobOS record the screen. {MACOS_GOES_ON} Where JobOS is on there "
+    "already, that entry belongs to another build of the application: select it, press the minus "
+    f"sign under the list, and run the command once more. {NO_RESTART}")
 
 
 MACOS_ASKS_ALONE = ("macOS asks about the application JobOS now, on the screen of this Mac. This "
@@ -1571,11 +1581,12 @@ def _macos_asks(waits: bool, then: str = "") -> str:
             else MACOS_ASKS_ALONE)
 
 
-def _allow_macos(cfg: dict, waits: bool = True, then: str = "") -> int:
+def _allow_macos(cfg: dict, waits: bool = True, then: str = "", again: str = ALLOW) -> int:
     """Have macOS ask about the helper application for the settings `cfg`, where it has something to
     ask, and wait for the answers. Without `waits` nobody is waited for then, and the status says
     that it is not allowed yet. A caller that goes on where the person ends the wait with Ctrl-C
-    says so with `then` (`_macos_asks`), and hears then what macOS allows, as after an answer."""
+    says so with `then` (`_macos_asks`), and hears then what macOS allows, as after an answer.
+    `again` is the command that the person runs where the screen is not allowed after that."""
     from jobos.client.recorder import macos
 
     app = macos.app_program(cfg)
@@ -1604,7 +1615,7 @@ def _allow_macos(cfg: dict, waits: bool = True, then: str = "") -> int:
             print(MACOS_ANSWER.format(_open_questions(allowed)), file=sys.stderr)
             return 1
     if not _macos_lets(app):
-        print(MACOS_REFUSES, file=sys.stderr)
+        print(MACOS_REFUSES.format(again), file=sys.stderr)
         return 1
     return 0
 

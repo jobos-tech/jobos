@@ -18,8 +18,10 @@ from jobos import files, update
 from jobos.client import cli as client_cli
 from jobos.client.recorder import macos, macos_build
 from tests.care_update_support import NEW, OLD
-from tests.test_care_update_finish import GOES_ON, PATH, Finishing
-from tests.test_macos_permissions import APPLICATION, NO_RESTART, Mac, on_a_stand_in_mac
+from tests.test_care_update_finish import GOES_ON as FINISH
+from tests.test_care_update_finish import PATH, Finishing
+from tests.test_macos_permissions import (APPLICATION, GOES_ON, NO_RESTART, Mac,
+                                          on_a_stand_in_mac)
 
 BOTH_ASKED = [[APPLICATION, "microphone"], [APPLICATION, "screen"]]
 
@@ -39,18 +41,19 @@ QUESTIONS = (
     "not be able to record the contents of your screen until it is quit\", choose Later, because "
     "JobOS needs no new start")
 
-NOTHING = (
-    "jobos: nothing is recorded: the recorder runs, and macOS does not let it record the screen. "
-    f"Somebody at the Mac has to answer macOS's questions about JobOS: {QUESTIONS}. The recording "
-    "begins by itself a few seconds after the last answer. Where it does not, `jobos client "
-    f"allow` at the Mac has macOS ask again. {NO_RESTART}\n")
+NOTHING = ("jobos: nothing is recorded: the recorder runs, and macOS does not let it record the "
+           "screen. ")
 
+ANSWER = (
+    f"{NOTHING}Somebody at the Mac has to answer macOS's questions about JobOS: {QUESTIONS}. The "
+    "recording begins by itself a few seconds after the last answer. Where it does not, run `jobos "
+    "client allow` at the Mac: macOS asks again then, or the list opens, as after a Deny. "
+    f"{NO_RESTART}\n")
+"""Where macOS has been asked just now and the command does not wait for the answers."""
 
 ASK = (
-    "jobos: nothing is recorded: the recorder runs, and macOS does not let it record the screen. "
-    f"Run `jobos client allow` at the Mac and answer macOS's questions: {QUESTIONS}. The recording "
-    f"begins by itself a few seconds after the last answer. {NO_RESTART}\n")
-"""Where the command itself has asked nothing."""
+    f"{NOTHING}{GOES_ON} The recording begins by itself a few seconds later. {NO_RESTART}\n")
+"""Where it has asked nothing, and behind its wait: no list is open then."""
 
 
 class Killed(BaseException):
@@ -133,7 +136,7 @@ class TheQuestion(OnAMac):
     def test_where_the_person_does_not_allow_it_the_last_words_are_that_nothing_is_recorded(self):
         self.mac.change(allows=[])
         code, out, err = self.run_command("--finish")
-        self.assertEqual((code, err), (1, NOTHING))
+        self.assertEqual((code, err), (1, ASK))
         self.assertTrue(out.endswith(f"\n{client_cli._macos_asks(True)}\n"), out)
         self.assert_both_run_and_nothing_is_left()
 
@@ -145,7 +148,7 @@ class TheQuestion(OnAMac):
     def test_a_ctrl_c_ends_the_wait_and_the_answer_that_macos_has_by_then_counts(self):
         with mock.patch.object(macos, "ask", side_effect=KeyboardInterrupt):
             code, out, err = self.run_command("--finish")
-        self.assertEqual((code, err), (1, NOTHING))
+        self.assertEqual((code, err), (1, ASK))
         self.assertTrue(out.endswith(f"\n{client_cli._macos_asks(True)}\n\n"), out)
         self.assert_both_run_and_nothing_is_left()
         ask = macos.ask
@@ -169,7 +172,8 @@ class TheQuestion(OnAMac):
         self.ends("client")
         self.mac.change(allows=[])
         code, _, err = self.run_command("--finish")
-        self.assertEqual((code, err), (1, f"{client_cli.MACOS_REFUSES}\n"))
+        self.assertEqual((code, err), (
+            1, f"{client_cli.MACOS_REFUSES.format('jobos client allow')}\n"))
         self.assertTrue(err.endswith(f" {NO_RESTART}\n"), err)
 
     def test_a_step_that_failed_is_said_before_the_question_and_keeps_its_journal(self):
@@ -177,7 +181,7 @@ class TheQuestion(OnAMac):
         self.falls.add("server")
         code, _, err = self.run_command("--finish")
         self.assertEqual(code, 1)
-        self.assertTrue(err.endswith(f"{GOES_ON}{NOTHING}"), err)
+        self.assertTrue(err.endswith(f"{FINISH}{ASK}"), err)
         self.assertEqual(list(self.journal()["ends"]), ["server"])
 
 
@@ -195,7 +199,7 @@ class WithoutATerminal(OnAMac):
 
     def test_macos_asks_and_nobody_is_waited_for(self):
         code, out, err = self.run_command("--finish")
-        self.assertEqual((code, err), (1, NOTHING))
+        self.assertEqual((code, err), (1, ANSWER))
         self.assertEqual(self.asked_with(), [["-n", str(self.app)]])
         self.assertEqual(self.mac.kept["asked"], BOTH_ASKED)
         self.assertTrue(out.endswith(

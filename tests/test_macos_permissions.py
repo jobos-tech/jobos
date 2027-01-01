@@ -73,6 +73,12 @@ WAITS = ("JobOS waits for your answers, for five minutes at most. macOS does not
 """What stands below macOS's questions where somebody is waited for. The braces are for what comes
 after the wait."""
 
+GOES_ON = (
+    "To allow the screen, run `jobos client allow` at the Mac. macOS asks about it only once: "
+    "after a Deny that command opens the list in which you turn JobOS on, in System Settings under "
+    "Privacy & Security, Screen & System Audio Recording.")
+"""What stands behind a wait that ended without the permission for the screen."""
+
 NO_RESTART = (
     "Do not restart the Mac before macOS has been answered: a restart while it asks about the "
     "microphone counts as Don't Allow, and it does not ask about that again.")
@@ -683,30 +689,35 @@ class Allow(OnAMac):
         self.assertEqual((code, err.count("\n")), (1, 1))
         self.assertTrue(err.startswith("jobos: macOS does not let JobOS record the screen"), err)
         steps = [err.find(step) for step in (
-            "Run `jobos client allow` again at the Mac", "for the microphone (choose Allow)",
-            "for the screen (choose Open System Settings",
-            "System Settings, under Privacy & Security, Screen & System Audio Recording",
-            "minus sign under the list", "run `jobos client allow` once more")]
+            "run `jobos client allow` at the Mac",
+            "System Settings under Privacy & Security, Screen & System Audio Recording",
+            "minus sign under the list", "run the command once more")]
         self.assertNotIn(-1, steps, err)
         self.assertEqual(steps, sorted(steps), "its list is empty until macOS has asked")
 
-    def test_after_a_deny_the_list_is_named_that_is_open_in_the_place_of_a_question(self):
+    def test_after_a_deny_the_list_is_named_where_it_is_open_and_the_command_where_it_is_not(self):
         """macOS asks about the screen once. From then on the application opens the list, and the
-        command does not hear which of the two comes. So its words are true of both."""
+        command does not hear which of the two comes. So what it says as it asks is true of both.
+        Behind its wait the person may have chosen Deny just now, and nothing is open."""
         self.mac.change(allows=["microphone"])
-        told = []
+        before, behind = [], []
         for self.terminal in (True, True, False):
             code, out, err = self.client("allow")
             self.assertEqual(code, 1)
-            told += [out.splitlines()[0]] * self.terminal + [err]
+            before.append(out.splitlines()[0] if self.terminal else err)
+            behind += [err] * self.terminal
         self.assertEqual([about for _, about in self.mac.kept["asked"]],
                          ["microphone", "screen", "System Settings", "System Settings"])
-        for text in told:
+        for text in before:
             self.assertIn(
                 "for the screen (choose Open System Settings, turn JobOS on in the list there and "
                 "give the password of the account). Where macOS does not ask about the screen, as "
                 "after a Deny, the list is open already: turn JobOS on in it. Two more ", text)
             self.assertNotIn("asks nothing about the screen", text, "the same once more")
+        for text in behind:
+            self.assertTrue(text.startswith(
+                f"jobos: macOS does not let JobOS record the screen. {GOES_ON}"), text)
+            self.assertNotIn("open already", text)
 
     def test_an_answer_is_not_read_from_an_earlier_one(self):
         self.mac.change(allows=["microphone"])
@@ -752,11 +763,9 @@ class Allow(OnAMac):
         with mock.patch.object(macos.subprocess, "run", stands):
             code, _, err = self.client("allow")
         self.assertEqual((code, waited), (1, [300.0]))
-        self.assertTrue(err.startswith("jobos: macOS does not let JobOS record the screen. Run "
-                                       "`jobos client allow` again at the Mac and answer its "
-                                       "questions: "), err)
-        self.assertTrue(err.endswith(f", and run `jobos client allow` once more. {NO_RESTART}\n"),
-                        err)
+        self.assertTrue(err.startswith("jobos: macOS does not let JobOS record the screen. "
+                                       f"{GOES_ON}"), err)
+        self.assertTrue(err.endswith(f", and run the command once more. {NO_RESTART}\n"), err)
 
     def test_without_a_terminal_macos_asks_and_nobody_is_waited_for(self):
         """As an agent's tool runs the command. What it prints is what the agent passes on."""
@@ -871,9 +880,7 @@ class TheReadme(unittest.TestCase):
         for where, text in (("allow", client_cli.MACOS_ASKS),
                             ("nobody is there", client_cli.MACOS_ANSWER.format(
                                 client_cli.MACOS_SCREEN)),
-                            ("refused", client_cli.MACOS_REFUSES),
                             ("updated, asked", update.ANSWER_MACOS),
-                            ("updated, not asked", update.ASK_MACOS),
                             ("the document", flat("helpers/macos/README.md"))):
             with self.subTest(where):
                 self.assertEqual(buttons(text), WINDOWS)
@@ -1179,7 +1186,7 @@ class CtrlC(Building):
              "application that was there is as it was.\n")
     LEFT = ("jobos: this command waits no longer. A question of macOS that stands on the screen "
             "can still be answered, and a recorder that runs begins to record a few seconds after "
-            f"the last answer. `jobos client allow` asks again. {NO_RESTART}\n")
+            f"the last answer. {GOES_ON} {NO_RESTART}\n")
 
     def leaves(self, *words, at, **environment):
         """Run `jobos client ...` and press Ctrl-C once the program `at` stands."""

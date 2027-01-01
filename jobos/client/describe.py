@@ -529,7 +529,7 @@ def _how_long(paused: str, now: float) -> str:
 def lines(status: object, now: float, system: str = sys.platform, entry: bool = False,
           held: bool | None = None, installed: str | None = None,
           paused: bool | None = None, left_out: Iterable[str] = (),
-          unheard: str = "", paired: bool = True) -> list[str]:
+          unheard: str = "", paired: bool = True, way: str | None = None) -> list[str]:
     """The state of the recorder in sentences: whether it runs, whether it records and why
     not, what it reports as wrong, what it had to delete, and whether it was started from
     another JobOS than the installed one.
@@ -548,7 +548,9 @@ def lines(status: object, now: float, system: str = sys.platform, entry: bool = 
     given already. `paired` is whether this computer is paired. `jobos client leave` pauses the
     recorder to have its last recordings delivered, and for some seconds after that the status
     tells of a pause that nobody has made. The recorder waits for a pairing by then, and that is
-    said. The caller says all seven, and nothing is asked here.
+    said. `way` is how the screen is allowed, for a caller that names another command than `jobos
+    client allow`, or has just named it (empty). The caller says all eight, and nothing is asked
+    here.
     """
     start = START_AT_LOGIN if entry else START
     if not isinstance(status, dict) or not status:
@@ -602,8 +604,9 @@ def lines(status: object, now: float, system: str = sys.platform, entry: bool = 
     elif gate == "consent_needed":
         missing = ("macOS does not let it record the screen" if system == "darwin"
                    else "the desktop has not been allowed to share the screen")
-        said = [f"The recorder runs, but {missing}. Allow it with: jobos client allow"]
-        if system == "darwin":
+        allow = "Allow it with: jobos client allow" if way is None else way
+        said = [f"The recorder runs, but {missing}. {allow}".rstrip()]
+        if system == "darwin" and way is None:
             said.append("That asks about the application JobOS, which runs the recorder that "
                         "starts at login. One that was started with `jobos client run` has the "
                         "permissions of its terminal instead: end it there, and start it with "
