@@ -1324,9 +1324,16 @@ A change of files ends no stream, so a click is heard there as at any other time
 within 0.3 seconds before or after one each paused the recording. JobOS itself ends a stream where
 it stops recording, as for a locked or a dark screen, a pause or a deletion, and where it begins a
 new one: all of them after the computer has slept, those of the picture when a screen comes, goes or
-gets another size or place, and that of the sound when another microphone becomes the default or the
-microphone is allowed or forbidden. A click in the last moments of a stream that ends so, or before
-the next one is in the menu, reaches no program that could still tell the recorder of it.
+gets another size or place, and that of the sound when another microphone becomes the default, the
+microphone is allowed or forbidden, or the sound service of macOS has begun anew. A click in the
+last moments of a stream that ends so, or before the next one is in the menu, reaches no program
+that could still tell the recorder of it.
+
+That service (`coreaudiod`) is started again where a program brings a sound device of its own, as
+some programs for calls do. The stream of the sound then goes on without an error and without what
+the Mac plays. A Mac with a microphone has another default one for a moment, which ends the stream
+as well. On one without, such as a Mac mini, the others in a call were missing until the next pause
+or lock. Measured on macOS 27.3.1, the sound begins anew within two seconds.
 
 A stream of ScreenCaptureKit shows one screen. So where several are recorded, the helper application
 has a stream for each and puts their pictures into one (`Whole` in `main.swift`). `screens.arrange`

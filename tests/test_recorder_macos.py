@@ -776,6 +776,16 @@ class HelperApplication(unittest.TestCase):
         self.assertIn("    c.colorSpaceName = CGColorSpace.sRGB\n", screen)
         self.assertIn("    c.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2\n", screen)
 
+    def test_the_sound_begins_anew_with_the_sound_service_of_macos(self):
+        """The stream goes on without what the Mac plays once that service was started again."""
+        source = (HELPER / "main.swift").read_text(encoding="utf-8")
+        sound = source[source.index("func sound("):source.index("// MARK: - the permissions")]
+        heard = sound[:sound.index("    everySecond {")]
+        self.assertIn("mSelector: kAudioHardwarePropertyServiceRestarted,\n", heard)
+        self.assertRegex(heard, r"AudioObjectAddPropertyListenerBlock\("
+                                r"AudioObjectID\(kAudioObjectSystemObject\), &begunAnew,\s+"
+                                r"\.main\) \{ _, _ in leave\(\) \}\n")
+
     @with_a_shell
     def test_the_build_script_is_whole_and_builds_on_a_mac_only(self):
         script = str(HELPER / "build.sh")

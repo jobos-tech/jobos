@@ -66,9 +66,10 @@
 //
 // `screen` and `sound` end with exit code 5 when the person stopped the stream in the menu bar,
 // with 6 when macOS does not allow it, and with 1 when the stream fails for another reason.
-// They end with 0 when the screens or the default microphone are others than at the start, and the
-// capture module then starts them again. They also end when the program that started them is gone
-// or no longer reads. Both kinds of end stop the streams first (`Capture.leave`).
+// They end with 0 when the screens or the default microphone are others than at the start, or the
+// sound service of macOS has begun anew, and the capture module then starts them again. They also
+// end when the program that started them is gone or no longer reads. Both kinds of end stop the
+// streams first (`Capture.leave`).
 
 import AVFoundation
 import AppKit
@@ -596,6 +597,14 @@ func sound(front: String?) -> Never {
     captures = [made]
     if let front { leaveOut(front, of: captures) }
     made.start()
+    // The sound service of macOS can end and begin anew, as where a program brings a sound device of
+    // its own. The stream then goes on without what the Mac plays, and nothing says so. Another
+    // default microphone for a moment gives it away, but a Mac mini can have none at all.
+    var begunAnew = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyServiceRestarted,
+                                               mScope: kAudioObjectPropertyScopeGlobal,
+                                               mElement: kAudioObjectPropertyElementMain)
+    AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &begunAnew,
+                                        .main) { _, _ in leave() }
     // Another default microphone, or a changed permission for it, needs another stream: end,
     // and the capture module starts this program again. But macOS 27.2 does not tell a process
     // that runs of a changed permission. The recorder learns of one from a new process and then
