@@ -343,7 +343,9 @@ You can ask your agent on the server's page as well as in a terminal: open the p
 server page` and choose [Ask](page.md#ask). JobOS hands each question to Hermes's gateway on the
 server's computer, the part of Hermes that stays at work in the background, and shows what it
 answers. Where none runs, JobOS starts the command `hermes` for the question, which starts the
-gateway too and takes some seconds longer. Where you gave the job to several Hermes agents, the one
+gateway too. That answer takes some seconds longer, and on Windows up to a minute. A gateway that
+was started this way ends by itself once nobody has used it for ten minutes. `hermes gateway
+install` has it run from each login on. Where you gave the job to several Hermes agents, the one
 that got it last is asked. Where only an agent of another kind has the job, the view names it, and
 you ask in its own chat.
 
