@@ -39,9 +39,9 @@ NO_PROMISES = "Promises in meetings are not on this list: the reading of meeting
 """What is said of a list that has none because no agent looks for them. Without it the person would
 be told that they promised nothing."""
 
-PROMISE = ("Nobody wrote this. The person promised it, where `promised` says, and no reply to it can be "
-           "stored. Do it with them. Of the outcomes of jobos_settle it takes `to_do`, `waiting`, "
-           "`taken`, `done` and `open`.")
+PROMISE = ("Nobody wrote this. The person promised it, where `promised` says, and no reply to it "
+           "can be stored. Do it with them. Of the outcomes of jobos_settle it takes `to_do`, "
+           "`waiting`, `taken`, `done` and `open`.")
 """What is said of one task that is a promise."""
 
 MEMORY = "memory"
