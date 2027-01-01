@@ -308,6 +308,9 @@ class Meeting(Feature):
             "" if wants_reply else text, who, talk.corrections, look,
             self._brief(call.job, float(call.since)) if self._brief and not talk.upto else None,
             has_picture=picture is not None)
+        # The picture and the last words took a second or two, and the chat can be closed since.
+        if not any(one.is_of(call) for one in self._opened(call.job)):
+            return Screen((CLOSED,))
         if turns:
             store.reads.leave(call.job, AGENT, "said", call.since, None, call.client)
         if look is not None:

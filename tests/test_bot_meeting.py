@@ -558,6 +558,21 @@ class Closed(Meets):
         one = [f"meeting:{self.studio.id}:{SINCE}"]
         self.assertEqual((self.asks.interrupted, self.asks.left), (one, one))
 
+    def test_a_question_that_was_pressed_right_before_the_end_goes_to_no_agent(self):
+        """The last words of the call are fetched first, and nothing can be interrupted yet."""
+        fetched = []
+
+        def fetches():
+            fetched.append(1)
+            self.write(OWNER, "End")
+
+        with mock.patch.object(self.listener, "catch_up", fetches), \
+                mock.patch.object(self.store.reads, "leave") as left:
+            self.write(OWNER, "Suggest reply")
+        self.assertEqual((fetched, self.asks.asked, self.rows()), ([1], [], []))
+        self.assertEqual(self.last(OWNER).text, meeting.CLOSED)
+        left.assert_not_called()        # the person's list of what was read has no line of it
+
     def test_a_question_goes_on_while_somebody_else_is_there(self):
         self.open(ADMIN)
         self.write(ADMIN, "End")
