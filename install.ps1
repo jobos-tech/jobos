@@ -218,10 +218,14 @@
                     --scope user --silent --accept-package-agreements --accept-source-agreements
                 $signed = Find-Signed $python
             }
-            if (-not $signed) {
-                throw "JobOS needs the Python $python of python.org here, and winget did not " +
-                    "bring it. Get it from https://www.python.org/downloads/windows/ and run the " +
-                    "install line again"
+            if (-not $signed) {     # the page is that of the last one with an installer
+                $page = "https://www.python.org/downloads/release/python-31317/"
+                $said = "JobOS needs the Python $python of python.org here, and winget"
+                if ($winget) { throw "$said did not bring it. Install it from $page and run the " +
+                    "install line again" }
+                throw "$said, which would bring it, is not there. A new Windows gets winget some " +
+                    "minutes after the first login, so wait and run the install line again. Or " +
+                    "install that Python from $page first"
             }
             $python = $signed
         }

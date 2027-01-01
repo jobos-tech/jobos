@@ -1870,13 +1870,17 @@ class SmartAppControl(PowerShellStage):
                 self.assertNotIn(BRINGS, out)
 
     def test_without_that_python_it_stops_before_anything_of_jobos_is_there(self):
+        """A Windows on which somebody has just logged in for the first time has no winget yet."""
         self.on()
-        said = (f"JobOS needs the Python {PYTHON} of python.org here, and winget did not bring it. "
-                "Get it from https://www.python.org/downloads/windows/ and run the install line "
-                "again")
-        self.assertStopped(self.run_script(), said, ASKED)
+        page = "https://www.python.org/downloads/release/python-31317/"
+        said = f"JobOS needs the Python {PYTHON} of python.org here, and winget"
+        self.assertStopped(
+            self.run_script(), f"{said}, which would bring it, is not there. A new Windows gets "
+            "winget some minutes after the first login, so wait and run the install line again. Or "
+            f"install that Python from {page} first", ASKED)
         self.stand_in("winget", self.bin)
-        self.assertStopped(self.run_script(), said, ASKED + [WINGET])
+        self.assertStopped(self.run_script(), f"{said} did not bring it. Install it from {page} "
+                                              "and run the install line again", ASKED + [WINGET])
         self.assertEqual(list(self.tools.iterdir()), [])
 
     def test_a_jobos_that_answers_is_brought_up_to_date_as_it_is(self):
