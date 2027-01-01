@@ -16,6 +16,7 @@ from jobos.server.building import BuildError, Made
 from jobos.server.downloads import Downloads
 from tests import care_records_case, test_care_records_commands
 from tests.care_records_case import NOW, P, T0, WAIT, Doing
+from tests.test_downloads_building import until
 
 
 class Builds:
@@ -103,6 +104,7 @@ class Deleting(Builds, care_records_case.Case):
         build = Doing(self.downloads.build, self.stop)
         self.assertTrue(begun.wait(WAIT))
         deletes = Doing(delete, T0 + 10, T0 + P + 20)
+        until(lambda: first not in self.states(), "the first one is still there")
         self.assertTrue(deletes.waits(), "the build can still write")
         self.assertEqual(self.states(), {
             others: "ready", later: "ready", built: "removing", waits: "removing",
