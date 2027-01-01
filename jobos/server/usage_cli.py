@@ -70,8 +70,9 @@ def _usage(args: argparse.Namespace) -> int:
         # A look takes in a bounded number of lines, and here none is to wait.
         while store.usage.take(dirs.state):
             pass
+        agent = agent_state.told(dirs, job)
         answer = store.usage.asked(job, [*(first for _, first, _ in bars), bars[-1][2]],
-                                   dirs.state)
+                                   dirs.state, None if args.json else agent.get("models"))
     finally:
         store.close()
     if args.json:
@@ -83,7 +84,7 @@ def _usage(args: argparse.Namespace) -> int:
         nothing = (f"Nothing has been counted for {job} yet. JobOS counts what the job's agent "
                    "asks of a model in Hermes, from the next start of Hermes after: "
                    + hermes.in_a_row(hermes.gives(dirs, job)))
-        if agent_state.told(dirs, job)["has"] == agent_state.HERMES:
+        if agent["has"] == agent_state.HERMES:
             nothing = (f"Nothing was asked of a model through the agent of {job} yet. JobOS counts "
                        "what it asks, from the next start of Hermes after it was given the job.")
         # What is told of all jobs can be why there is nothing of this one.
@@ -213,7 +214,7 @@ def _sentences(answer: dict, by: clock.Clock) -> list[str]:
     if last:
         number = last["number"]
         where = (f"in {names[last['what']]} on {by.written(last['at'], '%Y-%m-%d at %H:%M')}: "
-                 f"{last['said']}.")
+                 f"{last['said']}." + (f" {last['then']}" if "then" in last else ""))
         # `failed` counts the side requests as well, whose number stands in a sentence above.
         lost = (f"Of the other requests, {number:,}" if total["failed"] > number else
                 "1 request" if number == 1 else f"{number:,} requests")

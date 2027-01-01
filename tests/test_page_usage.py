@@ -24,7 +24,7 @@ from datetime import datetime
 from unittest import mock
 
 from jobos import paths
-from jobos.server import usage, usage_cli
+from jobos.server import agent_state, usage, usage_cli
 from tests.clock_case import NOBODYS_ZONE, signed
 from tests.test_page2_sight import Sized
 from tests.test_page_browser import chrome
@@ -512,6 +512,41 @@ class Words(InUsage):
             f"job's sums. The last was on {self.day(self.UNTOLD)}.",
             f"At least 12 requests were not counted, the last on {self.day(self.DROPPED)}: the "
             "server was stopped and too many waited, or the disk took no more."])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class WithoutItsModel(InUsage):
+    """The model that is set for the scheduled jobs of the agent is not there."""
+
+    LOST = at("2026-03-14 22:01")
+    MOMENTS = (LOST,)
+    HAS = (failed("2026-03-14 22:01", "model", what="meetings", model="gpt-6-moon"),)
+    AGENT = {"has": "hermes", "daily": {"stands": "none", "does": "", "at": None}, "models": {
+        "gpt-6-moon": ("Hermes's scheduled jobs have a model of their own: `hermes config get "
+                       "cron.model` shows which, and `hermes config unset cron.model` has them use "
+                       "the agent's own.")}}
+
+    STEPS = """
+    seen.told = usage();
+    seen.commands = sees(byId("view-usage"), ".hint code");
+    """
+
+    @classmethod
+    def load(cls):
+        cls.service.agent = lambda job: cls.AGENT
+        super().load()
+
+    def test_the_view_says_what_changes_it_as_the_command_does(self):
+        [[_, _, says]] = self.seen["told"]["used"]
+        self.assertEqual(says[-1], (
+            f"1 request got no answer. It was in the records of meetings on "
+            f"{self.timed(self.LOST)}: the provider does not have this model. "
+            + self.AGENT["models"]["gpt-6-moon"].replace("`", "")))
+        self.assertEqual(self.seen["commands"],
+                         ["hermes config get cron.model", "hermes config unset cron.model"])
+        with mock.patch.object(agent_state, "told", return_value=self.AGENT):
+            [line] = [line for line in self.printed("acme") if "got no answer" in line]
+        self.assertEqual(self.as_the_page(line).replace("`", ""), says[-1])
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")

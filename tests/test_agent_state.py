@@ -349,8 +349,7 @@ class Failed(Ran):
     MOON = ("RuntimeError: HTTP 404: The model `gpt-6-moon` does not exist or you do not have "
             "access to it.")
     STATUS = "`jobos hermes status` says "
-    OWN = ("Hermes's scheduled jobs use the agent's own model, and `hermes model` chooses another "
-           "one.")
+    OWN = "It is the agent's own model, and `hermes model` chooses another one."
     SET = ("Hermes's scheduled jobs have a model of their own: `hermes config get cron.model` "
            "shows which, and `hermes config unset cron.model` has them use the agent's own.")
 
@@ -441,6 +440,19 @@ class Failed(Ran):
                 told = self.told(self.failed())
                 self.assertEqual((told["because"], told["then"]), (
                     f"the provider does not have the model {name}", then))
+
+    def test_the_models_that_are_set_each_with_what_changes_it(self):
+        """A request that got no answer is told by the name of its model."""
+        self.has()
+        for models, found in (
+                ({"cron": "  model: gpt-6-moon\n"},
+                 {"gpt-6-moon": self.SET, "gpt-6-luna": self.OWN}),
+                ({}, {"gpt-6-luna": self.OWN}), ({"own": ""}, {}),
+                ({"cron": "  model: gpt-6-luna\n"}, {"gpt-6-luna": self.SET}),
+                ({"cron": "  model: 'a `model`'\n"}, {"gpt-6-luna": self.OWN})):
+            with self.subTest(models=models):
+                self.models(**models)
+                self.assertEqual(self.stands()["models"], found)
 
     def test_a_name_of_another_form_or_none_is_left_out(self):
         for models in ({"cron": "  model: 'a `model`'\n"}, {"cron": f"  model: {'m' * 121}\n"},

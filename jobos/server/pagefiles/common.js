@@ -156,12 +156,13 @@ export function joined(holder, parts) {
 }
 
 /* An element of the page's own words with what is quoted among them: a word of the page
-   is given as text, and what a computer or a person wrote as `{ quoted: text }`. */
+   is given as text, what a computer or a person wrote as `{ quoted: text }`, and a command as
+   `{ command: text }`. */
 export function worded(tag, className, parts) {
   const element = make(tag, className);
   parts.forEach(function (part) {
-    element.appendChild(typeof part === "string"
-      ? document.createTextNode(part) : quoted("", part.quoted));
+    element.appendChild(typeof part === "string" ? document.createTextNode(part)
+      : part.command ? make("code", "", part.command) : quoted("", part.quoted));
   });
   return element;
 }

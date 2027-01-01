@@ -209,6 +209,28 @@ class Answering(Records):
         self.assertEqual((answer["all"]["failed"], self.of("chats")["failed"]), (4, 3))
         self.assertEqual(self.asked(D0, D1)["all"]["failure"], None)
 
+    def test_a_model_that_is_not_there_is_told_with_what_changes_it(self):
+        """Where the agent is still set to it. Of a name that is set no more nobody knows here who
+        had set it."""
+        def lost(at, model, what="meetings", ended="model"):
+            return line(at=at, what=what, model=model, ended=ended, **NOTHING)
+
+        def told(*first):
+            """The last failure of all and that of each word, by what is said to change it."""
+            answer = self.store.usage.asked("acme", [*first, D1, D2], self.state,
+                                            {"moon-1": "`change` it.", "luna-1": "`choose` one."})
+            return [answer["all"]["failure"].get("then"), {
+                entry["what"]: entry["failure"].get("then")
+                for entry in answer["what"] if entry["failure"]}]
+
+        self.took(lost(D0 + 5, "moon-1", ended="limit"), lost(D0 + 6, "luna-1", "chats"),
+                  lost(D1 + 10, "gone-1", "daily_pass"), lost(D1 + 20, "moon-1"))
+        self.assertEqual(told(), ["`change` it.", {"daily_pass": None, "meetings": "`change` it."}])
+        self.assertEqual(told(D0)[1]["chats"], "`choose` one.")
+        self.took(lost(D1 + 30, "moon-1", ended="limit"))
+        self.assertEqual(told(), [None, {"daily_pass": None, "meetings": None}])
+        self.assertNotIn("then", str(self.asked()))
+
     def test_a_side_request_that_got_no_answer_is_told_by_its_name_and_is_no_failure(self):
         """`failure` is about the requests of the chats and of the runs themselves, and `failed`
         counts both kinds."""

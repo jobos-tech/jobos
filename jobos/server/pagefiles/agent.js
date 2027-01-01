@@ -2,7 +2,7 @@
    (`jobos/server/agent_state.py`): when it comes, or what hinders it and the command that changes
    that. The switch of a job alone does not tell whether anything comes. */
 
-import { make } from "./common.js";
+import { make, worded } from "./common.js";
 import { ago, dayOf, minute, when } from "./clock.js";
 
 /* Why no pass comes from a Hermes agent, by the word of the server. The command stands behind. */
@@ -25,14 +25,20 @@ export function gives(agent, does, yours) {
     command] : [yours, command];
 }
 
+/* A sentence of the server in which each command stands between two backticks, as its parts for
+   `worded`. */
+export function commands(sentence) {
+  return sentence.split("\x60").map(function (words, index) {
+    return index % 2 ? { command: words } : words;
+  });
+}
+
 /* That the last run of something failed, when and why, and what changes that, as the parts of what
-   is said. It begins with `which` run that was. The server has each command between backticks. */
+   is said. It begins with `which` run that was. */
 export function failed(which, { at, because, then }) {
-  return [which + " failed " + (dayOf(at) === dayOf() ? "at " + minute(at) : "on " + when(at)) +
-    (because ? ", because " + because : "") + ". "].concat(
-    then.split("\x60").map(function (words, index) {
-      return index % 2 ? make("code", "", words) : words;
-    }));
+  return Array.from(worded("p", "", [which + " failed " + (dayOf(at) === dayOf()
+    ? "at " + minute(at) : "on " + when(at)) + (because ? ", because " + because : "") +
+    ". "].concat(commands(then))).childNodes);
 }
 
 /* A sentence that begins with `pass`, words that end with the daily pass, as its parts. It goes on

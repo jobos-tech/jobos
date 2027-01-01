@@ -360,13 +360,14 @@ def _listed(models: dict) -> list[dict]:
                 models.items(), key=lambda found: (-_amount(found[1]), found[0]))]
 
 
-def _failure(found: list[tuple]) -> dict | None:
+def _failure(found: list[tuple], set_now: dict[str, str]) -> dict | None:
     """The last of the requests `found`, which got no answer, as the answer names it, and how many
-    they are. Each is its moment, its identifier and the word for how it ended."""
+    they are. Each is its moment, its identifier, the word for how it ended and its model."""
     if not found:
         return None
-    at, _, ended = max(found)
-    return {"at": at, "ended": ended, "said": ENDED.get(ended) or ENDED["error"],
+    at, _, ended, model = max(found)
+    then = {"then": set_now[model]} if ended == "model" and model in set_now else {}
+    return {"at": at, "ended": ended, "said": ENDED.get(ended) or ENDED["error"], **then,
             "number": len(found)}
 
 
@@ -399,8 +400,9 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
     edges = edges_of(parse_qs(query, keep_blank_values=True).get("edges", [""])[0])
     if service.state is not None:
         service.store.usage.take(service.state)
-    return 200, {**service.store.usage.asked(job, edges, service.state),
-                 **agent_state.beside(handler, job)}
+    beside = agent_state.beside(handler, job)
+    set_now = beside.get("agent", {}).get("models")
+    return 200, {**service.store.usage.asked(job, edges, service.state, set_now), **beside}
 
 
 class Usage:
@@ -497,12 +499,14 @@ class Usage:
                     found.append(dict(zip(KEYS, _row(data, name[:32], jobs, self.clock()))))
         return found
 
-    def asked(self, job: str, edges: list[int], state: Path | str | None) -> dict:
+    def asked(self, job: str, edges: list[int], state: Path | str | None,
+              set_now: dict[str, str] | None = None) -> dict:
         """What the models of a job's agent took between the moments `edges`, which are 2 or
         more whole seconds since 1970, each later than the one before. Two neighbors are one
         bar, which holds the moments from the first up to and not including the second, and the
         period is all bars together. `state` is the server's state directory, or None where
-        nobody knows it. Whether there is such a job is for the caller to know.
+        nobody knows it. `set_now` has the models that are set for the agent, as
+        `agent_state.told` gives them. Whether there is such a job is for the caller to know.
 
         `since`         when the oldest request of the job was, None before the first
         `waiting`       how many lines of the directory are not taken in yet, of all jobs
@@ -534,9 +538,11 @@ class Usage:
         `failure` is about the other requests of the period, the ones of the chats and of the runs
         themselves: `number`, how many of them got no answer, and of the last such one, also where
         later ones got theirs, `at`, `ended`, `said` in words and, for all together, `what`. It is
-        None where each of them was answered, whatever became of the side requests.
+        None where each of them was answered, whatever became of the side requests. Where the
+        provider did not have its model, and the agent is still set to that one, `then` is the
+        sentence that `set_now` has for it. Of another one nobody knows here who had set it.
         """
-        edges = list(edges)
+        edges, set_now = list(edges), set_now or {}
         with self._lock:
             rows = self._connection.execute(
                 "SELECT id, at, what, task, provider, model, ended, new, cached, written, output, "
@@ -586,7 +592,7 @@ class Usage:
             else:
                 cell["failed"] += 1
                 if not task:
-                    failures.setdefault(what, []).append((at, identifier, ended))
+                    failures.setdefault(what, []).append((at, identifier, ended, model))
             if task:
                 named = tasks.setdefault((what, task), {"requests": 0, "failed": 0})
                 named["requests"] += 1
@@ -613,12 +619,12 @@ class Usage:
                             key=lambda found: (-found[1]["requests"], found[0]))
             entries.append({"what": word, "name": name, "does": does, **sums,
                             "tasks": dict(beside), "last": lasts.get(word),
-                            "failure": _failure(failures.get(word, [])),
+                            "failure": _failure(failures.get(word, []), set_now),
                             "models": _listed(its_models)})
             if word == "autopilot":
                 entries[-1]["worked"] = [{"task": task, **sums} for task, sums in sorted(
                     worked.items(), key=lambda found: (-_amount(found[1]), found[0]))]
-        failure = _failure(sum(failures.values(), []))
+        failure = _failure(sum(failures.values(), []), set_now)
         if failure:
             failure = {"what": max(failures, key=lambda word: max(failures[word])), **failure}
         directory = None if state is None else Path(state) / DIRECTORY

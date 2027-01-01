@@ -16,6 +16,7 @@
    These are tokens and no money. No provider tells JobOS what a request takes from a plan, so
    nothing here says it. */
 
+import { commands } from "./agent.js";
 import { byId, commanded, drawn, empty, joined, lines, make, ordered, put, quoted,
          sentence } from "./common.js";
 import { barDay, dayOf, hour, hours, longDay, minute, moved, nearDay, span,
@@ -343,13 +344,14 @@ function worked(found) {
     (found.length > WORKED ? ", and " + number(found.length - WORKED) + " more" : "") + "."];
 }
 
-/* The other requests that got no answer. `failed` counts the side requests as well, whose number
-   stands in the sentence before. */
+/* The other requests that got no answer, and where the server knows it what changes that. `failed`
+   counts the side requests as well, whose number stands in the sentence before. */
 function unanswered(entry) {
   const count = entry.failure.number;
   return [(entry.failed > count ? "Of the other requests, " + number(count)
     : counted(count, "request")) + " got no answer. " + (count === 1 ? "It" : "The last") +
-    " was in ", within(entry), " on " + timed(entry.failure.at) + ": " + entry.failure.said + "."];
+    " was in ", within(entry), " on " + timed(entry.failure.at) + ": " + entry.failure.said + "."
+  ].concat(entry.failure.then ? commands(" " + entry.failure.then) : []);
 }
 
 /* What is said under the name of a part that has requests in the period. */

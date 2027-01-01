@@ -230,6 +230,15 @@ class WhatItPrints(Command):
             self.assertIn("jobos hermes install globex", self.printed("globex"),
                           "no other agent leaves a line for its requests")
 
+    def test_a_model_that_is_not_there_is_told_with_what_changes_it(self):
+        self.took(line(what="meetings", model="moon-1", ended="model", **NOTHING))
+        says = "the provider does not have this model."
+        self.assertIn(f": {says}\n", self.printed("acme"))
+        with mock.patch.object(agent_state, "told", return_value={
+                "has": agent_state.HERMES, "models": {"moon-1": "`do this` changes it."}}):
+            self.assertIn(f": {says} `do this` changes it.\n", self.printed("acme"))
+            self.assertNotIn("do this", self.printed("acme", "--json"))
+
     def test_what_is_told_of_all_jobs_stands_under_the_sentence_that_nothing_was_counted(self):
         """Either can be why the job has no request. They name a day, so the line that says whose
         clock it is follows them, and the sentence stands alone where neither is there."""

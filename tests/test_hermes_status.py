@@ -346,6 +346,8 @@ class DoesNotWork(Status):
                  " failed: RuntimeError: HTTP 500: " + "ab " * 58
                  + "… `hermes cron runs {id}` says more."),
                 ({"last_status": "ok", "last_delivery_error": "Chat not found."},
+                 " was done, and its message did not arrive: Chat not found." + other),
+                ({"last_status": "delivery_failed", "last_delivery_error": "Chat not found."},
                  " was done, and its message did not arrive: Chat not found." + other)):
             with self.subTest(ended=ended):
                 self.jobs(EVENING | ended, MEETING)
@@ -365,6 +367,42 @@ class DoesNotWork(Status):
         # One that has not run yet hides no failure.
         self.jobs(EVENING, MEETING | ended, {**MEETING, "last_run_at": None, "last_status": None})
         self.assertIn("did not arrive: Chat not found.", self.status(code=1)[3])
+
+    def test_a_model_that_is_not_there_and_where_hermes_has_its_name_from(self):
+        """In the place of Hermes's own command, which says the same words once more."""
+        error = ("RuntimeError: HTTP 404: The model `gpt-6-moon` does not exist or you do not have "
+                 "access to it.")
+        lacks = {"last_status": "error", "last_error": error,
+                 "last_run_at": "2026-03-14T18:30:00+00:00"}
+        of_jobs = ("Hermes's scheduled jobs have a model of their own: `hermes config get "
+                   "cron.model` shows which, and `hermes config unset cron.model` has them use the "
+                   "agent's own.")
+        own = "It is the agent's own model, and `hermes model` chooses another one."
+        for profile in ("", "acme-agent"):
+            named = ["--profile", profile] if profile else []
+            self.install("--evening", "18:30", "--deliver", "telegram", *named)
+            home = self.root / "profiles" / profile if profile else self.root
+            self.looks(home)
+            self.jobs(EVENING | lacks, MEETING | lacks, home=home)
+            for settings, says in (("cron:\n  model: gpt-6-moon\n", of_jobs),
+                                   ("model:\n  default: gpt-6-moon\n", own)):
+                with self.subTest(profile=profile, settings=settings):
+                    (home / "config.yaml").write_text(settings, encoding="utf-8")
+                    os.utime(home / "config.yaml", (1773500000,) * 2)
+                    says = says.replace("`hermes ", f"`hermes -p {profile} " if profile else
+                                        "`hermes ")
+                    found = self.status(*named, code=1)
+                    self.assertIn(f"The last daily pass failed: {error} {says}", found)
+                    self.assertIn("The last run for a record (\"Meeting of 10:30 to 10:58\") "
+                                  f"failed: {error} {says}", found)
+            # After a change nobody knows from where the name was, and nothing is wrong by itself.
+            os.utime(home / "config.yaml")
+            self.assertIn(f"The last daily pass failed: {error} The settings or the accounts of "
+                          "this agent were changed since, and the next run goes by them.",
+                          self.status(*named))
+            # The agent with a name can have its account from the one without.
+            os.utime(home / "config.yaml", (1773500000,) * 2)
+            self.jobs(EVENING, home=home)
 
     def test_a_run_that_did_not_begin_for_want_of_an_account(self):
         """JobOS's own command comes first, and then what Hermes says, up to the end of a word."""

@@ -67,7 +67,10 @@ def told(dirs: paths.Dirs, job: str) -> dict:
 
     Where no Hermes agent has the job, `does` gives it to one. With `makes` that is an agent of its
     own, which this command makes first: the one that `hermes` uses when none is named works for
-    another job then, and is left there."""
+    another job then, and is left there.
+
+    Of a Hermes agent `models` has the names of the models that are set for it, each with a sentence
+    on where that is and with the command that changes it (`_models`)."""
     from jobos import accounts, connect, hermes     # which import the server's modules
 
     agent = next((one for one in reversed(hermes.known_agents(dirs)) if one["job"] == job), None)
@@ -114,7 +117,8 @@ def told(dirs: paths.Dirs, job: str) -> dict:
     of_day = daily()
     comes_again = of_day["stands"] in (COMES, FAILED)
     return {"has": HERMES, "meetings": meetings(),
-            "daily": {**of_day, "at": _next(pass_) if comes_again else None}}
+            "daily": {**of_day, "at": _next(pass_) if comes_again else None},
+            "models": {name: says for name, says in reversed(_models(home, profile)) if name}}
 
 
 def _so(stands: str, does: str = "") -> dict:
@@ -139,35 +143,48 @@ def _failed(home: Path, profile: str | None, job: dict) -> dict | None:
     because = usage.ENDED[how] if how != "error" else ""
     then = f"`{accounts._command('status', profile)}` says {'more' if because else 'why'}."
     if how == "model":
-        name, then = _model(home, profile, job)
+        name, then = model(home, profile, job)
         because = f"the provider does not have the model {name}" if name else because
     return {"at": following.ran_at(job), "because": because, "then": then}
 
 
-def _model(home: Path, profile: str | None, job: dict) -> tuple[str, str]:
-    """The model that the runs of a job ask for, empty where no name of that form is set, and a
-    sentence on where Hermes has it from, with the command that changes it. Hermes takes the one of
-    the job itself, then the one that is set for all scheduled jobs, then the agent's own."""
+def model(home: Path, profile: str | None, job: dict) -> tuple[str, str]:
+    """The model that the runs of a scheduled job ask for, and a sentence on where Hermes has its
+    name from, with the command that changes it (`_models`). One that the job itself has goes before
+    those that are set for the agent."""
     from jobos.hermes import by_hand        # as above
 
-    for_jobs = {key: value for key in ("model", "model_provider")
-                if (value := _under(home, "cron").get(key))}
-    own = _under(home, "model")
-    found = (job.get("model") or for_jobs.get("model") or own.get("default") or own.get("model")
-             or own.get("name") or _under(home).get("model"))
-    name = found if isinstance(found, str) and _MODEL.fullmatch(found) else ""
-    if job.get("model"):
+    if own := job.get("model"):
         edit = by_hand(profile, f"cron edit {job.get('id')} --model NAME")
-        return name, f"This job has a model of its own, and `{edit}` gives it another one."
-    if for_jobs:
-        first, *more = [by_hand(profile, f"config unset cron.{key}") for key in for_jobs]
-        which = next(iter(for_jobs))
-        return name, (
-            f"Hermes's scheduled jobs have a {which.replace('_', ' ')} of their own: "
-            f"`{by_hand(profile, f'config get cron.{which}')}` shows which, and `{first}`"
-            + "".join(f", with `{one}`," for one in more) + " has them use the agent's own.")
-    return name, (f"Hermes's scheduled jobs use the agent's own model, and "
-                  f"`{by_hand(profile, 'model')}` chooses another one.")
+        return _named(own), f"This job has a model of its own, and `{edit}` gives it another one."
+    return _models(home, profile)[0]
+
+
+def _models(home: Path, profile: str | None) -> list[tuple[str, str]]:
+    """The models that are set for an agent, each with a sentence on where that is and with the
+    command that changes it: the one for its scheduled jobs, where they have one of their own, and
+    behind it the agent's. The name is empty where none of that form is set."""
+    from jobos.hermes import by_hand        # as above
+
+    def does(words: str) -> str:
+        return f"`{by_hand(profile, words)}`"
+
+    own, for_jobs = _under(home, "model"), _under(home, "cron")
+    name = _named(own.get("default") or own.get("model") or own.get("name")
+                  or _under(home).get("model"))
+    found = [(name, f"It is the agent's own model, and {does('model')} chooses another one.")]
+    if held := [key for key in ("model", "model_provider") if for_jobs.get(key)]:
+        unset = ", with ".join(does(f"config unset cron.{key}") for key in held)
+        found.insert(0, (
+            _named(for_jobs["model"]) if "model" in held else name,
+            f"Hermes's scheduled jobs have a {held[0].replace('_', ' ')} of their own: "
+            f"{does(f'config get cron.{held[0]}')} shows which, and {unset}"
+            f"{',' if held[1:] else ''} has them use the agent's own."))
+    return found
+
+
+def _named(value: object) -> str:
+    return value if isinstance(value, str) and _MODEL.fullmatch(value) else ""
 
 
 def hinders(agent: dict) -> str:

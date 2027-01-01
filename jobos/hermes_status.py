@@ -25,7 +25,7 @@ from jobos import (
     accounts, autostart, hermes, hermes_plugin, hermes_records, hermes_replies, paths)
 from jobos.hermes import HermesFailed, by_hand
 from jobos.hermes_plugin import clock, evening, following, replies, tasks, tools
-from jobos.server import looks, run
+from jobos.server import agent_state, asking, looks, run
 from jobos.server.store import Store, StoreError
 
 FORM = "%Y-%m-%d %H:%M"
@@ -341,7 +341,14 @@ class Agent:
         elif blocked:
             self.fails(f"{what} was not begun by Hermes: {error} "
                        f"{other if 'deliver' in error else runs}")
-        elif job.get("last_status") not in (None, "ok"):
-            self.fails(f"{what} failed: {error} {runs}")
+        elif job.get("last_status") not in (None, "ok", "delivery_failed"):
+            if asking.ended(str(job.get("last_error"))) != "model":
+                self.fails(f"{what} failed: {error} {runs}")
+            elif following.changed(self.home, job):
+                self.holds(f"{what} failed: {error} The settings or the accounts of this agent "
+                           "were changed since, and the next run goes by them.")
+            else:
+                self.fails(f"{what} failed: {error} "
+                           + agent_state.model(self.home, self.profile, job)[1])
         elif undelivered:
             self.fails(f"{what} was done, and its message did not arrive: {undelivered} {other}")
