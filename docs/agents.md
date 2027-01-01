@@ -451,12 +451,14 @@ The record of a meeting names the words of the transcript that the agent read in
 chat that has not read the transcript writes no record, and the agent is told to read it first.
 Where those words have changed between the reading and the writing, because a part of the meeting
 was deleted or a part of its sound arrived late, the server refuses the record and nothing is
-written. A meeting that may still be going on gets its record from the run that Hermes starts for it
-and from nobody else ([The record of each meeting](#the-record-of-each-meeting)). In a chat such a
-record would lack the rest, and an agent that read a meeting while more of its words were to come
-has to read it again first. If the agent writes none then, the next daily pass does. Where the words
-of a meeting that is over have changed since the first part of a long transcript was read, no later
-part is given: the agent is told to read it again from part 1.
+written. Right after a call the agent writes its record when you ask for it, as soon as all of its
+words are there, mostly within minutes. Before that, and while a meeting may still be going on, only
+the run that Hermes starts for it writes one ([The record of each
+meeting](#the-record-of-each-meeting)). In a chat such a record would lack the rest. So the agent is
+told when to try again, and if it has read the words so far, it has to read the meeting again first.
+If it writes none then, the next daily pass does. Where the words of a meeting that is over have
+changed since the first part of a long transcript was read, no later part is given: the agent is told
+to read it again from part 1.
 
 `jobos_work` says what the days went to, and `jobos_name_work` gives time that has no name to pieces
 of work ([Having your agent name it](work.md#having-your-agent-name-it)). The lengths and the times

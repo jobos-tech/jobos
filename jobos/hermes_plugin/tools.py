@@ -1452,7 +1452,7 @@ def transcript(settings: dict, args: dict) -> dict:
     last = max([meeting["end"], *(turn["start"] for turn in found["turns"])])
     now_read(settings, server.job, "meeting", meeting["id"],
              Reading(meeting.get("wording"), meeting["input"], meeting["start"], last, clock,
-                     bool(so_far)))
+                     bool(so_far) and not _is_told_whole(meeting, missing)))
     note = (f"Part {part} of {len(cut)}. `me` is the person at the recorded computer, `them` "
             "the others in the meeting.")
     if part < len(cut):

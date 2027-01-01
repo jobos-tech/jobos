@@ -226,7 +226,10 @@ UNREAD = ("The transcript of this meeting was not read in this chat, so no recor
           "written. jobos_transcript gives it.")
 SO_FAR = ("You have read this meeting while more of its words were to come. Read its transcript "
           "again from part 1, and write the record from that.")
-GOES_ON = "This meeting may still be going on, so no record of it was written."
+GOES_ON = ("This meeting may still be going on, so no record of it was written. Ask again a "
+           "quarter of an hour after it has ended.")
+TO_COME = ("The last call of this meeting has ended, and some of its words are still to come. So "
+           "no record of it was written. Ask again in a few minutes.")
 CHANGED = "The words of this meeting have changed since they were read. Nothing was written."
 """Why a meeting gets no record. The skill of a run that writes the record of one meeting names the
 last of these, so its words stay."""
@@ -267,12 +270,17 @@ def remember(settings: dict, args: dict) -> dict:
                 # Says why, where it can have none now.
                 tools.transcribed(server, identifier, handed_on=False)
             except No as no:
-                # The server says so of a meeting that goes on and of one that is over and waits for
-                # its words. It tells them apart for one who asks for the words so far.
-                if no.more.get("transcript") == "waiting" and tools.transcribed(
-                        server, identifier, so_far=True, handed_on=False)["meeting"].get("so_far"):
-                    raise No(GOES_ON) from None
-                raise
+                # The server says so of a meeting that goes on, of one whose last call has ended and
+                # of one that is over and waits for its words. It tells them apart for one who asks
+                # for the words so far.
+                if no.more.get("transcript") != "waiting":
+                    raise
+                found = tools.transcribed(server, identifier, so_far=True, handed_on=False)
+                if not found["meeting"].get("so_far"):
+                    raise
+                if not tools._is_told_whole(found["meeting"], found.get("missing") or []):
+                    raise No(TO_COME if found["meeting"].get("hung_up") is not None
+                             else GOES_ON) from None
             raise No(UNREAD if read is None else SO_FAR)
         note |= {"meeting": identifier, "input": read.input}
         if read.wording:        # which a server that knows no such key does not say

@@ -30,7 +30,12 @@ ANOTHER = " If another call follows soon, it becomes a part of this meeting."
 MADE = "this stretch is being made into words"
 NOT_YET = ("The transcript of this meeting is not made yet. The JobOS server makes it; ask again "
            "in a few minutes.")
-NO_RECORD = "This meeting may still be going on, so no record of it was written."
+NO_RECORD = ("This meeting may still be going on, so no record of it was written. Ask again a "
+             "quarter of an hour after it has ended.")
+TO_COME = ("The last call of this meeting has ended, and some of its words are still to come. So "
+           "no record of it was written. Ask again in a few minutes.")
+UNREAD = ("The transcript of this meeting was not read in this chat, so no record of it was "
+          "written. jobos_transcript gives it.")
 AGAIN = ("You have read this meeting while more of its words were to come. Read its transcript "
          "again from part 1, and write the record from that.")
 
@@ -74,6 +79,11 @@ class SoFar(OfAMeeting):
 
     def call(self, **args):
         return self.tool("jobos_transcript", meeting=self.meeting()["id"], **args)
+
+    def reports(self, since, ended, client=None):
+        """The computer tells of its last call, in seconds after 10:30."""
+        self.service.status(client or self.client, {"call": {
+            "since": BEGAN + since, "ended": ended and BEGAN + ended}})
 
     def listed(self):
         [meeting] = self.tool("jobos_meetings", day=DAY)["meetings"]
@@ -227,11 +237,6 @@ class InTheWords(SoFar):
 class TheCallHasEnded(SoFar):
     """The mark of a meeting that may still be going on stays for some minutes after a call. A run
     that writes the record then is not to take the call for one that goes on."""
-
-    def reports(self, since, ended, client=None):
-        """The computer tells of its last call, in seconds after 10:30."""
-        self.service.status(client or self.client, {"call": {
-            "since": BEGAN + since, "ended": ended and BEGAN + ended}})
 
     def remark(self, **args):
         """What the note says before it counts the parts."""
@@ -449,6 +454,16 @@ class InTheRecord(SoFar):
         self.call()
         self.refused(NOT_YET, transcript="waiting")
 
+    def test_what_else_stands_in_the_way_is_said_first(self):
+        """Without a recognizer no more words come, whether the meeting goes on or not."""
+        self.heard_up_to(5)
+        self.lacks = "No recognizer is installed."
+        for read in (False, True):
+            if read:
+                self.call()
+            self.assertEqual(self.remember().get("transcript"), "unavailable")
+            self.assertIn(self.lacks, self.remember()["error"])
+
     def test_nobody_writes_a_record_from_the_words_that_were_there_so_far(self):
         """Although all of them are there by now, and also where no more sound has come."""
         self.heard_up_to(4)
@@ -488,6 +503,68 @@ class InTheRecord(SoFar):
         self.assertEqual(add()["added"], 1)
 
 
+class RightAfterTheCall(SoFar):
+    """A person asks for the record once they have hung up. The mark stays for some minutes more,
+    but the computer has told that the last call ended."""
+
+    def setUp(self):
+        super().setUp()
+        self.heard_up_to(5)
+        self.reports(20, 23 * 60)
+
+    def says(self, sentence):
+        self.assertEqual(self.remember(), {"error": sentence})
+        self.assertEqual(self.store.notes.listed("acme")[0], [])
+
+    def test_the_record_is_written_from_all_of_its_words(self):
+        self.assertTrue(self.call()["so_far"])
+        self.assertNotIn("error", self.remember())
+        told = self.listed()
+        self.assertEqual((told["so_far"], told["record"], told.get("call_ended")),
+                         (True, "current", True))
+
+    def test_also_of_a_call_in_which_nothing_was_made_out(self):
+        for number in range(5):
+            self.say(number)
+        self.assertIn(NOTHING, self.call()["note"])
+        self.assertNotIn("error", self.remember())
+
+    def test_who_has_not_read_it_is_told_to(self):
+        """And not that it may still be going on, after which an agent gives up."""
+        self.says(UNREAD)
+
+    def test_while_some_of_its_words_are_to_come_that_is_said(self):
+        self.reports(20, 27 * 60)
+        for read in (False, True):
+            with self.subTest(read=read):
+                if read:
+                    self.call()
+                self.says(TO_COME)
+        self.say(5, turn(10, 12, "the last words"))
+        self.says(AGAIN)
+        self.assertIn("the last words", self.call()["text"])
+        self.assertNotIn("error", self.remember())
+
+    def test_what_was_said_after_the_reading_makes_the_record_an_older_one(self):
+        """The record has all of the call, and what came behind it can be anything."""
+        self.call()
+        self.say(5, turn(10, 12, "and now something else"))
+        self.assertNotIn("error", self.remember())
+        self.assertEqual(self.listed()["record"], "older")
+
+    def test_while_the_next_call_goes_on_the_one_that_was_read_has_its_record(self):
+        """As the run has it that writes one by itself."""
+        self.call()
+        self.reports(24 * 60, None)
+        self.assertNotIn("error", self.remember())
+
+    def test_a_meeting_that_goes_on_again_has_none(self):
+        self.reports(24 * 60, None)
+        self.says(NO_RECORD)
+        self.call()
+        self.says(NO_RECORD)
+
+
 class TheDailyPass(unittest.TestCase):
     def step(self, number):
         said = " ".join(SKILL.read_text(encoding="utf-8").split())
@@ -516,7 +593,9 @@ class Declared(unittest.TestCase):
                 (schemas.TRANSCRIPT, "Of a meeting that may still be going on it gives the words "
                                      "so far"),
                 (schemas.REMEMBER, "A meeting gets a record once its transcript is ready and "
-                                   "jobos_meetings lists it without `so_far`.")):
+                                   "jobos_meetings lists it without `so_far`, and right after a "
+                                   "call as soon as jobos_transcript says that its last call ended "
+                                   "and that no more words of it are to come.")):
             with self.subTest(tool=schema["name"], words=words):
                 self.assertIn(words, schema["description"])
 

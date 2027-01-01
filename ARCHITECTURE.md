@@ -6139,10 +6139,13 @@ record would otherwise vouch for words that nobody has read.
 
 The plugin also notes where more words of a meeting were to come when it gave the transcript out.
 `jobos_remember` then does ask for the meeting, and once all of its words are there it has the model
-read them again: in a chat a record of the words so far would pass for one of the whole meeting. The
-run that writes the record of that very meeting is the exception ([The record of a meeting that
-comes by itself](#the-record-of-a-meeting-that-comes-by-itself)). The server takes no statement from
-such words while the meeting goes on, and once it is over only where no more words have come since.
+read them again: in a chat a record of the words so far would pass for one of the whole meeting. None
+are to come of a meeting whose computer has told that the last call ended, once that call was
+listened to (`tools._is_told_whole`). Its record is taken from any chat that has read it, although
+the meeting is marked as open for some minutes more. The run that writes the record of that very
+meeting does not wait for that ([The record of a meeting that comes by
+itself](#the-record-of-a-meeting-that-comes-by-itself)). The server takes no statement from the words
+so far while the meeting is open, and once it is over only where no more words have come since.
 
 The later parts of a transcript are held to the `wording` of what was read, and to its `input` only
 where the server is from before it said a `wording`: each recording that arrives makes the `input`
