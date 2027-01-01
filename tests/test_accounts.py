@@ -459,6 +459,17 @@ class SignIn(Signing):
             self.world.play(trial={"says": "Error: no answer", **trial})
             self.assertIn("got no answer on it: Error: no answer.", self.ends("chatgpt"))
 
+    def test_why_there_is_no_answer_is_what_hermes_wrote_of_it(self):
+        """What Hermes prints then ends with a line that gives no reason."""
+        self.world.play(trial={
+            "status": 2, "completed": False, "failure": "HTTP 401: Incorrect API key provided.",
+            "says": "ChatGPT rejected your sign-in, so the model can't be reached.\n\nProvider "
+                    "said: HTTP 401: Incorrect API key provided.\n\nYour request was not "
+                    "processed. Send it again if you still want me to carry it out."})
+        self.assertEqual(self.ends("chatgpt"), (
+            "You are signed in to ChatGPT, but the agent got no answer on it: HTTP 401: Incorrect "
+            "API key provided. The agent is left as it was."))
+
     def test_a_sign_in_that_got_no_answer_can_be_ended(self):
         """The settings went back, so they name no plan, and the account is signed in all the
         same."""
@@ -494,6 +505,9 @@ class SignIn(Signing):
             "You are signed in to Grok, but the agent got no answer on it: Error: HTTP 403. The "
             f"agent is left as it was. {said}"))
         self.assertNotIn("xAI", self.ends("chatgpt"))
+        self.world.play(trial={"status": 2, "completed": False, "says": "Send it again.",
+                               "failure": "HTTP 403: Your plan has no access."})
+        self.assertTrue(self.ends("grok").endswith(said))
         self.world.play(trial={"status": 2, "completed": False, "says": "Error: no answer"})
         self.assertNotIn("xAI", self.ends("grok"))
 

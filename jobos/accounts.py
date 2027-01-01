@@ -1342,7 +1342,8 @@ class _SignIn:
         told = told if isinstance(told, dict) else {}
         by, answered = told.get("provider"), told.get("model")
         if status != 0 or told.get("completed") is False:
-            raise self._no_answer(said)
+            # The last line that Hermes prints can be that the question may be sent again.
+            raise self._no_answer(_line(str(told["failure"])) if told.get("failure") else said)
         if told.get("completed") is not True or not by or not answered:
             raise self._no_answer("Hermes did not say who answered")
         if by != self.plan.provider:

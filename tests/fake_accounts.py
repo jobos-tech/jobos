@@ -337,13 +337,13 @@ class Player:
         signed_in = (self.claude_status().get("loggedIn") and CLAUDE in self.agent()["plugins"]
                      if provider == CLAUDE else self.logins(provider))
         trial = {"provider": provider, "model": model, "completed": True, "failed": False,
-                 "says": "ready", "status": 0}
+                 "failure": None, "says": "ready", "status": 0}
         if not model or not signed_in:
             trial.update(completed=False, failed=True, status=2,
                          says="Error: no model" if signed_in else "Error: not signed in")
         trial.update(self.play["trial"])
         write(option("--usage-file"), {key: trial[key] for key in (
-            "provider", "model", "completed", "failed")})
+            "provider", "model", "completed", "failed", "failure")})
         print(trial["says"])
         sys.exit(trial["status"])
 
