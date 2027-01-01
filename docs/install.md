@@ -416,7 +416,9 @@ which could not be removed.
 Tried on macOS 27.2 as well, typed in Terminal: with a no to either question and with the option
 that answers the second one beforehand, beside a second copy of JobOS, and where `uv` was not found.
 What the plan named went, the recordings that were to stay were unchanged, and System Settings
-listed JobOS no longer. No Hermes agent was on that Mac.
+listed JobOS no longer. No Hermes agent was on that Mac. On macOS 26.6 and 27.3.1 it was removed
+with a yes to both questions, and only what the command had named was left. On 26.6 JobOS had been
+installed again before that, over the records that a first removal had left, and had all of them.
 
 Tried on Windows 11 too, typed in Windows PowerShell: with the same answers, beside a second JobOS
 of the account and beside that of another account, with the recordings behind a junction, and with a
