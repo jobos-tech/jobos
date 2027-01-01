@@ -855,10 +855,11 @@ class Helper(Finishing):
     def test_a_build_after_which_the_person_left_the_question_of_macos_is_done(self):
         self.put()
         self.updated()
-        with mock.patch.object(macos_build, "_ask_anew", side_effect=KeyboardInterrupt):
+        with mock.patch.object(macos_build, "_ask_anew", side_effect=KeyboardInterrupt), \
+                mock.patch.object(client_cli, "_system", lambda: "darwin"):
             code, _, err = self.run_command("--finish")
         self.assertEqual((code, self.built(), self.journal()), (0, "a build\n", None))
-        self.assertIn("`jobos client allow` asks again.", err)
+        self.assertIn(client_cli.MACOS_GOES_ON.format(client_cli.ALLOW), err)
         self.assertIn(f"the helper application at {self.app}", self.finish())
 
     def test_one_at_another_place_is_built_again_where_it_is(self):
