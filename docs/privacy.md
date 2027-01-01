@@ -951,9 +951,10 @@ A deletion does not reach everything. These can stay:
   background, and otherwise once it does.
 - **The last message of each answer in Hermes.** Hermes notes in its own file, `state.db`, what your
   agent said last in each run and under each question, so that it does not do the same thing twice
-  when a request reaches it twice. That note stays when you delete the chat, and Hermes 1.1.2 has no
-  command that takes it out. Of a question it is the whole answer. Of a record that came by itself
-  it is a short message on the meeting, with what was decided.
+  when a request reaches it twice. That note stays when you delete the chat. Hermes 1.1.2 takes it
+  out a week later at the earliest, and only when a `hermes sessions prune` deletes some other chat.
+  Of a question it is the whole answer. Of a record that came by itself it is a short message on the
+  meeting, with what was decided.
 - **What Hermes itself has deleted.** The other words of a chat that is deleted there stay in the
   free room of `state.db` until others take their place. `hermes sessions optimize` takes them out.
   It refuses while Hermes runs, so close its chats and its application first, and end what runs in
