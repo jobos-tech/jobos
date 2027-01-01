@@ -867,6 +867,8 @@ class Recording(Desktop):
         self.assertEqual([(one[:5], one[one.rindex("["):]) for one in command
                           if "atrim" in one], [("[0:a]", "[far]"), ("[1:a]", "[near]")])
         self.sound("speakers", "microphone")
+        # At the end of a period they are, so no five minutes of the real clock may end here.
+        self.capture.check_at = time.monotonic() + 30
         self.tick()
         self.assertEqual(self.audio.renewed, 0, "the devices are not compared on every pass")
         self.look()
