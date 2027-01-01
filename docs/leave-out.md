@@ -351,6 +351,10 @@ words of another language, counts as a private one: Firefox puts nothing behind 
 there. So does Safari, where the title ends in `, Private Browsing`, and there it does so until the
 window is closed, because JobOS asks each window of Safari once.
 
+A page can open a small window with words of your list in its title and close it again within a
+second, as some do for a sign-in. If the Mac is so busy that JobOS gets no turn meanwhile, such a
+window can be in a picture. A private window and one of an application on the list cannot.
+
 ## What the recording of a Windows computer shows
 
 While any part of a window of the application can be seen, the whole picture is plain gray. JobOS
@@ -377,7 +381,8 @@ shows the windows in small it writes the title of each beside its picture, which
 a file with passwords. So the picture is gray then for such a password manager too.
 
 JobOS looks at the windows ten times a second. So a window that a program opens and closes again
-within a tenth of a second, faster than a person could, can be in a picture.
+within a tenth of a second, faster than a person could, can be in a picture. On a computer that is
+so busy that JobOS gets no turn meanwhile, one that was open for longer can be in it too.
 
 If the picture stays gray, `jobos client status` says which application can be seen, or why JobOS
 cannot tell.
@@ -416,7 +421,8 @@ These are recorded as well:
   be in the picture.
 - **A window that is gone at once.** JobOS looks at the windows ten times a second. So one that a
   program opens and closes again within a tenth of a second, faster than a person could, can be in a
-  picture.
+  picture. On a computer that is so busy that JobOS gets no turn meanwhile, one that was open for
+  longer can be in it too.
 - **What shines through another window.** A window that is wholly behind others makes nothing gray.
   If you have your desktop draw windows see-through, as Xfce does with `Opacity of inactive windows`
   in the settings of its compositor, it can be read through them, and JobOS does not know of that
@@ -462,7 +468,8 @@ unnoticed.
 What GNOME itself shows of the application is recorded: its name and its icon in the dash and with
 Alt+Tab, the menu under its icon in the top bar, and its notifications. JobOS looks at the windows
 ten times a second. So a window that a program opens and closes again within a tenth of a second,
-faster than a person could, can be in a picture.
+faster than a person could, can be in a picture. On a computer that is so busy that JobOS gets no
+turn meanwhile, one that was open for longer can be in it too.
 
 From that login on JobOS also records each screen that you choose in GNOME's dialog ([Several
 screens](privacy.md#several-screens)).
