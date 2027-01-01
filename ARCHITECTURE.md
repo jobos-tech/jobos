@@ -6566,9 +6566,10 @@ install` with `--start-now` and `--start-on-login` in the person's terminal, and
 the command would ask. Its status does not tell whether a gateway runs: it is 0 in a container too,
 where Hermes installs none. So JobOS waits for `cron/ticker_heartbeat` and says that Hermes runs
 once a process that lives has written it. The process is named in the file, and the last sign of one
-that has ended stays young for some minutes. On macOS the command starts no gateway that is
-installed already, so `hermes gateway start` is run and named there instead (`brings_gateway` in
-`jobos/hermes.py`).
+that has ended stays young for some minutes. It waits for 90 seconds at the most, and says after
+five what it waits for: the first start after an install of Hermes took 33 and 38 seconds in
+trials. On macOS the command starts no gateway that is installed already, so `hermes gateway start`
+is run and named there instead (`brings_gateway` in `jobos/hermes.py`).
 
 Whether Hermes runs in the background before the question is another matter, since it has to stay.
 For a chat Hermes starts a gateway where none runs, which writes the same file and ends by itself.

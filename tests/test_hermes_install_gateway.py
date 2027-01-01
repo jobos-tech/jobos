@@ -36,6 +36,7 @@ FAILED = ("Hermes does not run in the background: its command did not end well, 
           "it again: hermes -p default gateway install")
 NOT_YET = ("Hermes does not run in the background yet, and the records come once it does. This "
            "starts it: hermes -p default gateway start")
+STARTS = "Hermes is starting. The first time that can take a minute."
 
 
 class AfterAYes(records.Records):
@@ -218,7 +219,7 @@ class AfterAYes(records.Records):
         """The command ends before the gateway has read the scheduled jobs, and what the one before
         it wrote is still young. The clock moves only while it is waited, and it is the module's
         alone: Python's `subprocess` sleeps too."""
-        for comes, says in ((2, RUNS), (29, RUNS), (31, NOT_YET)):
+        for comes, says in ((2, RUNS), (89, RUNS), (91, NOT_YET)):
             with self.subTest(comes=comes):
                 clock = [100.0]
 
@@ -232,8 +233,10 @@ class AfterAYes(records.Records):
                 own = SimpleNamespace(sleep=sleep, monotonic=lambda: clock[0])
                 with mock.patch.object(hermes, "in_terminal", lambda command: 0), \
                         mock.patch.object(hermes_records, "time", own):
-                    self.assertEqual(self.at_a_terminal(answers=["1"])[-1], says)
-                self.assertLessEqual(clock[0], 131)
+                    printed = self.at_a_terminal(answers=["1"])
+                self.assertEqual(printed[-1], says)
+                self.assertLessEqual(clock[0], 191)
+                self.assertEqual(printed.count(STARTS), comes > 5, "once, and not in a moment")
 
 
 class TheCommand(records.Direct):

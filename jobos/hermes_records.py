@@ -156,9 +156,13 @@ def _named(provider: str, model: str) -> str:
     return "" if provider.lower() in ("", "auto") else ", ".join(filter(None, (provider, model)))
 
 
-STARTS_WITHIN = 30.0
+STARTS_WITHIN = 90.0
 """How many seconds the gateway has, once Hermes's command has ended, until it looks at the
-scheduled jobs of its agents."""
+scheduled jobs of its agents. The first start after an install of Hermes took 33 on Ubuntu with
+GNOME and 38 on Windows 11, in virtual machines."""
+
+SAID_AFTER = 5.0
+"""After how many of these seconds the person is told what is waited for."""
 
 NONE = "No record of a meeting is written soon after its end"
 
@@ -388,8 +392,12 @@ class Meetings:
         status = hermes.in_terminal([*command, "-p", "default", *words.split(), *(
             ["--start-now", "--start-on-login"] if words.endswith("install") else [])])
         print()
-        until = time.monotonic() + STARTS_WITHIN
-        while status == 0 and not hermes.looks_at_jobs(home) and time.monotonic() < until:
+        begun, told = time.monotonic(), False
+        while (status == 0 and not hermes.looks_at_jobs(home)
+               and time.monotonic() < begun + STARTS_WITHIN):
+            if not told and time.monotonic() >= begun + SAID_AFTER:
+                told = True
+                print("Hermes is starting. The first time that can take a minute.", flush=True)
             time.sleep(0.5)
         if status != 0:
             self.started = ("Hermes does not run in the background: its command did not end well, "
