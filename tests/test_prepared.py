@@ -385,6 +385,8 @@ class Requests(unittest.TestCase):
         "these do not explain": (
             "Leave out what was private, what has neither words nor the title of a window, and "
             "what these do not explain", "jobos_name_work"),
+        "look for the one that it sounds like": (
+            "misheard: look for the one that it sounds like", "jobos_said", "jobos_recall"),
         "ask for fewer": (
             "Where the list has no room for all of them, ask for fewer", "jobos_work"),
         "Ask for one by its number": (

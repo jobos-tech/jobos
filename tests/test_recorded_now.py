@@ -5,6 +5,7 @@ comes, and do not say that nothing was recorded."""
 import json
 import unittest
 
+from jobos.hermes_plugin.words import SAID_ELSEWHERE
 from jobos.server import text_search, timeline
 from tests.test_hermes_plugin_words import BesideTheServer
 from tests.test_hermes_plugin_words_note import LAST
@@ -287,7 +288,7 @@ class TheAgent(BesideTheServer):
                 self.assertEqual(answer["note"], first + LAST)
                 self.assertTrue(answer["text"].endswith(row), answer["text"])
                 found = self.tool("jobos_search", words="zebra", **{"from": moment(T0 + 7000)})
-                self.assertEqual(found["note"], first + LAST)
+                self.assertEqual(found["note"], f"{SAID_ELSEWHERE}\n{first}{LAST}")
 
 
 if __name__ == "__main__":
