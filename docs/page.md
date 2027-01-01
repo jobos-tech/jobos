@@ -555,7 +555,8 @@ account that you logged in with.
 a moment that was clicked, the recording played from there, the view Work, and Search for a word
 that had stood on the screen were used on each of them. A meeting with its transcript beside the
 player was used on Debian, on macOS 27.2 and on Windows. Ask was used on Debian, on macOS 27.3.1 and
-on Windows. The record of a meeting was read on Debian and on Windows, and that of a day on Debian.
+on Windows, and on the last two a file of five minutes was made and saved. The record of a meeting
+was read on Debian and on Windows, and that of a day on Debian.
 
 **Without a window,** in Chrome and in Firefox on Debian 13 and with records that were made for the
 test: a stretch that was dragged, typed, trimmed and watched to its end, a file of a stretch, the

@@ -176,7 +176,9 @@ stretch](privacy.md#deleting-a-stretch)).
 
 The commands were tried on Debian 13 at a terminal at which a script typed, beside a real server and
 after it was stopped, with a meeting and a document that were made for the test and with statements
-that a script sent as an agent would. None of this has been tried on macOS or Windows.
+that a script sent as an agent would. On macOS 26.6 a statement was there as before after an update,
+and after JobOS had been removed and installed again over the records that stayed. Nothing more of
+this has been tried on a Mac, and nothing on Windows.
 
 ## What the job's agent writes and finds
 
