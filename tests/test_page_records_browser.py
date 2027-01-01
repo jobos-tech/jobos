@@ -463,6 +463,18 @@ class Shortened(Kept):
         "a list over the heading": ([SAYS, *tasks(4)], [*tasks(12)[4:], *LATER])}
     """The lines that stand there of each, and those that come when they are asked for."""
     WHOLE = [SAYS, "## To do", *tasks(9)]
+    EDGES = {
+        "of a whole one": (898, [SAYS, "## To do", *tasks(8), f"- You: ask {'w' * 43}"],
+                           "- Eda: call Owen.", "- Eda: call Owen.", LATER),
+        "for no word": (599, [PARAGRAPH, PARAGRAPH, "w" * 145], "Eda: call Owen.", "",
+                        [PARAGRAPH] * 3),
+        "for some words": (580, [PARAGRAPH, PARAGRAPH, "w" * 126],
+                           "Eda: call Owen about the price.", "Eda: call Owen about \u2026",
+                           [PARAGRAPH] * 3),
+        "for a part of a word": (454, [PARAGRAPH, PARAGRAPH], "w" * 500, "w" * 146 + " \u2026",
+                                 [PARAGRAPH] * 3)}
+    """Records in which the room ends in a line: how many characters stand before it, the lines with
+    them, that line, what the page has of it, and the lines behind it."""
 
     STEPS = Kept.STEPS + """
     const place = byId("record");
@@ -492,6 +504,14 @@ class Shortened(Kept):
     seen.close = await written(/*CLOSE*/);
     seen.bare = await written(/*BARE*/);
     seen.endless = await written(/*ENDLESS*/);
+    seen.edges = {};
+    for (const [name, text] of Object.entries(/*EDGES*/)) {
+      await pick("markup");
+      await call("writes", "hebrew", "Last steps", text);
+      await next();
+      await pick("hebrew");
+      seen.edges[name] = [shows(place)].concat(shown());
+    }
     """
 
     @classmethod
@@ -504,6 +524,8 @@ class Shortened(Kept):
                 "CLOSE": "\n".join(cls.WHOLE + cls.LATER),
                 "BARE": "\n".join(sum(cls.FORMS["a heading at the end"], [])),
                 "ENDLESS": "word " * 400 + "\n\n## To do\n- One.",
+                "EDGES": {name: text([*before, line, *behind]) for name, (_, before, line, _, behind)
+                          in cls.EDGES.items()},
                 "FORMS": {name: text(first + later) for name, (first, later) in cls.FORMS.items()}}
 
     def test_what_is_to_be_done_is_there_to_its_end_and_no_line_is_there_in_part(self):
@@ -527,6 +549,13 @@ class Shortened(Kept):
         first, _ = self.FORMS["a heading at the end"]
         self.assertEqual(self.seen["bare"], [flat(first), "Show all"],
                          "no heading stands there without its text")
+
+    def test_where_the_room_ends_in_a_line_it_is_cut_at_a_blank_or_not_begun(self):
+        for name, (many, before, _, shown, _) in self.EDGES.items():
+            with self.subTest(name):
+                self.assertEqual(len(flat(before)), many)
+                self.assertEqual(self.seen["edges"][name],
+                                 [True, flat([*before, shown]), "Show all"])
 
     def test_a_first_line_that_is_longer_than_a_whole_record_ends_within(self):
         self.assertEqual(self.seen["endless"], [

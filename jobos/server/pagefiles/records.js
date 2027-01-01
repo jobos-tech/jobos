@@ -23,7 +23,8 @@ const TASKS = 14;
 /* A line with fewer characters over it, such as those of a heading, is begun without room too. */
 const FEW = 100;
 
-/* A text is cut at a blank where one is among so many characters before the place. */
+/* A text is cut at a blank where one is among so many characters before the place. A line that has
+   room for fewer and has no blank there is not begun. */
 const WORD = 40;
 
 /* Who wrote it, by the word of the server. */
@@ -300,7 +301,9 @@ function behind(holder, lines, signs, whole = false) {
     if (line > lines || text.length > most) {
       if (line <= lines && within) {
         const blank = text.data.lastIndexOf(" ", most);
-        rest.setStart(text, blank > most - WORD ? blank : most);
+        if (blank > 0 || most >= WORD) {
+          rest.setStart(text, blank > most - WORD ? blank : most);
+        }
       }
       return rest;
     }
