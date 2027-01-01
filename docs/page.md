@@ -175,11 +175,11 @@ see the first lines, and all of it when you press "Show all". Near its top your 
 to be done, and you see that list whole as long as it has no more than fourteen lines. The text of a
 record is shown as an answer under [Ask](#ask) is, and a heading in it as a line in bold. A moment
 leads to its place on the timeline where your agent wrote it as it does in an answer there, and an
-address leads nowhere. Of a meeting that is over and has no record, a line says how you come to one.
-Where the last run for a record failed, it says when and why, and when the next try comes. The
-record takes the line's place within a minute once it is written. The page changes no record. When
-you remove one with `jobos server note remove` ([Notes](notes.md)), or it goes with a recording that
-you delete, it is gone from an open page within a minute.
+address leads nowhere. Of a meeting that is over and has no record, a line says how you come to one,
+or that you removed it. Where the last run for a record failed, it says when and why, and when the
+next try comes. The record takes the line's place within a minute once it is written. The page
+changes no record. When you remove one with `jobos server note remove` ([Notes](notes.md)), or it
+goes with a recording that you delete, it is gone from an open page within a minute.
 
 Open the page during a call or right after it, and the transcript shows what was said last. A
 meeting that may still be going on has `so far` behind its times, and the last line of its
@@ -481,15 +481,20 @@ JobOS](update.md#being-told-of-a-newer-jobos)).
 
 The address that `jobos server page` prints signs one browser in, once, within two minutes. The
 sign-in lasts twelve hours and ends when the server starts again; `jobos server page` then prints a
-new address. Opened in a tab that shows the page already, an address begins a clean page there, and
-one that was used before signs that tab out. The page loads nothing from another computer, and the
-server shows it to a browser on its own computer only.
+new address. After a restart of the computer a browser that opens its tabs again can ask for the
+page before the server runs, and says then that it cannot connect. Choose **Open the page of today**
+in the menu of JobOS's icon, or type `jobos server page --open`. Opened in a tab that shows the page
+already, an address begins a clean page there, and one that was used before signs that tab out. The
+page loads nothing from another computer, and the server shows it to a browser on its own computer
+only.
 
 Where a Hermes agent runs `jobos server page`, the address that it gets changes nothing, as with
 `--read-only`: with the other one it could say yes to a step in your place. `jobos server page
 --open` opens the whole page in your browser also when that agent runs it, and tells it no address.
-The address stands in the browser until it is used. Until then, for two minutes at the most, JobOS
-gives your agents no picture and no words of what is on the screen from that moment on.
+The address stands on the screen until it is used. Until then, for two minutes at the most, JobOS's
+tools give your agents no picture and no words of what is on the screen from that moment on. That
+does not hold for an agent with a terminal on the server's computer: once the recording has arrived,
+`jobos server frame` can cut that picture out. So open an address as soon as you have it.
 
 A browser that is started with an address can show it to the other accounts of the computer, as
 every program does on Linux. There the server signs in a browser of its own account alone. One of

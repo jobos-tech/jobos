@@ -104,8 +104,8 @@ says so. A computer that records for a server on another computer is not asked: 
 answer has what it sent last. A question about a longer time or another day is as fast as ever, and
 its last five to ten minutes can be missing. While your browser opens [JobOS's
 page](page.md#signing-a-browser-in), the address in it has a sign-in for you alone. Until the
-browser is signed in, for two minutes at the most, your agent gets nothing of the screen from that
-moment on: it waits for up to ten seconds, and is told so after that.
+browser is signed in, for two minutes at the most, JobOS's tools give nothing of the screen from
+that moment on. They wait for up to ten seconds, and then have the agent tell you so.
 
 `jobos_said` finds words in the transcripts of the meetings, and its `note` says how many of the
 meetings have none, and of how many some words are still to come. A meeting that may still be going
@@ -241,12 +241,14 @@ remembers](#what-the-agent-knows-and-remembers)). The daily pass wrote the recor
 of days, which were true to the transcripts, sent nothing on a day with nothing recorded, and said
 so where no JobOS server ran.
 
-On Windows 11 the agent was given JobOS and answered, with a program in the place of the model, and
-so did Hermes's signed application where [Smart App Control](install.md#smart-app-control) was on.
-With `gpt-6.2-sol` it read one week of a calendar there, all 12 meetings of it right, prepared one
+On Windows 11 the agent was given JobOS and answered, with a program in the place of the model. With
+`gpt-6.2-sol` it read one week of a calendar there, all 12 meetings of it right, prepared one
 meeting, suggested three replies in one call with the screen beside them, worked tasks that were
 handed to it ([What was tried](autopilot.md#what-was-tried)), and wrote the records of two calls and
-of a day by itself. A question on the server's page was not tried there with a model.
+of a day by itself. Where [Smart App Control](install.md#smart-app-control) was on, Hermes's signed
+application answered with Sonnet 5.6. It wrote the record of a day and those of two calls, one of
+them by itself four minutes after the call, and nothing in them was made up. A question on the
+server's page was not tried on Windows with a model.
 
 On macOS 27.3.1 the setup installed a stock Hermes and gave it the job, and Hermes ran in the
 background after the yes to the records. With a program in the place of the model it answered on the
