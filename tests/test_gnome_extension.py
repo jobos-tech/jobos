@@ -501,7 +501,7 @@ class TheSetup(Gnome, setups.Computer):
         self.runs(None, "No.", None)
         self.recorder_says = None       # it has ended, and its last report grows old
         self.clock.now += 3600
-        code, out, _ = self.first_run(["Yes.", None])
+        code, out, _ = self.first_run(["Yes.", None], wait=False)
         self.assertInOrder(" ".join(out.split()), [
             "The recorder does not run", "Install the extension?", SAID["waits"]])
         self.assertEqual((code, gnome_extension.state()), (0, "waits"))
