@@ -659,17 +659,18 @@ recognizer had misheard.
 jobos hermes install acme --evening 18:30
 ```
 
-With this the agent makes the job's records once a day at that time: the record of each meeting
-of the last fourteen days that has a transcript and no record yet, or a record that was written
-before the meeting's words changed, and the record of the day. A meeting that may still be going on
-is left to the pass of the next day. Hermes reads the time in the zone that `timezone` in the
-agent's `config.yaml` names, and in this computer's local time where it names none, whatever time
-zone the job has. `--evening off` turns the pass off, and an install without the option leaves it as
-it was. The record of the day is written for the day that the job's clock shows
-when the pass runs, so a pass that runs shortly after the job's midnight writes the record of a day
-that has just begun. Where the job has another time zone than the pass, choose a time at which the
-job's day is nearly over: by the clock of a job that is eight hours ahead, a pass at 18:30 runs at
-2:30 of the next day.
+With this the agent makes the job's records once a day at that time: the record of each meeting of
+the last fourteen days that has a transcript and no record yet, or a record that was written before
+the meeting's words changed, and the record of the day. A record that you
+[removed](notes.md#notes-what-is-known-about-a-job) is not written again. A meeting that may still
+be going on is left to the pass of the next day. Hermes reads the time in the zone that `timezone`
+in the agent's `config.yaml` names, and in this computer's local time where it names none, whatever
+time zone the job has. `--evening off` turns the pass off, and an install without the option leaves
+it as it was. The record of the day is written for the day that the job's clock shows when the pass
+runs, so a pass that runs shortly after the job's midnight writes the record of a day that has just
+begun. Where the job has another time zone than the pass, choose a time at which the job's day is
+nearly over: by the clock of a job that is eight hours ahead, a pass at 18:30 runs at 2:30 of the
+next day.
 
 The record of the day begins with what the day went to and what matters next. Then come what is to
 do, yours first, and a line for each meeting in which something was made out. One that was several

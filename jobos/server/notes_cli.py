@@ -261,6 +261,8 @@ def _remove(args: argparse.Namespace) -> int:
     with _notes(args.job) as (kept, _):
         note = kept.remove(args.job, args.note)
     print(f"Removed {_what(note)} of {args.job}: {note['title']} ({note['id']})")
+    if note["kind"] == "meeting":
+        print("It stays away until you ask your agent for it or much more is said in that meeting.")
     print("".join(f"{line}\n" for line in drafts_cli.losing(note, "this")), end="")
     return 0
 

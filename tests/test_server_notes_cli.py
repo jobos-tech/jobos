@@ -462,7 +462,10 @@ class Removing(CommandCase):
             written = self.write(**note)
             code, out, err = self.run_command("note", "remove", "acme", written["id"])
             self.assertEqual((code, err), (0, ""))
-            self.assertEqual(out.strip(), f"Removed {says}: {note['title']} ({written['id']})")
+            stays = ["It stays away until you ask your agent for it or much more is said in that "
+                     "meeting."] if note["kind"] == "meeting" else []
+            self.assertEqual(out.splitlines(),
+                             [f"Removed {says}: {note['title']} ({written['id']})", *stays])
             self.assertEqual(self.notes(), [kept])
         self.assertIn(written["id"], self.refused("note", "remove", "acme", written["id"]))
 

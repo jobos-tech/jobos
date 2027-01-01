@@ -3678,8 +3678,12 @@ see, replace or remove each other's notes, also where both have a meeting of the
 identifier.
 
 The list of a job's meetings and the answer for one meeting say of each meeting whether the job
-has a record of it, and `jobos server meetings` prints the same. `record` is `none`, `current` or
-`older`, and `note` is the identifier of that note.
+has a record of it, and `jobos server meetings` prints the same. `record` is `none`, `current`,
+`older` or `removed`, and `note` is the identifier of that note. `removed` is the record of a meeting
+that the person took out with `jobos server note remove`. No agent writes that one by itself: neither
+is the meeting handed out for it, nor does the daily pass take it. It is `none` again once the others
+have said 100 words in what was recorded after that, and a record that somebody writes is as every
+other.
 
 A record that names the `wording` of the words that it was written from ([Meetings and
 transcripts](#meetings-and-transcripts)) can be written while the meeting goes on. The server takes
@@ -3769,6 +3773,11 @@ A handout ends in one of four ways:
 | `given_up` | no try brought one | yes, so that a meeting whose record fails does not cost without end |
 | `deleted` | a recording of the meeting was deleted ([Deleting a stretch](#deleting-a-stretch)) | yes |
 | `gone` | the meeting is no longer found, has another identifier or falls into two, and its words are not those that were handed out | no, because their record was refused |
+
+A row that says `removed` is no handout. It keeps that the person removed the record of a meeting,
+with the stretch that was recorded of it by then, until a record is written again or the meeting is
+deleted. A JobOS from before this passes over it: there the meeting has no record, and the daily pass
+writes one.
 
 An agent asks all day. An answer that hands out nothing changes nothing in the records and leaves no
 line in the server's log. The proof that a program asks for before each request leaves none either.

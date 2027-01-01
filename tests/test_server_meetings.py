@@ -788,6 +788,17 @@ class Commands(Home):
             "long": False, "transcript": "waiting", "reason": None, "input": "0" * 16,
             "wording": None, "record": "none", "note": None}])
 
+    def test_a_meeting_whose_record_the_person_removed_is_listed_so(self):
+        meeting = self.meeting(T0, sound="3f" * 32)
+        self.store.mark_meeting("acme", meeting, "ready")
+        note, _ = self.store.notes.write("acme", {
+            "kind": "meeting", "title": "What was said", "text": "Little.", "meeting": meeting,
+            "input": "3f" * 32})
+        self.store.notes.remove("acme", note["id"])
+        code, out, err = self.run_command("server", "meetings", "acme")
+        self.assertEqual((code, err), (0, ""))
+        self.assertTrue(out.endswith("transcript ready  record removed\n"), out)
+
     def test_a_meeting_is_listed_with_the_record_that_the_notes_hold_of_it(self):
         """A record names the sound it was written from. Where the meeting is made of other
         sound by now, the list says that the record is of the meeting as it was."""

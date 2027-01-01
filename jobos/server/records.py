@@ -37,6 +37,12 @@ ways, which its row says in `how`:
     gone        the meeting has another identifier now, ends earlier or is none any more, and the
                 words that were handed out are not the words of a meeting. So their record was
                 refused and nothing was told. This is the one that counts as no message
+
+A row with `removed` is no handout. The person took the record of the meeting out of the notes
+(`Records.removed`), and no agent writes it again until the person asks for it, or the others have
+said so much since that it would bring a second message as well. The row covers what was recorded of
+the meeting by then, heard or not. It goes with the next record. A JobOS that does not know the word
+passes over it.
 """
 
 from __future__ import annotations
@@ -176,11 +182,11 @@ def due(files: list[sqlite3.Row], open: bool, current: bool, told: list[dict], n
 
     `files` are the sound files of the meeting in the order of time, each with its words. `open`
     says that the meeting may still be going on, and `current` that a record of the words that it
-    has now is there. `told` is the messages that the person got of the time in which the meeting
-    lies, each with the stretch of the words that it covers, from `first` to `last`. `call` is the
-    last call of its computer (`timeline.last_call`), None where the computer says nothing of one,
-    and `before` the calls in the time of the meeting that ended before it began, each from when to
-    when and in their order.
+    has now is there, or that the person removed it. `told` is the messages that the person got of
+    the time in which the meeting lies, each with the stretch of the words that it covers, from
+    `first` to `last`. `call` is the last call of its computer (`timeline.last_call`), None where
+    the computer says nothing of one, and `before` the calls in the time of the meeting that ended
+    before it began, each from when to when and in their order.
 
     Nothing is due of a meeting whose record is there, and of one whose sound ended more than
     `RECENT` seconds ago. Beside that, the end of a call makes it due (`ended`), whatever is said
@@ -294,8 +300,8 @@ class Records:
                 files, told = self._store.heard.files(meeting), self._told(db, meeting)
                 call = calls[meeting["client"]]
                 before = self._before(meeting, call)
-                if due(files, given["so_far"], given["record"] == "current", told, now, call,
-                       before):
+                if due(files, given["so_far"], given["record"] in ("current", "removed"), told,
+                       now, call, before):
                     over = ended(files, told, call, before)
                     first, last = stretch(files)
                     ends = self._hand_out(db, job, given, first, last, tried.get(meeting["id"]),
@@ -393,12 +399,16 @@ class Records:
 
     def _none(self, job: str, which: str, *values: float) -> list[dict]:
         """The handouts of a job for which this holds, whose meeting has no record by now and that
-        nobody is at work on. `first` and `last` are those by which everybody is told of the
+        nobody is at work on. One whose words the person had before them when they removed the
+        record is none of these. `first` and `last` are those by which everybody is told of the
         meeting, and of one that is not there any more those of its words."""
         rows = self._store._all(
             f"SELECT * FROM handouts WHERE job = ? AND {which} AND NOT EXISTS "
             "(SELECT 1 FROM notes WHERE notes.job = handouts.job AND notes.kind = 'meeting' "
-            "AND notes.meeting = handouts.meeting) ORDER BY last", (job, *values))
+            "AND notes.meeting = handouts.meeting) AND NOT EXISTS (SELECT 1 FROM handouts AS out "
+            "WHERE out.how = 'removed' AND out.client = handouts.client "
+            "AND out.first < handouts.last AND out.last >= handouts.last) ORDER BY last",
+            (job, *values))
         there = {meeting["id"]: meeting for meeting in self._store.meetings(job, open=True)}
         return [{**row, **(self._lasted(there[row["meeting"]]) if row["meeting"] in there else {})}
                 for row in rows if not self._at_work(row)]
@@ -415,12 +425,35 @@ class Records:
         return (row["began"] is not None
                 and abs(self._store.clock() - row["began"]) < TRY_SECONDS)
 
+    # A record that the person removed
+
+    def removed(self, db: sqlite3.Connection, job: str, identifier: str | None) -> None:
+        """The person removed the record of a meeting in the transaction `db`, or a note that is of
+        none. Of a meeting that is gone nothing is kept: no list has it, and nobody can write about
+        it."""
+        db.execute("INSERT INTO handouts (job, client, meeting, first, last, tries, ended, how) "
+                   "SELECT job, client, id, start, \"end\", 0, ?, 'removed' FROM meetings "
+                   "WHERE job = ? AND id = ?", (self._store.clock(), job, identifier))
+
+    def stay_out(self, job: str, meetings: list[dict]) -> set[str]:
+        """Those of these `meetings` without a record that are to have none, because the person
+        removed it, by their identifiers. Like a message (`_told`), what was removed belongs to a
+        computer and to a stretch of time, and not to an identifier."""
+        rows = self._store._all("SELECT client, first AS start, last AS \"end\" FROM handouts "
+                                "WHERE job = ? AND how = 'removed'", (job,))
+        return {meeting["id"] for meeting in meetings for row in rows if _share(row, meeting)
+                and _count(self._store.heard.files({**meeting, "job": job}), "them",
+                           row["end"]) < MORE_WORDS}
+
     # What ends a handout, or a try of it
 
     def written(self, db: sqlite3.Connection, job: str, meeting: dict, wording: str | None) -> None:
         """A record of `meeting` was written in the transaction `db`, from the words that `wording`
         stands for, or without one from all that there are. It ends the handouts whose words it
-        has as well, or where it has all that there are now."""
+        has as well, or where it has all that there are now. That one was removed before is over
+        with it."""
+        db.execute("DELETE FROM handouts WHERE client = ? AND how = 'removed' AND last > ? "
+                   "AND first < ?", (meeting["client"], meeting["start"], meeting["end"]))
         heard = self._store.heard
         now = heard.wording(meeting)
         files = heard.files(meeting) if wording is None else heard.up_to(meeting, wording) or []

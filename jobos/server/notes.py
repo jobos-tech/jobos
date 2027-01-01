@@ -401,7 +401,8 @@ class Notes:
     def remove(self, job: str, identifier: str) -> dict:
         """Remove a note of the job. Returns it whole, as it was, with what went because it rests
         on it: the words of replies to colleagues, and what was prepared for a meeting
-        (`forgetting.removed`)."""
+        (`forgetting.removed`). That of a meeting is kept in mind as removed, so that no agent
+        writes it again by itself (`records.Records.removed`)."""
         from jobos.server import forgetting     # which imports this module
 
         replied = {}
@@ -412,6 +413,7 @@ class Notes:
             db.execute("DELETE FROM notes WHERE job = ? AND id = ?", (job, identifier))
             if self._store is not None:
                 replied = forgetting.removed(self._store, db, job, noted=[identifier])
+                self._store.records.removed(db, job, row["meeting"])
         if replied:
             self._store.settle(forgetting.SETTLE_SECONDS)
         return {**_given(row), **replied}
@@ -538,7 +540,8 @@ class Notes:
         """The job's `meetings`, as `jobos.server.meetings.shown` gives them, each with what
         the notes say of it in two more keys, and in a third where the job has a note of it.
 
-        `record` is `none` where the job has no note of the meeting, `current` where its
+        `record` is `none` where the job has no note of the meeting, `removed` where the person
+        took that one out and it is to stay out (`records.Records.stay_out`), `current` where its
         note names the `wording` of the words that the meeting has now, and `older` where
         it names another: more was said since, or a stretch without words has some by now.
         A note without a wording is held against the `input` of the meeting in the same
@@ -551,11 +554,14 @@ class Notes:
                 "SELECT meeting, id, title, input, wording FROM notes "
                 "WHERE job = ? AND meeting IS NOT NULL", (job,)).fetchall()
         held = {row["meeting"]: row for row in rows}
+        out = self._store.records.stay_out(job, [
+            meeting for meeting in meetings if meeting["id"] not in held]
+        ) if self._store is not None else ()
         marked = []
         for meeting in meetings:
             row = held.get(meeting["id"])
             if row is None:
-                record, note = "none", None
+                record, note = "removed" if meeting["id"] in out else "none", None
             else:
                 same = (row["input"] == meeting["input"] if row["wording"] is None
                         else row["wording"] == self._words_of(job, meeting))

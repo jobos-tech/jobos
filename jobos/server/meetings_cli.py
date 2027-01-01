@@ -161,9 +161,12 @@ def _record(meeting: dict) -> str:
     """What follows where a meeting's transcript stands: the note that is the record of the
     meeting, which `jobos server note show` prints, and nothing where the job's notes hold
     none. A record names what it was written from, and one that names something else than the
-    meeting has now is said to be of the meeting as it was."""
+    meeting has now is said to be of the meeting as it was. One that the person removed is told
+    of too, so that nobody takes it for one that is to come."""
     if meeting["record"] == "none":
         return ""
+    if meeting["record"] == "removed":
+        return "  record removed"
     said = f"  record {meeting['note']}"
     if meeting["record"] == "older":
         said += ", written before the meeting's words changed"

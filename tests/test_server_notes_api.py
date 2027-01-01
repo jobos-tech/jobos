@@ -507,7 +507,7 @@ class Marks(AddressCase):
         self.written(self.of_meeting(identifier, "Planned anew.", input=LATER_INPUT))
         self.assertEqual(self.marks(), [("current", note["id"])])
         self.assertEqual(self.ask("POST", f"{NOTES}/{note['id']}/remove")[0], 200)
-        self.assertEqual(self.marks(), [("none", None)])
+        self.assertEqual(self.marks(), [("removed", None)])
 
     def test_a_record_of_an_input_that_the_meeting_never_had_is_refused(self):
         identifier = self.meeting()

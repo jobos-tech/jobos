@@ -1712,7 +1712,7 @@ class Marks(Memory):
 
     def test_the_model_is_told_what_the_marks_mean(self):
         said = schemas.MEETINGS["description"]
-        for word in ("`record`", "`none`", "`current`", "`older`", "`record_id`",
+        for word in ("`record`", "`none`", "`current`", "`older`", "`removed`", "`record_id`",
                      "jobos_recall"):
             self.assertIn(word, said)
 
@@ -1720,9 +1720,9 @@ class Marks(Memory):
         """A meeting whose sound has changed can still wait for its new transcript when
         the model reads of its `older` record."""
         said = schemas.MEETINGS["description"]
-        self.assertIn("or `older`, written before that sound changed, as it does when a late "
-                      "part of a recording arrives: the transcript is then made again. "
-                      "`record_id` is", said)
+        self.assertIn("`older`, written before that sound changed, as it does when a late "
+                      "part of a recording arrives: the transcript is then made again; or "
+                      "`removed`", said)
         self.assertNotIn("was made again", said)
 
 

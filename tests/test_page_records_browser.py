@@ -570,6 +570,7 @@ STARTS = "hermes -p default gateway install"
 SIGNS_IN = "jobos hermes sign-in"
 MAKES, ITS_OWN = "hermes profile create acme", "jobos hermes install acme --profile acme"
 AWAY = {"stands": "no_account", "does": SIGNS_IN, "at": None}
+REMOVED = "You removed the record of this meeting."
 YET = "This meeting has no record yet. Your agent writes one "
 NO_ACCOUNT = ("This meeting has no record yet, because no account is signed in for your agent. "
               "This signs one in: ")
@@ -692,6 +693,9 @@ class Unwritten(Kept):
     await call("removes", "none");
     await next();
     seen.gone = line();
+    agent = /*CASES*/.nobody;
+    seen["gone, nobody"] = await says("none");
+    agent = /*CASES*/.off;
     await opened("job=acme&view=timeline&day=2026-03-10");
     seen.elsewhere = line();
 
@@ -803,15 +807,20 @@ class Unwritten(Kept):
         self.assertEqual(self.seen["written"], [])
         for name in ("may go on", "more to come", "nothing said"):
             self.assertNotIn("record", str(self.seen[name]), name)
-        self.assertEqual((self.seen["came"], self.seen["gone"]), ([], self.seen["off"]))
+        self.assertEqual(self.seen["came"], [])
         self.assertNotIn("record", str(self.seen["elsewhere"]))
+
+    def test_of_a_record_that_the_person_removed_it_says_so(self):
+        self.assertEqual(self.seen["gone"], [[REMOVED + " Your agent writes one again when you "
+                                              "ask it to.", []]])
+        self.assertEqual(self.seen["gone, nobody"], [[REMOVED, []]])
 
     def test_the_list_says_nothing_of_it(self):
         self.assertNotIn("record", self.seen["list"])
 
     def test_a_record_that_was_asked_for_comes_by_itself_also_on_a_day_that_is_over(self):
-        self.assertEqual(self.seen["past"], self.seen["off"])
-        self.assertEqual(self.seen["alone"], [self.seen["off"], False],
+        self.assertEqual(self.seen["past"], self.seen["gone"])
+        self.assertEqual(self.seen["alone"], [self.seen["gone"], False],
                          "no word of an answer that did not come")
         self.assertEqual(self.seen["asked"],
                          [[], "Asked for", "Asked for", "The agent was asked for it."])

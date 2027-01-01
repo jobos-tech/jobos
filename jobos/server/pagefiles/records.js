@@ -179,9 +179,13 @@ export function room(page, holder, linked, headed = false, missing = null) {
 /* How one comes to the record of a meeting that has none, as the parts of a line. `agent` is how
    the agent of the job stands, by the word of the server. By itself it takes the meetings in which
    the person spoke, and a daily pass takes the others as well. Where the last run of that failed,
-   this is said too. */
+   this is said too. One that the person removed comes only when they ask for it. */
 function unwritten(agent, meeting) {
   const { stands, does } = agent.meetings;
+  if (meeting.record === "removed") {
+    return ["You removed the record of this meeting." +
+      (agent.has ? " Your agent writes one again when you ask it to." : "")];
+  }
   if (!agent.has) {
     return ["This meeting has no record. An agent writes it, and none has this job. "].concat(
       gives(agent, does, "This gives the job to your Hermes agent: "));
