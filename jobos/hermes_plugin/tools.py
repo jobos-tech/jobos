@@ -852,19 +852,18 @@ def screen(settings: dict, args: dict) -> dict:
 
 
 def up_to_now(server: Server, what: str, clients: list[str] | None,
-              since: float | None = None, wait: float = WAIT) -> dict:
+              since: float | None = None) -> dict:
     """Have what was recorded up to this moment sent to the server, and with `FOR_THE_WORDS` read as
-    well, and wait until it is there, for `wait` seconds at the most. `since` is the moment from
-    which on the words are asked for: those of an earlier recording are not waited for. A server
-    that does not know it waits for the last 15 minutes. Returns what the server says of each of
-    these pairings, of all of the job where none is given: up to when it is there, and why no more
-    is (`behind`).
+    well, and wait until it is there. `since` is the moment from which on the words are asked for:
+    those of an earlier recording are not waited for. A server that does not know it waits for the
+    last 15 minutes. Returns what the server says of each of these pairings, of all of the job where
+    none is given: up to when it is there, and why no more is (`behind`).
 
     It is empty where the server is one from before, which does not know the address, and where it
     fails. The question itself comes after this, and has the words for whatever is wrong. Only what
     the server says of a sign-in on the screen (`OPENS`) is raised: it has waited for that, and the
     question itself would have it wait once more."""
-    asked = {"wait": wait, "for": what, "clients": clients}
+    asked = {"wait": WAIT, "for": what, "clients": clients}
     if since is not None:
         asked["from"] = since
     try:

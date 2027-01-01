@@ -105,13 +105,6 @@ NEXT_TO_THEM = ("The `lines` of a place are only those with the words, and `arou
 """The same where the places have `around`. A small model that was told `THE_REST` asked for the
 rest of a list of counts, and never for that of a letter, of which it had the line `Dear Ada,`."""
 
-UP_TO_NOW = (9, 6)
-"""For how many seconds a search that found nothing waits until what was recorded up to now is read,
-before it looks again and, where nothing is found then either, once more. The newest picture is read
-first, which shows what a person wrote a moment ago, and the others can take as long again. Together
-they are less than other questions wait: a word can be nowhere, and the person can be in a call
-while the agent looks."""
-
 KINDS = {"unread": "The words of these times{of} are not read",
          "in_part": "The words of these times{of} are read in part",
          "failed": "The words of these times{of} could not be read",
@@ -260,39 +253,16 @@ def search(settings: dict, args: dict) -> dict:
     server = server_of(settings)
     clock, known, (begins, ends), query = _looked_for(server, args)
     app = _application(args)
-    found, said = _about(app, server.about_job("search", **query, app=app)), {}
-    for seconds in _waits(settings, found, query, ends, clock):
-        said = tools.up_to_now(server, tools.FOR_THE_WORDS, query["client"], begins, seconds)
-        if any(one["why"] in (None, "late") for one in said.get("computers", ())):
-            # More can be there now. The person is told of one search.
-            found = _about(app, server.about_job("search", handed_on=False, **query, app=app))
-        if found["places"] or not tools.is_on_its_way(said):
-            break
+    found = _about(app, server.about_job("search", **query, app=app))
     _refuse_unread(found["reading"])
     called = _called(server, known)
-    names = called if _several(known) else {}
     return {"job": server.job, "clock": clock.said, **_narrowed_to(found),
             "places": [_place(place, called, clock) for place in found["places"]],
             "next": found["next"],
-            "note": _note(found["reading"], names, ends, clock.now, clock,
-                          deleted=begins is not None or ends is not None,
+            "note": _note(found["reading"], called if _several(known) else {}, ends, clock.now,
+                          clock, deleted=begins is not None or ends is not None,
                           found=bool(found["places"]),
-                          lately=tools.behind(said, tools.FOR_THE_WORDS, names, clock),
                           around=any("around" in place for place in found["places"]))}
-
-
-def _waits(settings: dict, found: dict, query: dict, end: float | None,
-           clock: Clock) -> tuple[float, ...]:
-    """For how many seconds a search waits before it looks again and once more: for none, unless
-    the words that were not `found` can stand in what is being recorded. Then a computer has recorded
-    something that is not here yet, which a server from before does not say, and the question goes
-    up to now. One that goes on with the older places does not. Nobody waits for the answer in a
-    scheduled run, and each request ends a file of the recorder."""
-    comes = any(one.get("coming") and not one["skipped"]
-                for one in found["reading"]["computers"])
-    return UP_TO_NOW if (comes and not found["places"] and not query["next"]
-                         and (end is None or end >= clock.now)
-                         and not settings.get("scheduled")) else ()
 
 
 @answering

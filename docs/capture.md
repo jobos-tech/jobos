@@ -336,13 +336,12 @@ and none is missing.
 
 A film is closed before its five minutes are over where somebody waits for it: the first one of a
 computer that is being set up, and the one that is being recorded when an agent is asked about the
-last minutes, or looks for words and finds none. It has twenty seconds at the least, the file of the
-sound is closed with it, and it happens once a minute at the most. A writer that lasts gets new
-programs for its next file then, which are started beside the old ones. Where a new feeder can have
-no picture for longer than three seconds, the module says for how long by `first_picture_seconds`,
-and the old programs go on with the film until then. The module for Linux says 65 on Wayland: a
-second reader of a share gets its first picture when the screen changes, and a desktop at rest
-changes with the minute of its clock.
+last minutes. It has twenty seconds at the least, the file of the sound is closed with it, and it
+happens once a minute at the most. A writer that lasts gets new programs for its next file then,
+which are started beside the old ones. Where a new feeder can have no picture for longer than three
+seconds, the module says for how long by `first_picture_seconds`, and the old programs go on with
+the film until then. The module for Linux says 65 on Wayland: a second reader of a share gets its
+first picture when the screen changes, and a desktop at rest changes with the minute of its clock.
 
 Where such a writer has no feeder, `lasting` means that one ffmpeg reads the source itself from the
 first file to the last. What the module named in `video_arguments` or `audio_inputs` then holds

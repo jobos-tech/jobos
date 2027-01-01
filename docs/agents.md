@@ -103,11 +103,9 @@ there after half a minute is named as missing, with the time after which it come
 has the rest. While nothing is recorded, as during a pause, nothing is waited for and the answer
 says so. A computer that records for a server on another computer is not asked: of that one the
 answer has what it sent last. A question about a longer time or another day is as fast as ever, and
-its last five to ten minutes can be missing. `jobos_search` also finds what you wrote a minute ago:
-where it finds nothing, JobOS does for it what it does for those questions, and searches once more.
-That takes up to fifteen seconds, and once in a minute at the most. While your browser opens
-[JobOS's page](page.md#signing-a-browser-in), the address in it has a sign-in for you alone. Until
-the browser is signed in, for two minutes at the most, JobOS's tools give nothing of the screen from
+its last five to ten minutes can be missing. While your browser opens [JobOS's
+page](page.md#signing-a-browser-in), the address in it has a sign-in for you alone. Until the
+browser is signed in, for two minutes at the most, JobOS's tools give nothing of the screen from
 that moment on. They wait for up to ten seconds, and then have the agent tell you so.
 
 `jobos_said` finds words in the transcripts of the meetings, and its `note` says how many of the

@@ -10,7 +10,7 @@ import time
 import unittest
 from unittest import mock
 
-from jobos import files, hermes, paths, ring
+from jobos import files, hermes, paths
 from jobos.client import pairing
 from jobos.client.recorder import supervisor
 from jobos.server import app, present, run
@@ -18,7 +18,6 @@ from tests.care_records_case import P, T0, WAIT, Doing
 from tests.present_case import SAYS, Case
 from tests.test_asking_requests import QUESTIONS, Asked
 from tests.test_hermes_plugin import local
-from tests.test_hermes_plugin_answers import TOKEN
 from tests.test_mcp_frame import Program
 from tests.test_mcp_tools import registered
 from tests.text_pass_case import line
@@ -67,27 +66,6 @@ class Requests(Case):
         before = self.ticks.now
         self.assertEqual(self.ask({"wait": 10 ** 9, "for": "picture"})[0], 200)
         self.assertAlmostEqual(self.ticks.now - before, 30)
-
-    def test_a_search_finds_what_stands_in_the_film_that_is_being_recorded(self):
-        """By the tool of the plugin. A word that is nowhere makes the person wait for the film once
-        in a minute."""
-        self.reader_works()
-        with self.store.transaction() as db:    # it was paired before the film began
-            db.execute("UPDATE clients SET created_at = ?", (T0,))
-        self.store.report(self.studio.id, {"recorder": SAYS | {
-            "writing": {ring.VIDEO: ring.segment_name(ring.VIDEO, T0)}}})
-        self.service.owner_token, self.service.settings = TOKEN, self.reading.settings
-        (self.tmp / "token").write_text(TOKEN, encoding="utf-8")
-        search = registered({"job": "acme", "token_file": str(self.tmp / "token"),
-                             "server": f"http://127.0.0.1:{self.server.server_address[1]}"})[
-            "jobos_search"][2]
-        for word, places, waits in (("last", 1, True), ("nowhere", 0, False), ("last", 1, False)):
-            with self.subTest(word=word):
-                before = self.ticks.now
-                answer = json.loads(search({"words": word}))
-                self.assertEqual(len(answer["places"]), places, answer)
-                self.assertIs(0 < self.ticks.now - before < 15, waits)
-                self.assertEqual(len(self.requests), 1)
 
     def test_without_a_wait_it_answers_at_once(self):
         before = self.ticks.now

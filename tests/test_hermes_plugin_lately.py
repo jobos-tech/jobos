@@ -1,7 +1,6 @@
 """Questions of an agent about the last minutes: `jobos_activity` with a few minutes, and
 `jobos_screen` for the screen as it is now. They have the server see to it first that what was
-recorded up to then is there (`jobos.server.present`), and say up to when it is. `jobos_search` does
-so where it finds nothing.
+recorded up to then is there (`jobos.server.present`), and say up to when it is.
 """
 
 import io
@@ -13,16 +12,14 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 from jobos import hermes_plugin
-from jobos.hermes_plugin import schemas, section, tools, words
+from jobos.hermes_plugin import schemas, section, tools
 from jobos.server import present
 from tests.test_hermes_plugin import local
 from tests.test_hermes_plugin_answers import (CLIENTS, JOB, LAPTOP, NO_ZONE, NOTHING, STOPPED,
-                                              TOWER, BothWays, Telling, load, refusal)
+                                              TOWER, BothWays, refusal)
 from tests.test_hermes_plugin_words import OWN, T, Noting
 from tests.test_hermes_plugin_words_activity import ACTIVITY, OFF, TEXT, told
 from tests.test_hermes_plugin_words_note import LAST, computer
-from tests.test_hermes_plugin_words_search import ELSEWHERE as SAID_ELSEWHERE
-from tests.test_hermes_plugin_words_search import NOT_READ, SEARCH, found, place
 
 NOW, FRAME, SEGMENTS = (f"{JOB}/{what}" for what in ("now", "frame", "segments"))
 NEXT = local(T // 300 * 300 + 300)
@@ -430,159 +427,6 @@ class AMomentOfTheLastMinutes(Case):
             "note": NOTHING[1]["message"]})
 
 
-class ASearch(Case):
-    """`jobos_search` for what a person wrote a moment ago. It stands in the recording that goes on,
-    which the server has read `after` the tool had it sent, and not `before`."""
-
-    COMING = computer(coming=[[T - 1, T + 5]])
-
-    def setUp(self):
-        super().setUp()
-        self.before, self.after = found(computers=(self.COMING,)), found(place())
-        self.then = None        # what is said to the second wait of a search, if it is another
-
-    def answer(self, method, path):
-        if path == SEARCH:
-            return self.after if self.sent else self.before
-        if path == NOW and self.then and len(self.sent) > 1:
-            return self.then
-        return super().answer(method, path)
-
-    def search(self, **args):
-        for noted in (self.queries, self.sent, self.listener.asked):
-            noted.clear()
-        return self.by_the_plugin("jobos_search", {"words": "qf"} | args)
-
-    def test_where_nothing_is_found_what_is_being_recorded_is_read_and_searched_too(self):
-        for args, more in (({}, {}), ({"from": local(T - 600)}, {"from": T - 600}),
-                           ({"to": local(T + 60)}, {}), ({"computer": "laptop"}, {})):
-            with self.subTest(args=args):
-                answer = self.search(**args)
-                self.assertEqual(self.sent, [(NOW, {
-                    "wait": 9, "for": "words", "clients": ["c_1"] if "computer" in args else None,
-                    **more})])
-                self.assertEqual(self.paths(), ["search", "now", "search"])
-                first, second = self.asked("search")
-                self.assertEqual(first, second)
-                self.assertEqual(len(answer["places"]), 1)
-                self.assertEqual(answer["note"], f"The screen is read up to {local(T - 1)}. {AFTER}"
-                                                 f"\n{words.THE_REST}")
-
-    def test_a_word_that_is_nowhere_is_missed_as_soon_as_all_is_read(self):
-        self.after = self.before
-        answer = self.search()
-        self.assertEqual((len(self.sent), self.paths()), (1, ["search", "now", "search"]))
-        self.assertEqual(answer["places"], [])
-        self.assertTrue(answer["note"].startswith(
-            f"{SAID_ELSEWHERE}\nThe screen is read up to {local(T - 1)}. {AFTER}"))
-
-    def test_the_person_is_told_of_one_search(self):
-        self.search()
-        self.assertEqual([headers.get("x-jobos-handed-on") for _, path, headers
-                          in self.listener.asked if path.startswith(SEARCH)], [None, "no"])
-
-    def test_what_is_found_at_once_is_told_at_once(self):
-        self.before = found(place(), computers=(self.COMING,))
-        self.assertEqual(len(self.search()["places"]), 1)
-        self.assertEqual((self.sent, self.paths()), ([], ["search"]))
-
-    def test_nor_does_one_wait_that_is_about_an_earlier_time_or_goes_on_with_the_older_places(self):
-        for args in ({"to": local(T)}, {"from": local(T - 600), "to": local(T - 60)},
-                     {"next": "c_1:7"}):
-            with self.subTest(args=args):
-                self.assertEqual(self.search(**args)["places"], [])
-                self.assertEqual((self.sent, self.paths()), ([], ["search"]))
-
-    def test_nor_one_where_nothing_is_to_come(self):
-        """No computer records at the moment, the settings leave its screen out, or the server is
-        one from before and does not say it."""
-        for computers in ((computer(),), (self.COMING | {"skipped": True},), ()):
-            with self.subTest(computers=computers):
-                self.before = found(computers=computers)
-                self.search()
-                self.assertEqual((self.sent, self.paths()), ([], ["search"]))
-
-    def test_nor_one_of_a_run_that_nobody_watches(self):
-        """Nobody waits for its answer, and each request ends a file of the recorder."""
-        context = Telling(self.settings)
-        load(context)
-        search = context.tools["jobos_search"][2]
-        for run, requests in (({"job_id": "0123456789ab"}, 0), (None, 1)):
-            context.run = run
-            self.sent.clear()
-            self.assertNotIn("error", json.loads(search({"words": "qf"})))
-            self.assertEqual(len(self.sent), requests, run)
-
-    def test_what_was_not_there_in_time_is_named(self):
-        """It waits twice, for fifteen seconds in all."""
-        self.answers[NOW] = says(("c_1", T - 195, "late"))
-        self.after = found(computers=(computer(coming=[[T - 195, T + 5]]),))
-        answer = self.search()
-        self.assertEqual([body["wait"] for _, body in self.sent], [9, 6])
-        self.assertEqual(self.paths(), ["search", "now", "search", "now", "search"])
-        self.assertEqual(answer["places"], [])
-        self.assertTrue(answer["note"].startswith(
-            f"{SAID_ELSEWHERE}\nThe screen is read up to {local(T - 195)}. {LATE}\n"))
-        self.assertNotIn(LAST, answer["note"])
-
-    def test_what_the_newest_picture_shows_is_told_before_the_others_are_read(self):
-        """A film's newest picture is read first, and what a person wrote a moment ago is on it."""
-        self.answers[NOW] = says(("c_1", T - 195, "late"), in_part_to=T - 1)
-        answer = self.search()
-        self.assertEqual(self.paths(), ["search", "now", "search"])
-        self.assertEqual(len(answer["places"]), 1)
-        self.assertTrue(answer["note"].startswith(
-            f"The screen is read up to {local(T - 1)}, but some pictures between {local(T - 195)} "
-            f"and then are not read yet. {MISSING}"))
-
-    def test_where_it_shows_nothing_of_it_the_others_are_waited_for(self):
-        self.answers[NOW] = says(("c_1", T - 195, "late"), in_part_to=T - 1)
-        self.after, self.then = self.before, says(("c_1", T - 1, None))
-        answer = self.search()
-        self.assertEqual([body["wait"] for _, body in self.sent], [9, 6])
-        self.assertEqual(self.paths(), ["search", "now", "search", "now", "search"])
-        self.assertTrue(answer["note"].startswith(
-            f"{SAID_ELSEWHERE}\nThe screen is read up to {local(T - 1)}. {AFTER}"))
-
-    def test_where_the_recorder_was_not_asked_it_does_not_search_again(self):
-        """On another computer than the server's, in a pause, or where nothing reads the words."""
-        for why, told in (("elsewhere", ELSEWHERE), ("unread", LAST),
-                          ("paused", "Nothing is recorded there at the moment: its state is "
-                                     "`paused`.")):
-            with self.subTest(why=why):
-                self.answers[NOW] = says(("c_1", T - 195, why))
-                answer = self.search()
-                self.assertEqual(self.paths(), ["search", "now"])
-                self.assertEqual(answer["places"], [])
-                self.assertIn(told, answer["note"])
-
-    def test_where_nothing_reads_the_words_it_says_why_as_ever(self):
-        self.before = found(computers=(computer(
-            coming=[[T - 1, T + 5]], read=[], unread=[[T - 90, T - 60]], read_from=None,
-            read_to=None),), sentence=OFF)
-        self.answers[NOW] = says(("c_1", None, "unread"))
-        self.assertEqual(self.search(), {"error": NOT_READ})
-
-    def test_a_server_that_does_not_know_the_request_and_one_that_fails_at_it_answer_as_before(
-            self):
-        self.before = found(computers=(self.COMING | {"recorded": []},))
-        for answer in (refusal(404, "not_found", "there is nothing at this address"),
-                       refusal(500, "internal", "it failed"), (None, b"")):
-            with self.subTest(answer=answer):
-                self.answers[NOW] = answer
-                told = self.search()
-                self.assertEqual(self.paths(), ["search", "now"])
-                self.assertEqual(told["places"], [])
-                self.assertTrue(told["note"].startswith(SAID_ELSEWHERE))
-                self.assertTrue(told["note"].endswith(LAST))
-
-    def test_a_sign_in_on_the_screen_is_waited_for_once(self):
-        self.before = refusal(409, tools.OPENS, "The page of JobOS opens.")
-        answer = self.search()
-        self.assertEqual((self.sent, self.paths()), ([], ["search"]))
-        self.assertEqual(answer["code"], tools.OPENS)
-
-
 class WhatIsTold(unittest.TestCase):
     def test_the_words_between_the_server_and_the_tools_are_the_same(self):
         self.assertEqual((tools.FOR_A_PICTURE, tools.FOR_THE_WORDS, tools.WAIT, tools.LATELY),
@@ -594,7 +438,6 @@ class WhatIsTold(unittest.TestCase):
 
     def test_no_wait_is_longer_than_a_request_may_take(self):
         self.assertLess(tools.WAIT, tools.TIMEOUT - 10)
-        self.assertLess(sum(words.UP_TO_NOW), tools.WAIT)
 
     def test_the_model_is_told_how_to_ask_and_that_a_later_question_needs_a_new_look(self):
         activity, screen = schemas.ACTIVITY["description"], schemas.SCREEN["description"]

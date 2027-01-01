@@ -6,12 +6,12 @@ import unittest
 
 from jobos.client import front_log
 from jobos.client.recorder import supervisor
-from jobos.hermes_plugin import schemas, tools, words
+from jobos.hermes_plugin import schemas, tools
 from jobos.server import present, text_pass
 from tests.documents import read
 from tests.test_fast_told_documents import section as part
 
-NUMBERS = {1: "one", 12: "twelve", 15: "fifteen", 20: "twenty"}
+NUMBERS = {1: "one", 12: "twelve", 20: "twenty"}
 
 
 class Case(unittest.TestCase):
@@ -29,8 +29,6 @@ class TheDesign(Case):
         shortest, near = (NUMBERS[seconds] for seconds in (supervisor.SHORTEST_SECONDS,
                                                            supervisor.NEAR_A_CUT_SECONDS))
         self.says(self.part, f"for {present.LONGEST:.0f} seconds at the most",
-                  f"for {sum(words.UP_TO_NOW)} seconds at the most (`UP_TO_NOW`)",
-                  f"after {words.UP_TO_NOW[0]} of them",
                   f"`minutes` of {tools.LATELY // 60} or less",
                   f"one of the last {tools.LATELY // 60} minutes that has not arrived",
                   "The recorder is asked once a minute at the most",
@@ -61,9 +59,7 @@ class TheGuides(Case):
                         "the recorded computer",
                   "which takes up to half a minute",
                   "While nothing is recorded, as during a pause, nothing is waited for",
-                  "up to this moment for the last 15 minutes or less",
-                  f"That takes up to {NUMBERS[sum(words.UP_TO_NOW)]} seconds, and once in a minute at "
-                  "the most")
+                  "up to this moment for the last 15 minutes or less")
         self.assertIn("The third sends the agent to the tools anew", read("docs/agents.md"))
         for schema in (schemas.ACTIVITY, schemas.SCREEN):
             self.assertIn("half a minute", schema["description"])

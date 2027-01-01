@@ -396,7 +396,7 @@ class TheList(unittest.TestCase):
         for name, expected in {
                 "jobos_computers": {"jobs", "clients"}, "jobos_timeline": {"timeline", "clients"},
                 "jobos_activity": {"activity", "clients", "now"},
-                "jobos_search": {"search", "clients", "now"},
+                "jobos_search": {"search", "clients"},
                 "jobos_screen": {"segments", "frame", "clients", "now"},
                 "jobos_meetings": {"meetings", "clients"}, "jobos_said": {"said", "clients"},
                 "jobos_transcript": {"meetings", "clients"},
