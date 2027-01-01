@@ -325,14 +325,15 @@ class Case(unittest.TestCase):
         return answer
 
     def until(self, held, what="it", seconds=30):
-        """Wait until `held` gives something, and return that."""
+        """Wait until `held` gives something, and return that. `what` names it where it does not
+        come, or is called then to say so."""
         end = time.monotonic() + seconds
         while time.monotonic() < end:
             found = held()
             if found:
                 return found
             time.sleep(0.02)
-        self.fail(f"{what} did not come within {seconds} seconds")
+        self.fail(f"{what() if callable(what) else what} did not come within {seconds} seconds")
 
     def over(self, job="acme"):
         """The last question once the agent is done with it."""

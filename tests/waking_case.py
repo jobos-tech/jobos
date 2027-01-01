@@ -47,10 +47,23 @@ def started(pid, by="jobos"):
     (place / "pids" / str(pid)).write_text(by)
 
 
+def patiently(action, *given):
+    """Do it, and again for some seconds while Windows refuses it. Windows replaces no file that
+    another program has open, and at times opens none that is being replaced. Each call looks for
+    its chat in the files of all, so calls side by side meet that, for a moment. Nothing else
+    refuses anything here."""
+    for _ in range(100):
+        try:
+            return action(*given)
+        except PermissionError:
+            time.sleep(0.02)
+    return action(*given)
+
+
 def whole(path, kept):
     part = path.with_suffix(f".{os.getpid()}")
     part.write_text(json.dumps(kept))
-    os.replace(part, path)
+    patiently(os.replace, part, path)
 
 
 def fail(line, status=1):
@@ -91,7 +104,8 @@ whole(place / "calls" / f"{number:03}.json", {
 steps = json.loads((place / "does.json").read_text(encoding="utf-8"))
 does = steps[min(number, len(steps) - 1)]
 
-chats = {path.stem: json.loads(path.read_text()) for path in (place / "chats").glob("*.json")}
+chats = {path.stem: json.loads(patiently(path.read_text))
+         for path in (place / "chats").glob("*.json")}
 name = given.get("--resume", [None])[0]
 if name is None:
     title = given["-c"][0]
@@ -268,9 +282,14 @@ class WakingCase(AutopilotCase):
 
     def cut_off(self, *turns):
         """Wait until each of these turns was cut off by what meets every task, and waits again. ->
-        the rows."""
+        the rows. Where that does not come it says how each of them stands."""
+        def stand():
+            return "the turns that are cut off (" + "; ".join(
+                f"{row['id']} {row['state']}, chat {row['chat']}, {row['fault'] or 'no fault'}"
+                if row["chat"] else f"{row['id']} {row['state']}, no chat"
+                for row in map(self.turn, turns)) + ")"
         self.until(lambda: all((row["state"], row["chat"] is None) == ("waits", False)
-                               for row in map(self.turn, turns)), "the turns that are cut off")
+                               for row in map(self.turn, turns)), stand)
         return [self.turn(turn) for turn in turns]
 
     def at_work(self, **does):
