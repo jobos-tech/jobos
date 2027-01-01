@@ -6,7 +6,8 @@ after they were recorded. With each answer about them it says what it knows of t
 asked about: what is recorded, and how far that is read. An agent that is not told of a gap takes
 the words that are missing for words that were never on a screen, so what is missing goes into the
 answer as its `note` (`_note`). Where nothing is read, and the server says why, the reason stands in
-the place of an answer (`_refuse_unread`).
+the place of an answer (`_refuse_unread`). Which windows were in front is known without a recognizer
+where a computer notes them, so `activity` tells them then, with the reason in its note.
 
 A question about the last minutes has the server see to it first that these are there
 (`tools.up_to_now`). The note says then up to when they are.
@@ -86,6 +87,10 @@ KINDS = {"unread": "The words of these times{of} are not read",
 `{of}` is the place of the computer's name."""
 
 
+IN_FRONT = "In front: "
+"""How the row of the server's text begins that says which applications were in front, and for how
+long (`jobos.server.digest`)."""
+
 LISTS = ("recorded", "deleted", "read", "in_part", "unread", "failed")
 """The lists of times that the server gives for each computer, each in the order of time. Asked
 about one application it gives one more, `unnoted`: what has no log of the windows."""
@@ -117,7 +122,8 @@ def activity(settings: dict, args: dict) -> dict:
     for change, part in zip(changes, parts[1:]):
         text += f"\n{_changed(change, clock)}\n{part['text']}"
     reading, now = _in_one([part["reading"] for part in parts]), parts[-1]["now"]
-    _refuse_unread(reading)
+    if not any(row.lstrip().startswith(IN_FRONT) for row in text.split("\n")):
+        _refuse_unread(reading)
     called = _called(server, known) if _several(known) else {}
     return {"job": server.job, "clock": clock.said, "from": tools._local(begins, clock),
             "to": tools._local(ends, clock), "now": tools._local(now, clock),

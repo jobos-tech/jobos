@@ -6097,7 +6097,9 @@ change is one. A place has the moment of its picture to the thousandth, and name
 the server says in `reading` the tools make a `note` of at most 1,000 characters: which times are
 not read, are read in part or could not be read, which computers the settings leave out, and, where
 a search found nothing, from when to when the screens are read. Where nothing is read and the server
-says why, the reason stands in the place of the answer.
+says why, the reason stands in the place of the answer. A text that names the applications that were
+in front is an answer all the same, because the log of the windows needs no recognizer, and the
+reason stands in its note.
 
 Both tools take `application`, a part of the name of an application, and then answer for the times
 at which it was in front. The `note` says of which times no window is noted. The answer of a server

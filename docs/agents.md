@@ -70,9 +70,11 @@ its own. A session started afterward has eighteen tools:
 
 `jobos_activity` and `jobos_search` answer from the words that the server has read on the recorded
 screens, so they need a recognizer on the server's computer ([The words on the
-screens](screen-words.md#the-words-on-the-screens)). Where nothing is read they say so, with the server's reason,
-and the other tools work without it. The `note` of an answer says which times are not read, so that
-the agent does not take what is missing for something that was never on a screen.
+screens](screen-words.md#the-words-on-the-screens)). Where nothing is read, `jobos_search` says so
+with the server's reason. `jobos_activity` says it too, and where the computer keeps a log of its
+windows it still tells which applications were in front and for how long. The other tools work
+without a recognizer. The `note` of an answer says which times are not read, so that the agent does
+not take what is missing for something that was never on a screen.
 
 Both take the name of an application, or a part of it such as `calc`, and then answer for the times
 at which it was in front. So "What did I do in the spreadsheet on Tuesday?" is one question of one

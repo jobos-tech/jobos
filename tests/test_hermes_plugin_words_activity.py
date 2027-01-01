@@ -89,6 +89,33 @@ class TheStretch(Told):
         self.assertEqual((query["start"], query["end"]), ([f"{T - 60}.500"], [f"{T - 1}.250"]))
 
 
+class WithoutWords(Told):
+    """Where no recognizer is there, or nothing is read yet, and the server says why."""
+
+    FRONT = ("In front: Firefox 21 min, File Explorer 7 s\n"
+             "14:00:05 to 14:21:12  (recorded, not read)")
+
+    def without_words(self, text, *computers):
+        self.answers[ACTIVITY] = told(
+            text, computers=computers or (computer(read=[], unread=[[T - HOUR, T]]),), sentence=OFF)
+        return self.activity()
+
+    def test_the_windows_that_were_in_front_are_told_with_the_reason(self):
+        several = f"laptop\n  {self.FRONT}\ntower\n  (no recording of the screen)"
+        for text in (self.FRONT, several):
+            with self.subTest(text=text):
+                answer = self.without_words(text)
+                self.assertEqual(answer["text"], text)
+                self.assertEqual(answer["note"].split("\n")[0], "The words of new recordings are "
+                                 f"not read. Tell the person why: {OFF}")
+
+    def test_a_text_that_names_no_window_is_no_answer(self):
+        for text in ("", "14:00:05 to 14:21:12  (recorded, not read)",
+                     "The row 'In front: Firefox' stands in a text of a screen"):
+            with self.subTest(text=text):
+                self.assertEqual(self.without_words(text), {"error": NOT_READ})
+
+
 class TheQuestion(Told):
     def test_the_server_is_asked_once_and_for_nothing_else(self):
         self.answers[CLIENTS] = 200, {"clients": [LAPTOP | {"id": "c_0", "left_at": 5.0}, LAPTOP,
