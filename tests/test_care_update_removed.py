@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import about, cli, words
+from jobos import about, app_control, cli, words
 from tests.test_about import receipt
 
 MAIN = "https://github.com/jobos-tech/jobos/archive/refs/heads/main.tar.gz"
@@ -46,7 +46,9 @@ class Removed(unittest.TestCase):
         for patch in (mock.patch.object(sys, "prefix", str(tool)),
                       mock.patch.object(about, "origin",
                                         lambda: {"url": MAIN, "archive_info": {}}),
-                      mock.patch.object(about, "line_start", lambda: "")):
+                      mock.patch.object(about, "line_start", lambda: ""),
+                      # With Smart App Control on, the line has more words (test_app_control.py).
+                      mock.patch.object(app_control, "state", lambda: 0)):
             patch.start()
             self.addCleanup(patch.stop)
 
