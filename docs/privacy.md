@@ -949,6 +949,11 @@ A deletion does not reach everything. These can stay:
   agent with a name is given as `hermes -p NAME sessions ...`. What Hermes had saved of the answers
   of these runs does go: within two minutes after the deletion while Hermes runs in the background,
   and otherwise once it does.
+- **What Hermes itself has deleted.** The words of a chat that is deleted there stay in the free
+  room of Hermes's own file, `state.db`, until others take their place. `hermes sessions optimize`
+  takes them out. It refuses while Hermes runs, so close its chats and its application first, and
+  end what runs in the background with `hermes gateway stop`. Afterward `hermes gateway start`
+  begins that again.
 - **A reply that you sent.** It is a message of the chat, which your colleagues can read there, and
   it stays in what was read of the chat.
 - **A reply that names nothing it rests on,** and what an agent said of a task that has no reply,
