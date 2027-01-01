@@ -931,18 +931,23 @@ def _no_home(home: Path, profile: str | None) -> str:
             "profile list` shows the agents there are")
 
 
-def _loses_it(dirs: paths.Dirs, agent: dict, had: dict, jobs: list[dict]) -> dict | None:
-    """The one of `jobs` for which this agent works until now and that no agent has once it works
-    for the job of `agent`. None where there is none.
+def _job_before(dirs: paths.Dirs, agent: dict, had: dict) -> str | None:
+    """The job for which this agent works until now, None where that is the one of `agent` already
+    or there is none.
 
     The settings that the plugin `had` count for more than JobOS's list, because Hermes's own
     command changes the job there too. The list still knows the job from before where an install
     ended in the middle, with the new one in the settings."""
+    listed = [one["job"] for one in known_agents(dirs) if _same(one["home"], agent["home"])]
+    return next((job for job in (hermes_plugin.usage.job(had.get("job")), *listed)
+                 if job and job != agent["job"]), None)
+
+
+def _loses_it(dirs: paths.Dirs, agent: dict, before: str | None, jobs: list[dict]) -> dict | None:
+    """The one of `jobs` that is the job `before` of this agent, where no agent has it once this one
+    works for the job of `agent`. None otherwise."""
     from jobos import connect       # which imports the server's modules
 
-    listed = [one["job"] for one in known_agents(dirs) if _same(one["home"], agent["home"])]
-    before = next((job for job in (hermes_plugin.usage.job(had.get("job")), *listed)
-                   if job and job != agent["job"]), None)
     kept = {one["job"] for one in _others(dirs, agent["home"]) if Path(one["home"]).is_dir()}
     kept |= {entry.job for entry in connect.entries(dirs)}
     return next((job for job in jobs if job["slug"] == before and before not in kept), None)
@@ -1145,7 +1150,8 @@ def _install(args: argparse.Namespace) -> int:
         drafts = hermes_replies.Replies(meetings, job["slug"], replies, replies_to, looks, is_read,
                                         bot)
         terminal = hermes_records.somebody_there()
-        lost = _loses_it(dirs, agent, meetings.had, jobs)
+        before = _job_before(dirs, agent, meetings.had)
+        lost = _loses_it(dirs, agent, before, jobs)
         if lost and terminal and not _changes(terminal, home, lost, job):
             return 1
         if why := meetings.settle(terminal) or drafts.settle(terminal):
@@ -1238,8 +1244,11 @@ def _install(args: argparse.Namespace) -> int:
               "`telegram` for example. A delivery that was set before is kept.")
     # Last of all that is done, so that the gateway that starts has the plugin with what was set.
     meetings.start(command, home)
+    goes_on = [] if before is None else meetings.goes_on(
+        next((_named(one) for one in jobs if one["slug"] == before), before), _named(job),
+        drafts.replies is None and drafts.are_on())
     # Of a place that both go to, that nobody could check it is said once.
-    for line in dict.fromkeys(meetings.said(since, home, drafts.are_on())
+    for line in dict.fromkeys(goes_on + meetings.said(since, home, drafts.are_on())
                               + drafts.said(since, home)):
         print(line)
     if not meetings.unsigned:       # which the question has said, with the same command

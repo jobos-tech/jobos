@@ -149,6 +149,96 @@ class WithoutATerminal(Second):
             self.assertIn("worked for Acme Ltd until now", self.runs("globex")[-3])
 
 
+class WhatGoesOn(Second):
+    """What the agent did by itself for the job before is in its settings, and holds for the new one
+    as well. Nobody has said that again, so the command does."""
+
+    MEETINGS = "writes the record of each meeting a few minutes after its end"
+    DAYS = "makes the records of each day at 18:30"
+    REPLIES = "drafts replies to your colleagues"
+    SENT = "Each record that it sends goes to Ana (dm) on telegram."
+
+    def says(self, *words, job="globex", at=None, before="acme", **settings):
+        """What a change to this job says of it, each time from the same beginning: at a terminal
+        after a yes, and where nobody can be asked."""
+        said = []
+        for runs in (self.types, self.runs):
+            self.is_set_to(before, **settings)
+            self.lists_agents((self.root, None, before), *at or ())
+            answers = {} if runs == self.runs or at or job == before else {"answers": ["1"]}
+            printed = runs(job, *words, **answers)
+            said.append([line for line in (printed[1] if runs == self.types else printed)
+                         if "goes on" in line])
+        self.assertEqual(said[0], said[1])
+        return said[0]
+
+    def goes(self, does, *ends, sent="", old="Acme Ltd"):
+        return [f"For Globex this agent goes on with what it did for {old}: it {does}. {sent}"
+                f"{' ' if sent else ''}`jobos hermes install globex {' '.join(ends)}` ends that."]
+
+    def test_each_that_is_on_is_named_with_what_ends_it(self):
+        for settings, *expected in (
+                ({"records": True, "evening": "18:30", "replies": True},
+                 f"{self.MEETINGS}, {self.DAYS} and {self.REPLIES}", "--records off",
+                 "--evening off", "--replies off"),
+                ({"records": "on", "evening": "18:30"}, f"{self.MEETINGS} and {self.DAYS}",
+                 "--records off", "--evening off"),
+                ({"records": True, "evening": ""}, self.MEETINGS, "--records off"),
+                ({"records": False, "evening": "18:30"}, self.DAYS, "--evening off"),
+                ({"records": False, "replies": True}, self.REPLIES, "--replies off")):
+            with self.subTest(**settings):
+                self.assertEqual(self.says(**settings, deliver="local"), self.goes(*expected))
+        self.assertEqual(self.says(records=False, evening=False, replies=False), [])
+
+    def test_where_each_record_goes_is_said_too(self):
+        """The chat of the job before can have others in it than the new one is for."""
+        place = {"deliver": "telegram:123456"}
+        self.assertEqual(self.says(records=True, **place),
+                         self.goes(self.MEETINGS, "--records off", sent=self.SENT))
+        self.assertEqual(self.says(records=False, evening="18:30", **place),
+                         self.goes(self.DAYS, "--evening off", sent=self.SENT))
+        self.assertEqual(self.says(records=False, replies=True, **place),
+                         self.goes(self.REPLIES, "--replies off"))
+
+    def test_of_what_this_command_sets_it_says_nothing_twice(self):
+        on = {"records": True, "evening": "18:30", "replies": True, "deliver": "telegram:123456"}
+        for words, *expected in (
+                (["--records", "off"], f"{self.DAYS} and {self.REPLIES}", "--evening off",
+                 "--replies off"),
+                (["--evening", "off"], f"{self.MEETINGS} and {self.REPLIES}", "--records off",
+                 "--replies off"),
+                (["--replies", "off"], f"{self.MEETINGS} and {self.DAYS}", "--records off",
+                 "--evening off"),
+                (["--replies", "telegram:123456"], f"{self.MEETINGS} and {self.DAYS}",
+                 "--records off", "--evening off")):
+            with self.subTest(words=words):
+                self.assertEqual(self.says(*words, **on), self.goes(*expected, sent=self.SENT))
+        self.assertEqual(self.says("--deliver", "off", **on), self.goes(
+            f"{self.DAYS} and {self.REPLIES}", "--evening off", "--replies off"),
+            "of the records the line about their place tells")
+
+    def test_it_is_said_where_another_agent_keeps_the_old_job_and_where_the_server_has_it_no_more(
+            self):
+        other = self.root / "profiles" / "acme"
+        other.mkdir(parents=True)
+        on = {"records": True, "deliver": "local", "at": [(other, "acme", "acme")]}
+        self.assertEqual(self.says(**on), self.goes(self.MEETINGS, "--records off"))
+        self.assertEqual(self.says(**on, before="initech"),
+                         self.goes(self.MEETINGS, "--records off", old="initech"))
+
+    def test_records_that_cannot_be_written_for_want_of_a_place_are_not_promised(self):
+        """A line of its own says so then."""
+        self.assertEqual(self.says(records=True), [])
+
+    def test_the_same_job_again_and_an_agent_that_had_none_are_told_nothing(self):
+        self.assertEqual(self.says(records=True, evening="18:30", before="globex"), [])
+        self.lists_agents()
+        (self.root / "set.json").write_text(json.dumps(
+            {f"{hermes.ENTRY}.settings.{key}": value
+             for key, value in {"records": True, "evening": "18:30"}.items()}))
+        self.assertNotIn("goes on with", " ".join(self.runs("globex")))
+
+
 class WhichJob(Second):
     def test_the_same_job_again_is_nothing_to_ask(self):
         self.says_nothing("acme")

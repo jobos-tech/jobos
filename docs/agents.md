@@ -145,9 +145,14 @@ To have an agent change its job, run `jobos hermes install` for it with the othe
 the command says for which job the agent works, and that no agent has that job once it changes, and
 asks whether to go on. Enter is a no: nothing is changed then, and the two commands above are named
 for the new job. Without a terminal the agent changes at once, and the last lines say which job has
-no agent any more, with the two commands for that one. Nothing is asked or said where another agent
-has the old job as well. `hermes plugins config jobos` changes the job too, without a word about the
-old one, and a gateway that is running has it at the latest when it is started again.
+no agent any more, with the two commands for that one. None of that is asked or said where another
+agent has the old job as well. `hermes plugins config jobos` changes the job too, without a word
+about the old one, and a gateway that is running has it at the latest when it is started again.
+
+What the agent did by itself for the old job it does for the new one from then on: the records of
+meetings, the daily pass and the drafts of replies stay as they were set, and so does the place to
+which a record is sent. `jobos hermes install` says which of them are on, where a record goes, and
+which options end them.
 
 When Hermes switches a plugin on, it gives the plugin's tools to every platform for which it keeps a
 list of toolsets. If you took JobOS's tools from a platform, with `hermes tools disable jobos

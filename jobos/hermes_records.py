@@ -453,6 +453,28 @@ class Meetings:
                          f"`{by_hand(self.profile, 'cron status')}` says whether it does.")
         return lines
 
+    def goes_on(self, before: str, now: str, replies: bool) -> list[str]:
+        """What the agent did by itself for the job `before` and does for the job `now` from here
+        on, as a line with what ends it. It is in the settings that the agent keeps, and the person
+        has not said it again. `replies` is whether it drafts replies too. Empty where nothing is
+        on. The place of the records is kept as well, and can be a chat with others in it."""
+        to, day = following.place(self.had.get("deliver")), self.had.get("evening")
+        kept = [(words, ends) for is_on, words, ends in (
+            (self.records is None and self.deliver is None and to
+             and following.is_on(self.had.get("records")),
+             "writes the record of each meeting a few minutes after its end", "--records off"),
+            (self.evening is None and hermes_plugin.evening.schedule(day),
+             f"makes the records of each day at {day}", "--evening off"),
+            (replies, "drafts replies to your colleagues", "--replies off")) if is_on]
+        if not kept:
+            return []
+        does, ends = zip(*kept)
+        sent = "" if self.deliver is not None or to in ("", hermes.SENDS_NONE) or \
+            ends == ("--replies off",) else (
+                f" Each record that it sends goes to {described(to, self.known())}.")
+        return [f"For {now} this agent goes on with what it did for {before}: it "
+                f"{hermes._in_words(list(does))}.{sent} `{self.again} {' '.join(ends)}` ends that."]
+
     def _answered(self, to: str) -> list[str]:
         """What the agent does after the answer to the question, and the one command that changes
         it."""
