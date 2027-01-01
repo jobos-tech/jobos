@@ -9,6 +9,7 @@ import unittest
 from unittest import mock
 
 from jobos import app_control, update
+from jobos.server import page
 from tests import test_care_update_window as updates
 from tests import test_install_scripts as scripts
 from tests.care_update_support import PIDS, Computer
@@ -40,13 +41,13 @@ class Puts(Computer):
     def program(self, name, path=None):
         return {"uv": self.uv, "powershell": self.shell}.get(name)
 
-    def put(self, window):
+    def put(self, window, beside=BESIDE):
         """`put_beside`, for which this window opens, or this error comes in its place."""
         opens = {"side_effect": window if isinstance(window, Exception) else window.opens}
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.object(update, "_open_window", **opens), contextlib.redirect_stdout(out), \
                 contextlib.redirect_stderr(err):
-            code = update.put_beside(self.dirs, BESIDE, print)
+            code = update.put_beside(self.dirs, beside, print)
         return code, out.getvalue(), err.getvalue()
 
     def assertRunsOn(self, answer, why):
@@ -111,6 +112,18 @@ class Puts(Computer):
         self.shell = None
         self.assertEqual(self.put(AssertionError("a window was opened"))[0], 1)
         self.assertEqual(set(self.journal()["ends"]), {"server", "client"})
+
+    def test_after_a_window_that_was_closed_the_finish_opens_no_page(self):
+        """The person types it then. It starts again what was ended, and only the window has the
+        words for what comes after that."""
+        again = BESIDE._replace(then=[*BESIDE.then, "--page-again"])
+        self.assertEqual(self.put(updates.Window(self), again)[0], 0)
+        self.assertEqual(self.roles, {}, "ended for a window that never came to its end")
+        with mock.patch.object(page, "show", side_effect=AssertionError("a page was opened")):
+            code, out, err = self.run_command("--finish")
+        self.assertEqual((code, err, self.journal()), (0, "", None), out)
+        self.assertEqual(self.roles, {"server": "entry", "client": "entry"})
+        self.assertNotIn("page", out)
 
     def test_on_a_full_disk_everything_runs_on(self):
         full = OSError(errno.ENOSPC, "No space left on device")

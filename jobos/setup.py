@@ -507,6 +507,7 @@ class Setup:
         self.first_picture = 0.0            # when the recorder was seen to have one
         # The moment of which a picture was shown, and the end of its recording, where it is known.
         self.shown: tuple[int, int | None] | None = None
+        self.page_opened = False            # whether a browser was given the server's page
         self.readers: list[str] = []        # the agents that can look into the recordings now
         self.told_where = False             # whether the person knows where the commands work
         self.signed_in = True               # False where the setup knows that Hermes is not
@@ -1452,7 +1453,8 @@ class Setup:
     def finish_words(self) -> None:
         """The last step: wait for the words where they are still being fetched, and say what came
         of it. On Windows it goes on in a window that waits for the end of this setup, which is why
-        nothing comes after it."""
+        nothing comes after it. The server starts again there and knows no browser any more, so the
+        window opens the page once more where this setup had opened it."""
         work = self.words_work
         if work is None:
             return
@@ -1468,7 +1470,7 @@ class Setup:
             self.terminal.say(f"{WORDS_NOT_READ} `jobos words install` begins again.")
             return
         self.words_work = None
-        words.outcome(work, self.terminal)
+        words.outcome(work, self.terminal, self.page_opened)
 
     def first_recording(self) -> None:
         """Step 10: wait for the first recording of this setup to reach the server, and show the
@@ -1599,6 +1601,7 @@ class Setup:
             return False
         self.terminal.say("The page opens in your browser. If none appears, `jobos server page` "
                           "prints an address to open in one. The setup goes on here.")
+        self.page_opened = True
         return True
 
     def gone(self) -> None:

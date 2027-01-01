@@ -37,6 +37,18 @@ class Case(test_setup.Computer, test_words.Case):
 
     deliver = test_setup.OnOneComputer.deliver
 
+    def looks(self, answer, opens=True):
+        """A first setup up to its end, whose person gives this answer to whether they want to look
+        at the first picture on the page. `opens` is whether a browser can be started. Returns what
+        the setup said and how often it had the page opened."""
+        self.clock.after(200, lambda: self.deliver(NOW + 3, picture=False))
+        with mock.patch.object(setup, "_browser_has_a_window", lambda system: True), \
+                mock.patch.object(setup.timeline, "frame", return_value=b"a picture"), \
+                mock.patch.object(setup.page, "show", return_value=("", opens)) as show:
+            code, out, err = self.first_run([*ANSWERS, "Both", answer], system="linux")
+        self.assertEqual((code, err), (0, ""), out)
+        return out, show.call_count
+
     def asked_about(self):
         """The questions about the words."""
         return [asked for asked in self.person.questions if "words on your screens" in asked]
@@ -116,6 +128,12 @@ class Question(Case):
                 _, out, _ = self.first_run([*ANSWERS, "Not now"], wait=False)
                 self.assertTrue(self.asked_about()[0].endswith(" goes on. Shall it?"))
                 self.assertNotIn("swap", out)
+
+    def test_the_page_that_was_opened_stays_where_the_server_runs_on(self):
+        with mock.patch.object(update, "put_beside", side_effect=AssertionError("a window")):
+            out, opened = self.looks("Yes.")
+        self.assertEqual(opened, 1)
+        self.assertTrue(out.endswith(f"\n{SCREENS}\n{CALLS}\n{FOUND}\n"), out)
 
     def test_enter_takes_both(self):
         code, out, err = self.first_run([*ANSWERS, None], wait=False)
@@ -294,6 +312,16 @@ class OnWindows(Case):
         self.assertEqual(self.windows, [["words", "install", "--placed"]])
         self.assertTrue(out.endswith("\nIt goes on in the window.\n"), out)
         self.assertInOrder(out, ["jobos server page", "It goes on in the window."])
+
+    def test_the_window_opens_the_page_again_that_the_setup_has_opened(self):
+        """The server that it starts again knows no browser that was signed in before."""
+        for answer, opens, more in (("Yes.", True, ["--page-again"]), ("Yes.", False, []),
+                                    ("No.", True, [])):
+            with self.subTest(answer, opens=opens):
+                self.setUp()
+                _, opened = self.looks(answer, opens)
+                self.assertEqual((opened, self.windows), (
+                    int(answer == "Yes."), [["words", "install", "--placed", *more]]))
 
     def with_winget(self):
         """Let this Windows have a stand-in for winget and lack the runtime until that has run.

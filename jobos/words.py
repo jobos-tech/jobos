@@ -36,6 +36,7 @@ import sys
 import sysconfig
 import tempfile
 import threading
+import time
 import wave
 from pathlib import Path
 from typing import Callable, Iterator, NamedTuple
@@ -708,8 +709,10 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
                     "that is there already. Where that fails, JobOS stays as it is.")
     brings.add_argument("what", nargs="?", choices=KINDS,
                         help="only the words on the screens, or only what is said in calls")
-    # What the window on Windows runs at its end, where the packages have to be there.
+    # What the window on Windows runs at its end, where the packages have to be there. The second
+    # is for a setup that had opened the server's page.
     brings.add_argument("--placed", action="store_true", help=argparse.SUPPRESS)
+    brings.add_argument("--page-again", action="store_true", help=argparse.SUPPRESS)
 
 
 def _command(args: argparse.Namespace) -> int:
@@ -726,8 +729,11 @@ def _command(args: argparse.Namespace) -> int:
     if args.words is None:
         return show(dirs, settings, terminal)
     with _ends_as_by_ctrl_c():
-        return install(paths.prepare(dirs), settings, (args.what,) if args.what else KINDS,
-                       terminal, args.placed)
+        status = install(paths.prepare(dirs), settings, (args.what,) if args.what else KINDS,
+                         terminal, args.placed)
+        if args.page_again and status == 0:
+            _open_page_again(dirs, terminal)
+        return status
 
 
 def show(dirs: paths.Dirs, settings: dict, terminal) -> int:
@@ -808,6 +814,30 @@ def install(dirs: paths.Dirs, settings: dict, kinds: tuple[str, ...], terminal,
     return outcome(work, terminal)
 
 
+def _open_page_again(dirs: paths.Dirs, terminal) -> None:
+    """Have the browser open the page of today, signed in, for the last words of the window on
+    Windows. The setup had opened the page, and the window has ended the server since, which takes
+    every sign-in with it. `jobos update --finish` has started the server again right before this,
+    and does not wait for one that is slow to answer. Whatever keeps the page from opening is said
+    and is no failure of the install."""
+    from jobos.client import icon_menu
+    from jobos.server import running
+    from jobos.setup import WAIT_SECONDS
+
+    deadline = time.monotonic() + WAIT_SECONDS
+    with autostart.still_waiting(terminal.say, "Still waiting for JobOS's server to answer",
+                                 WAIT_SECONDS):
+        while running.find(dirs) is None:
+            if time.monotonic() >= deadline:
+                terminal.say("JobOS's server does not answer yet. Once it does, `jobos server "
+                             "page --open` opens its page.")
+                return
+            time.sleep(autostart.POLL_SECONDS)
+    if icon_menu.open_the_page(dirs, autostart._system()) == 0:
+        terminal.say("The page opens in your browser once more, because JobOS's server has "
+                     "started again.")
+
+
 def not_here() -> tuple[str | None, list[str] | None]:
     """Why the command cannot install anything on this computer, or None and how uv is started."""
     from jobos import update
@@ -842,9 +872,10 @@ def follow(work: Install, terminal) -> None:
         terminal.progress(work.progress())
 
 
-def outcome(work: Install, terminal) -> int:
+def outcome(work: Install, terminal, page_again: bool = False) -> int:
     """Say what came of it, and return the status of the command. Where the second step is still to
-    be taken, that is begun here, in a window that waits for the end of this command."""
+    be taken, that is begun here, in a window that waits for the end of this command. With
+    `page_again` the window opens the server's page at its end."""
     from jobos import update
 
     lacks, failures, ready = work.plan.lacks, work.failures, work.ready()
@@ -862,7 +893,8 @@ def outcome(work: Install, terminal) -> int:
                      "recordings.")
     status = 0
     if ready:
-        then = ["words", "install", *(ready if len(ready) == 1 else []), "--placed"]
+        then = ["words", "install", *(ready if len(ready) == 1 else []), "--placed",
+                *["--page-again"] * page_again]
         status = update.put_beside(work.dirs, update.Beside(work.asks(ready), then),
                                    terminal.say)
     if not failures:

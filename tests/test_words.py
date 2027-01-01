@@ -21,6 +21,7 @@ import tempfile
 import threading
 import time
 import unittest
+import webbrowser
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -29,7 +30,7 @@ from jobos import (about, app_control, autostart, cli, files, network, own_files
                    setup, update, words)
 from jobos.client import pairing
 from jobos.client.recorder import supervisor
-from jobos.server import engines, memory, run, text_engines
+from jobos.server import engines, memory, page, run, running, text_engines
 from jobos.server.store import Store
 from tests.test_low_memory import tells
 from tests.test_about import installed
@@ -998,6 +999,91 @@ class InAWindow(Windows):
         self.assertEqual((code, self.asked(), self.put), (1, [], []))
         self.assertTrue(err.startswith("jobos: uv has ended well, and what reads the words is not "
                                        "beside JobOS. So nothing was installed. "), err)
+
+
+class ThePageAgain(Windows):
+    """The end of the window where the setup had opened the server's page. The server that answers
+    again and the browser are stand-ins."""
+
+    SAID = ("The page opens in your browser once more, because JobOS's server has started "
+            "again.\n")
+
+    def setUp(self):
+        super().setUp()
+        self.puts("rapidocr", "onnxruntime", "faster_whisper")
+        self.holds('{ name = "rapidocr" }', '{ name = "onnxruntime" }',
+                   '{ name = "faster-whisper" }')
+        store = Store(run.store_path(self.dirs))
+        store.add_job("acme", "Acme Ltd")
+        store.close()
+        known = SimpleNamespace(server="http://127.0.0.1:8760",
+                                job={"slug": "acme", "name": "Acme Ltd"})
+        here = {"host": "127.0.0.1", "port": 8760}
+        self.looks, self.opened, self.starts_one = [None, None, here], [], True
+        for owner, name, value in (
+                (pairing, "load", lambda dirs: known),
+                (running, "find", self.find), (autostart, "POLL_SECONDS", 0.001),
+                (page, "address", lambda host, port, *_: f"http://{host}:{port}/#ticket=new"),
+                (webbrowser, "open", self.browser)):
+            patch = mock.patch.object(owner, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def find(self, dirs):
+        """What each look for the server finds. The last one holds from then on."""
+        return self.looks.pop(0) if len(self.looks) > 1 else self.looks[0]
+
+    def browser(self, address):
+        self.opened.append(address)
+        return self.starts_one
+
+    def ends(self, *more):
+        return self.run_command("install", "--placed", *more)
+
+    def test_it_opens_at_the_very_end_once_the_server_answers(self):
+        days = [time.strftime("%Y-%m-%d")]
+        code, out, err = self.ends("--page-again")
+        days.append(time.strftime("%Y-%m-%d"))
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertTrue(out.endswith(f"\n{SCREENS}\n{CALLS}\n{self.SAID}"), out)
+        [address] = self.opened
+        self.assertIn(address, ["http://127.0.0.1:8760/#ticket=new&job=acme&view=timeline&day="
+                                f"{day}" for day in days])
+
+    def test_without_that_word_no_page_opens(self):
+        """As where the setup had opened none, and after `jobos words install` typed by hand."""
+        code, out, err = self.ends()
+        self.assertEqual((code, err, self.opened), (0, "", []))
+        self.assertTrue(out.endswith(f"\n{SCREENS}\n{CALLS}\n"), out)
+
+    def test_where_no_browser_starts_the_install_has_come_out_well(self):
+        self.starts_one = False
+        code, out, err = self.ends("--page-again")
+        self.assertEqual((code, len(self.opened)), (0, 1))
+        self.assertEqual(err, "jobos: no browser could be started. `jobos server page` prints an "
+                              "address to open in one\n")
+        self.assertNotIn(self.SAID, out)
+
+    def test_where_the_server_does_not_come_back_the_command_for_later_is_named(self):
+        self.looks = [None]
+        with mock.patch.object(setup, "WAIT_SECONDS", 0.02):
+            code, out, err = self.ends("--page-again")
+        self.assertEqual((code, err, self.opened), (0, "", []))
+        self.assertTrue(out.endswith(
+            f"\n{CALLS}\nJobOS's server does not answer yet. Once it does, `jobos server page "
+            "--open` opens its page.\n"), out)
+
+    def test_where_the_install_has_failed_nothing_is_said_of_the_page(self):
+        with mock.patch.dict(os.environ, STAND_IN_SCREENS="blind"):
+            code, out, err = self.ends("--page-again")
+        self.assertEqual((code, self.opened, len(self.looks)), (1, [], 3), err)
+        self.assertNotIn("page", out + err)
+
+    def test_the_help_names_no_word_of_the_windows(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            cli.main(["words", "install", "--help"])
+        self.assertNotRegex(out.getvalue(), "--(placed|page-again)")
 
 
 WINGET = """

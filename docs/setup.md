@@ -606,6 +606,11 @@ other `jobos` command before that: uv cannot replace a program that runs. What y
 and an AI agent that was given `jobos mcp`, you have to end before, and the command says so before
 it fetches anything.
 
+A server that starts again knows no browser that was signed in before. So if you looked at the first
+picture in your browser during the setup, the window opens the page of the day there once more at
+its end. A window that you close before that opens nothing. Then `jobos update --finish` starts
+again what was ended, and `jobos server page --open` opens the page.
+
 Both recognizers also need Microsoft's Visual C++ runtime on Windows, which a new Windows lacks. The
 command and the setup ask whether winget shall install it. That is a question of its own, because
 the runtime is installed for the whole computer. Enter is a yes, since you have just chosen the
