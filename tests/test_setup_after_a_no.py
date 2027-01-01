@@ -219,7 +219,8 @@ class OnAnotherSystem(AfterIt):
         said = self.again("", None)
         self.assertEqual(self.asked, [DIALOG, LOOK])
         self.assertInOrder(said, [
-            "The recorder runs, but the desktop has not been allowed to share the screen.", DIALOG,
+            "The recorder runs, but the desktop has not been allowed to share the screen. The "
+            "desktop has to be asked before", DIALOG,
             "The stand-in for the system allows the recording.", RECORDS, FIRST, LOOK, LATER,
             STATUS])
         self.assertNotIn(NOTHING, said)

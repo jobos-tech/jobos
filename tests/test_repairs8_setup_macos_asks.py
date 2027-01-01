@@ -17,7 +17,7 @@ from jobos import autostart, cli, setup
 from jobos.client import cli as client_cli
 from jobos.client.recorder import macos
 from tests import test_setup as stand_ins
-from tests.test_macos_permissions import GOES_ON, NO_RESTART, WAITS
+from tests.test_macos_permissions import GOES_ON, NO_RESTART, NOT_ASKED, WAITS
 
 ALLOW = client_cli._allow       # the command itself, which the stand-in computer replaces
 BY_THE_APPLICATION = ("Started this way the recorder runs as the application JobOS, and macOS asks "
@@ -83,8 +83,9 @@ class OnAMac(stand_ins.Computer):
                                   (client_cli, "_allow", ALLOW),
                                   (client_cli, "_system", lambda: "darwin"),
                                   (macos, "ask", self.macos_asks),
-                                  (macos, "allowed", lambda app: {"screen": self.asked > 0,
-                                                                  "microphone": "granted"})):
+                                  (macos, "allowed", lambda app: {
+                                      "screen": self.asked > 0,
+                                      "microphone": "granted" if self.asked else "unknown"})):
             self.enterContext(mock.patch.object(target, name, put))
 
     def macos_asks(self, app, wait=True):
@@ -137,7 +138,7 @@ class TheSetup(OnAMac):
 
     def test_nor_where_macos_does_not_let_it_record_the_screen_yet(self):
         _, err = self.not_answered(screen=False)
-        self.assertEqual(err, f"{REFUSES}\n")
+        self.assertEqual(err, f"{REFUSES} {NO_RESTART}\n")
         self.assertTrue(err.endswith(f" {NO_RESTART}\n"), err)
 
     def after_a_deny(self, command, *answers, **options):
@@ -150,8 +151,9 @@ class TheSetup(OnAMac):
             code, out, err = self.first_run(answers, job="Acme Ltd", wait=False, **options)
         self.assertEqual((code, err), (0, f"{client_cli.MACOS_REFUSES.format(command)}\n"))
         self.assertInOrder(out, [
-            "macOS asks about the application JobOS now",
-            f".\n{WAITS.format('the setup goes on')}\n\n{KEPT}\n`jobos client status` says later",
+            f"macOS asks about the application JobOS now, for what it may not do yet: "
+            f"{client_cli.MACOS_SCREEN}. {NOT_ASKED}.\n{WAITS.format('the setup goes on')}\n\n"
+            f"{KEPT}\n`jobos client status` says later",
             f"This computer is set up for Acme Ltd and is not recording now. What it records is "
             f"kept on this computer.\n{KEPT} {GOES_ON.replace('jobos client allow', command)}\n"])
         behind = out[out.index(KEPT):] + err

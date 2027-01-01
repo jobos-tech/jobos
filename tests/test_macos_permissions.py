@@ -73,6 +73,14 @@ WAITS = ("JobOS waits for your answers, for five minutes at most. macOS does not
 """What stands below macOS's questions where somebody is waited for. The braces are for what comes
 after the wait."""
 
+BOTH = f"{client_cli.MACOS_MICROPHONE}, {client_cli.MACOS_SCREEN}"
+"""Both questions of macOS, in the order in which they come."""
+
+NOT_ASKED = (
+    "macOS does not ask about the microphone again after a Don't Allow. So that your voice is "
+    "recorded as well, turn JobOS on in System Settings, under Privacy & Security, Microphone")
+"""What stands behind the question about the screen where the microphone was refused."""
+
 GOES_ON = (
     "To allow the screen, run `jobos client allow` at the Mac. macOS asks about it only once: "
     "after a Deny that command opens the list in which you turn JobOS on, in System Settings under "
@@ -776,7 +784,7 @@ class Allow(OnAMac):
                               "Mac. This command has no terminal, so it does not wait for the "
                               "answers.\n")
         self.assertEqual(err, (
-            f"jobos: somebody at the Mac has to answer: {client_cli.MACOS_STEPS}. The recording "
+            f"jobos: somebody at the Mac has to answer: {BOTH}. The recording "
             "begins by itself a few seconds after the last answer. `jobos client status` says then "
             f"whether the recorder records. {NO_RESTART}\n"))
         self.assertEqual(self.mac.kept["asked"], [[APPLICATION, "microphone"],
@@ -793,7 +801,7 @@ class Allow(OnAMac):
             "account. Then choose Allow for the private window picker, and Later for Quit & "
             "Reopen. It records a few seconds after your last answer.")
         for missing, steps, answers in (
-                (("microphone", "screen"), client_cli.MACOS_STEPS, f"{microphone} {screen}"),
+                (("microphone", "screen"), BOTH, f"{microphone} {screen}"),
                 (("screen",), client_cli.MACOS_SCREEN, screen),
                 (("microphone",), client_cli.MACOS_MICROPHONE, microphone)):
             with self.subTest(missing):
@@ -807,6 +815,33 @@ class Allow(OnAMac):
                 self.assertIn(f" has to answer: {steps}. The recording begins by itself ", err)
                 self.assertEqual(icon_menu._word("allow", code, out, err),
                                  ("macOS asks you now", answers))
+
+    def test_before_the_wait_only_the_questions_that_come_are_announced(self):
+        """The person looks for a window that is announced. Where the microphone was refused, they
+        read where it is turned on, and not first once the screen is allowed."""
+        deny = WAITS.format("this command ends")
+        for allows, kept, questions, wait in (
+                (["microphone"], "microphone", client_cli.MACOS_SCREEN, deny),
+                ([], "microphone", f"{client_cli.MACOS_SCREEN}. {NOT_ASKED}", deny),
+                (["screen"], "screen", client_cli.MACOS_MICROPHONE, deny.partition(" macOS ")[0])):
+            with self.subTest(kept, allows=allows):
+                self.terminal = True
+                self.mac.change(allows=allows, screen={}, microphone={}, noted=False)
+                self.client("allow")
+                if kept == "screen":
+                    self.mac.change(microphone={})
+                _, out, err = self.client("allow")
+                self.assertEqual(out.splitlines()[:2], [
+                    "macOS asks about the application JobOS now, for what it may not do yet: "
+                    f"{questions}.", wait])
+                self.assertNotIn(NO_RESTART, err, "the microphone has its answer")
+                if kept == "microphone":
+                    self.terminal = False
+                    _, _, err = self.client("allow")
+                    self.assertEqual(err, f"jobos: somebody at the Mac has to answer: {questions}. "
+                                          "The recording begins by itself a few seconds after the "
+                                          "last answer. `jobos client status` says then whether "
+                                          "the recorder records.\n")
 
     def test_no_question_is_announced_where_macos_has_none(self):
         """An agent would tell its person of questions that never come."""
@@ -877,10 +912,7 @@ class TheReadme(unittest.TestCase):
     def test_every_text_about_the_two_windows_goes_by_what_they_say(self):
         """macOS lays one over the other, and not always the same one, so a text that counts them
         up sends the person to a button of the other window."""
-        for where, text in (("allow", client_cli.MACOS_ASKS),
-                            ("nobody is there", client_cli.MACOS_ANSWER.format(
-                                client_cli.MACOS_SCREEN)),
-                            ("updated, asked", update.ANSWER_MACOS),
+        for where, text in (("what macOS asks", client_cli.MACOS_SCREEN),
                             ("the document", flat("helpers/macos/README.md"))):
             with self.subTest(where):
                 self.assertEqual(buttons(text), WINDOWS)

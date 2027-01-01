@@ -1513,7 +1513,6 @@ MACOS_SCREEN = (
     "top of the other. Where macOS says that JobOS \"is requesting to bypass the system private "
     "window picker\", choose Allow. Where it says that JobOS \"may not be able to record the "
     "contents of your screen until it is quit\", choose Later, because JobOS needs no new start")
-MACOS_STEPS = f"{MACOS_MICROPHONE}, {MACOS_SCREEN}"
 """The questions of macOS about the application, each with its answer. The application asks for the
 screen once the microphone is answered. macOS shows that question a single time, and from then on
 the application opens the list itself. No command hears which of the two came, so the words are true
@@ -1522,24 +1521,30 @@ password is given, and asks about the window picker once the recorder starts. Bo
 that is wrong for them, so they are told apart by their own words, which are those of macOS 27. The
 password is that of the account at the Mac."""
 
-MACOS_ASKS = ("macOS asks about the application JobOS now, for what it may not do yet: "
-              f"{MACOS_STEPS}.")
-MACOS_WAITS = ("JobOS waits for your answers, for five minutes at most. macOS does not tell it "
-               "when you choose Deny for the screen: press Ctrl-C here then, and {}.")
+MICROPHONE_NOT_ASKED = (
+    "macOS does not ask about the microphone again after a Don't Allow. So that your voice is "
+    "recorded as well, turn JobOS on in System Settings, under Privacy & Security, Microphone")
+"""What stands behind the question about the screen in the place of the one that does not come."""
+
+MACOS_ASKS = "macOS asks about the application JobOS now, for what it may not do yet: {}."
+MACOS_WAITS = "JobOS waits for your answers, for five minutes at most."
+MACOS_TELLS_NO_DENY = ("macOS does not tell it when you choose Deny for the screen: press Ctrl-C "
+                       "here then, and {}.")
 """How long somebody is waited for (`macos.ANSWER_SECONDS`), and what ends the wait after a Deny. Of
 the microphone macOS tells the application a no at once. Of the screen it says the same after a Deny
 as before an answer: the application may not record it."""
 
 NO_RESTART = ("Do not restart the Mac before macOS has been answered: a restart while it asks "
               "about the microphone counts as Don't Allow, and it does not ask about that again.")
-"""The end of whatever a command says last while a question of macOS can stand on the screen."""
+"""The end of whatever a command says last while that question can stand on the screen
+(`_no_restart`)."""
 
 MACOS_GOES_ON = (
     "To allow the screen, run `{}` at the Mac. macOS asks about it only once: after a Deny that "
     "command opens the list in which you turn JobOS on, in System Settings under Privacy & "
     "Security, Screen & System Audio Recording.")
 """What stands behind a wait that ended without the permission for the screen, with the command that
-goes on. `MACOS_STEPS` stand before a wait, where the list opens by itself. Behind one the person
+goes on. `MACOS_SCREEN` stands before a wait, where the list opens by itself. Behind one the person
 may have chosen Deny a moment ago, and no list is open: the application opens it when it is asked
 the next time. No command hears of the Deny, so the words hold after every answer and after none,
 and the steps come from the command that they name."""
@@ -1550,7 +1555,7 @@ and the steps come from the command that they name."""
 MACOS_REFUSES = (
     f"jobos: macOS does not let JobOS record the screen. {MACOS_GOES_ON} Where JobOS is on there "
     "already, that entry belongs to another build of the application: select it, press the minus "
-    f"sign under the list, and run the command once more. {NO_RESTART}")
+    "sign under the list, and run the command once more.")
 
 
 MACOS_ASKS_ALONE = ("macOS asks about the application JobOS now, on the screen of this Mac. This "
@@ -1558,7 +1563,7 @@ MACOS_ASKS_ALONE = ("macOS asks about the application JobOS now, on the screen o
 
 MACOS_ANSWER = ("jobos: somebody at the Mac has to answer: {}. The recording begins by "
                 "itself a few seconds after the last answer. `jobos client status` says then "
-                f"whether the recorder records. {NO_RESTART}")
+                "whether the recorder records.")
 
 # The way out where macOS lets JobOS record the screen and not the microphone. Its question stands
 # until somebody answers it, and macOS does not ask again once it was refused. A program that runs
@@ -1573,12 +1578,16 @@ MICROPHONE_REFUSED = (
     "well.")
 
 
-def _macos_asks(waits: bool, then: str = "") -> str:
-    """What is said as macOS begins to ask. Where somebody is waited for, a line of its own says how
-    long and what ends the wait: it is what stands above the cursor meanwhile. `then` is what comes
-    after a wait that the person ends, which is the end of the command where it is empty."""
-    return (f"{MACOS_ASKS}\n{MACOS_WAITS.format(then or 'this command ends')}" if waits
-            else MACOS_ASKS_ALONE)
+def _macos_asks(allowed: dict, waits: bool, then: str = "") -> str:
+    """What is said as macOS begins to ask about an application that says this of what it is allowed
+    (`macos.allowed`). Where somebody is waited for, a line of its own says how long and what ends
+    the wait: it is what stands above the cursor meanwhile. `then` is what comes after a wait that
+    the person ends, which is the end of the command where it is empty."""
+    if not waits:
+        return MACOS_ASKS_ALONE
+    wait = [MACOS_WAITS] + [MACOS_TELLS_NO_DENY.format(then or "this command ends")] * (
+        not allowed.get("screen"))
+    return f"{MACOS_ASKS.format(_open_questions(allowed))}\n{' '.join(wait)}"
 
 
 def _allow_macos(cfg: dict, waits: bool = True, then: str = "", again: str = ALLOW) -> int:
@@ -1600,7 +1609,7 @@ def _allow_macos(cfg: dict, waits: bool = True, then: str = "", again: str = ALL
         return 1
     allowed = macos.allowed(app)
     if _is_open(allowed):
-        print(_macos_asks(waits, then), flush=True)
+        print(_macos_asks(allowed, waits, then), flush=True)
         try:
             macos.ask(app, waits)
         except OSError as error:
@@ -1612,10 +1621,12 @@ def _allow_macos(cfg: dict, waits: bool = True, then: str = "", again: str = ALL
                 raise
             print()         # below the sign that the terminal wrote for the Ctrl-C
         if not waits:
-            print(MACOS_ANSWER.format(_open_questions(allowed)), file=sys.stderr)
+            print(MACOS_ANSWER.format(_open_questions(allowed)) + _no_restart(allowed),
+                  file=sys.stderr)
             return 1
-    if not _macos_lets(app):
-        print(MACOS_REFUSES.format(again), file=sys.stderr)
+        allowed = macos.allowed(app)
+    if not _macos_lets(allowed):
+        print(MACOS_REFUSES.format(again) + _no_restart(allowed), file=sys.stderr)
         return 1
     return 0
 
@@ -1627,18 +1638,24 @@ def _is_open(allowed: dict) -> bool:
 
 
 def _open_questions(allowed: dict) -> str:
-    """Those of `MACOS_STEPS` that macOS has to ask about such an application. Nobody is told of a
-    question that does not come."""
-    return ", ".join([MACOS_MICROPHONE] * (allowed.get("microphone", "unknown") == "unknown")
-                     + [MACOS_SCREEN] * (not allowed.get("screen")))
+    """What macOS has to ask about such an application, each with its answer. Nobody is told of a
+    question that does not come. Where the microphone was refused, its switch is named behind
+    them."""
+    microphone = allowed.get("microphone", "unknown")
+    asked = ", ".join([MACOS_MICROPHONE] * (microphone == "unknown")
+                      + [MACOS_SCREEN] * (not allowed.get("screen")))
+    return f"{asked}. {MICROPHONE_NOT_ASKED}" if microphone == "denied" else asked
 
 
-def _macos_lets(app: str) -> bool:
-    """Whether macOS lets the application whose program is `app` record the screen. Where it does,
-    says what macOS allows it."""
-    from jobos.client.recorder import macos
+def _no_restart(allowed: dict) -> str:
+    """`NO_RESTART` behind another sentence, while the microphone of such an application has no
+    answer."""
+    return f" {NO_RESTART}" if allowed.get("microphone", "unknown") == "unknown" else ""
 
-    allowed = macos.allowed(app)
+
+def _macos_lets(allowed: dict) -> bool:
+    """Whether macOS lets an application that says this of what it is allowed record the screen.
+    Where it does, says what macOS allows it."""
     if not allowed.get("screen"):
         return False
     microphone = allowed.get("microphone")

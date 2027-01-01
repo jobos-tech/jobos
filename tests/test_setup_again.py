@@ -14,6 +14,7 @@ from jobos.client import leave_out, leave_out_cli, pairing, told
 from jobos.client.recorder import front, gnome_extension, macos, needs
 from jobos.server import engines
 from tests import test_setup as stand_ins
+from tests.test_macos_permissions import GOES_ON
 
 NOTHING = "There is nothing to set up. `jobos client status` says what the recorder is doing."
 STATUS = "`jobos client status` says what the recorder is doing."
@@ -184,14 +185,14 @@ class OnAMacThatKeepsSomethingFromIt(Again):
     is the command they know."""
 
     system = "darwin"
-    SCREEN = [
-        "The recorder runs, but macOS does not let it record the screen. Allow it with: jobos "
-        "client allow",
+    KEPT = "The recorder runs, but macOS does not let it record the screen."
+    BY_COMMAND = f"{KEPT} {GOES_ON}"
+    IN_A_TERMINAL = [
+        f"{KEPT} Allow it with: jobos client allow",
         "That asks about the application JobOS, which runs the recorder that starts at login. One "
         "that was started with `jobos client run` has the permissions of its terminal instead: end "
         "it there, and start it with `jobos client autostart on`."]
     RECORDS = "The recorder is recording the screen and the sound."
-    ASKED = "macOS has to be asked before a program may record the screen and the microphone."
     ALLOWED = "The stand-in for the system allows the recording."
 
     def setUp(self):
@@ -209,9 +210,9 @@ class OnAMacThatKeepsSomethingFromIt(Again):
         self.recorder_writes()
         return [self.RECORDS, "It reports: No voice."]
 
-    def test_it_says_what_the_status_says_and_has_macos_asked_as_in_a_first_run(self):
-        self.assertEqual(self.says(),
-                         [*self.SCREEN, self.ASKED, self.ALLOWED, self.RECORDS, STATUS])
+    def test_it_says_what_is_so_and_has_macos_asked_as_in_a_first_run(self):
+        """Of the command that does it, and of a recorder in a terminal, the status speaks."""
+        self.assertEqual(self.says(), [self.KEPT, self.ALLOWED, self.RECORDS, STATUS])
         self.assertEqual(self.allowed, ["consent_needed"])
 
     def test_the_recorder_has_a_moment_after_the_answer_and_nobody_is_asked_again(self):
@@ -222,14 +223,14 @@ class OnAMacThatKeepsSomethingFromIt(Again):
 
         with mock.patch.object(client_cli, "_allow", allow):
             said = self.says()
-        self.assertEqual(said, [*self.SCREEN, self.ASKED, "Waiting for the recorder to record.",
-                                self.RECORDS, STATUS])
+        self.assertEqual(said, [self.KEPT, "Waiting for the recorder to record.", self.RECORDS,
+                                STATUS])
         self.assertEqual((self.allowed, self.clock.now),
                          (["the setup goes on"], stand_ins.NOW + 5))
 
     def test_who_denies_it_again_is_asked_once_and_not_waited_for(self):
         self.allows = False
-        self.assertEqual(self.says(), [*self.SCREEN, self.ASKED, STATUS])
+        self.assertEqual(self.says(), [self.KEPT, STATUS])
         self.assertIn("the dialog was closed", self.err)
         self.assertEqual((self.allowed, self.clock.now), (["consent_needed"], stand_ins.NOW))
 
@@ -243,7 +244,7 @@ class OnAMacThatKeepsSomethingFromIt(Again):
         self.starts.entries.clear()
         self.clock.after(20, lambda: self.recorder("recording"))
         said = self.says()
-        self.assertEqual(said[:2], self.SCREEN)
+        self.assertEqual(said[:2], self.IN_A_TERMINAL)
         self.assertIn(" that runs in a terminal has that terminal's permissions. ", said[2])
         self.assertEqual(said[3:], ["", f"    '{self.helper}'", "", self.RECORDS, STATUS])
         self.assertEqual(self.allowed, [])
@@ -257,7 +258,7 @@ class OnAMacThatKeepsSomethingFromIt(Again):
 
     def test_where_nobody_can_be_asked_the_sentence_stands_alone(self):
         """It names the command. Behind a lock nobody can answer macOS either."""
-        for lines in (self.SCREEN, self.lacks_the_microphone):
+        for lines in ([self.BY_COMMAND], self.lacks_the_microphone):
             lines = lines if isinstance(lines, list) else lines()
             for options in ({"yes": True}, {"terminal": False}):
                 with self.subTest(lines[-1], **options):
@@ -272,7 +273,7 @@ class OnAMacThatKeepsSomethingFromIt(Again):
     def test_whoever_wants_to_record_for_another_job_hears_of_it_and_macos_is_not_asked(self):
         """It would let the recorder record their screen for this one."""
         *said, last = self.says(job="Globex")
-        self.assertEqual(said, self.SCREEN)
+        self.assertEqual(said, [self.BY_COMMAND])
         self.assertTrue(last.startswith(f"{STATUS[:-1]}, and `jobos client leave` ends "), last)
         self.assertEqual(self.allowed, [])
 

@@ -21,7 +21,7 @@ from jobos.client.recorder import macos, macos_build
 from tests.care_update_support import NEW, OLD
 from tests.test_care_update_finish import GOES_ON as FINISH
 from tests.test_care_update_finish import PATH, Finishing
-from tests.test_macos_permissions import (APPLICATION, GOES_ON, NO_RESTART, Mac,
+from tests.test_macos_permissions import (APPLICATION, GOES_ON, NO_RESTART, NOT_ASKED, Mac,
                                           on_a_stand_in_mac)
 
 BOTH_ASKED = [[APPLICATION, "microphone"], [APPLICATION, "screen"]]
@@ -52,9 +52,12 @@ ANSWER = (
     f"{NO_RESTART}\n")
 """Where macOS has been asked just now and the command does not wait for the answers."""
 
-ASK = (
-    f"{NOTHING}{GOES_ON} The recording begins by itself a few seconds later. {NO_RESTART}\n")
-"""Where it has asked nothing, and behind its wait: no list is open then."""
+ASK = f"{NOTHING}{GOES_ON} The recording begins by itself a few seconds later.\n"
+"""Where it has asked nothing, and behind its wait: no list is open then. The microphone has its
+answer here."""
+
+ASK_BOTH = ASK.replace("\n", f" {NO_RESTART}\n")
+"""The same while the microphone has none."""
 
 
 class Killed(BaseException):
@@ -112,7 +115,7 @@ class TheQuestion(OnAMac):
         self.assertEqual(seen, [(str(self.program), {"server": "entry", "client": "entry"},
                                  ["end server", "end client", "start server", "start client"],
                                  None, update._built(self.program))])
-        self.assertTrue(out.endswith(f"\n{client_cli._macos_asks(True)}\n{ALLOWED}"), out)
+        self.assertTrue(out.endswith(f"\n{client_cli._macos_asks({}, True)}\n{ALLOWED}"), out)
 
     def test_what_is_said_comes_in_the_order_in_which_it_happens(self):
         """The person is told to stay at the Mac while everything runs still."""
@@ -128,7 +131,7 @@ class TheQuestion(OnAMac):
         at = [out.find(part) for part in (
             STAYS, "Building the JobOS helper application.", "It is a different build ",
             "The server and the recorder were started again ", "Up to date already: ",
-            client_cli._macos_asks(True), ALLOWED)]
+            client_cli._macos_asks({}, True), ALLOWED)]
         self.assertNotIn(-1, at, out)
         self.assertEqual(at, sorted(at))
         self.assertIn(", and nothing is recorded until macOS has been answered).\n", out,
@@ -138,8 +141,23 @@ class TheQuestion(OnAMac):
         self.mac.change(allows=[])
         code, out, err = self.run_command("--finish")
         self.assertEqual((code, err), (1, ASK))
-        self.assertTrue(out.endswith(f"\n{client_cli._macos_asks(True)}\n"), out)
+        self.assertTrue(out.endswith(f"\n{client_cli._macos_asks({}, True)}\n"), out)
         self.assert_both_run_and_nothing_is_left()
+
+    def test_a_microphone_that_has_its_answer_is_no_question_of_an_update(self):
+        """The answer about the microphone stays where the build is signed as the one before it."""
+        for answer, more in (("granted", ""), ("denied", f". {NOT_ASKED}")):
+            for self.terminal in (True, False):
+                with self.subTest(answer, terminal=self.terminal), \
+                        mock.patch.object(macos, "ask"), \
+                        mock.patch.object(macos, "allowed", lambda app, answer=answer: {
+                            "screen": False, "microphone": answer}):
+                    self.program.write_text("an older build\n", encoding="utf-8")
+                    _, out, err = self.run_command("--finish")
+                    asked = out if self.terminal else err
+                    self.assertIn(f": {client_cli.MACOS_SCREEN}{more}. ".rstrip(), asked)
+                    self.assertNotIn(client_cli.MACOS_MICROPHONE, out + err)
+                    self.assertNotIn(NO_RESTART, err)
 
     def test_a_command_that_is_ended_while_it_waits_leaves_both_roles_running(self):
         with mock.patch.object(macos, "ask", side_effect=Killed), self.assertRaises(Killed):
@@ -149,8 +167,8 @@ class TheQuestion(OnAMac):
     def test_a_ctrl_c_ends_the_wait_and_the_answer_that_macos_has_by_then_counts(self):
         with mock.patch.object(macos, "ask", side_effect=KeyboardInterrupt):
             code, out, err = self.run_command("--finish")
-        self.assertEqual((code, err), (1, ASK))
-        self.assertTrue(out.endswith(f"\n{client_cli._macos_asks(True)}\n\n"), out)
+        self.assertEqual((code, err), (1, ASK_BOTH))
+        self.assertTrue(out.endswith(f"\n{client_cli._macos_asks({}, True)}\n\n"), out)
         self.assert_both_run_and_nothing_is_left()
         ask = macos.ask
 
@@ -167,7 +185,7 @@ class TheQuestion(OnAMac):
             code, _, err = self.run_command("--finish")
         self.assertEqual((code, err), (1, (
             f"jobos: macOS did not open the helper application at {self.app}: The file does not "
-            f"exist.\n{ASK}")))
+            f"exist.\n{ASK_BOTH}")))
 
     def test_where_no_recorder_runs_that_is_not_said_of_one(self):
         self.ends("client")
@@ -175,7 +193,6 @@ class TheQuestion(OnAMac):
         code, _, err = self.run_command("--finish")
         self.assertEqual((code, err), (
             1, f"{client_cli.MACOS_REFUSES.format('jobos client allow')}\n"))
-        self.assertTrue(err.endswith(f" {NO_RESTART}\n"), err)
 
     def test_a_step_that_failed_is_said_before_the_question_and_keeps_its_journal(self):
         self.mac.change(allows=[])
@@ -210,6 +227,12 @@ class WithoutATerminal(OnAMac):
         self.assertIn("nothing is recorded until somebody at this Mac has answered.\n", out)
         self.assert_both_run_and_nothing_is_left()
         self.finish()       # once it is answered
+
+    def test_a_later_one_that_asks_nothing_names_the_command(self):
+        """No question stands on the screen then, and no list is open."""
+        self.mac.change(allows=[])
+        self.run_command("--finish")
+        self.assertEqual(self.run_command("--finish")[::2], (1, ASK))
 
     def test_at_a_terminal_it_is_waited_for(self):
         self.terminal = True

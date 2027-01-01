@@ -127,8 +127,9 @@ calls JobOS. The setup waits for your answers there, for five minutes at most, a
 as the screen is allowed. macOS does not tell JobOS when you choose Deny for the screen: Ctrl-C ends
 the waiting then, and not the setup. After a Deny nothing is recorded, and macOS does not show that
 question again. Run `jobos setup` once more: it says so, and opens the list in System Settings in
-which you turn JobOS on. Where you start the recorder yourself there, the setup names the line that
-has macOS ask about your terminal instead.
+which you turn JobOS on. It asks for nothing that macOS has an answer to already, and where you
+refused the microphone, it says where that is turned on. Where you start the recorder yourself
+there, the setup names the line that has macOS ask about your terminal instead.
 
 Then the setup says what the recorder is doing, as `jobos client status` does. On a Mac with Chrome,
 Edge or Brave a question follows once it records: whether the private windows of these browsers stay

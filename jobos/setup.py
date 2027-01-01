@@ -701,10 +701,12 @@ class Setup:
         if not (screen or locked or voice):
             return False
         self.started["client"] = "login" if self.starter.installed("client") else "hand"
-        for line in self.look()[1]:
+        asks = asks and not locked and not describe.portal_is_silent(status["capture"])
+        # Nobody is told of the command that this setup runs for them in a moment.
+        way = "" if asks else client_cli.MACOS_GOES_ON.format(client_cli.ALLOW) if mac else None
+        for line in self.look(way)[1]:
             self.terminal.say(line)
-        if asks and not locked and not describe.portal_is_silent(status["capture"]) \
-                and self.allow() and screen:
+        if asks and self.allow(known=True) and screen:
             self.recording(asked=True)
         return True
 
@@ -1188,7 +1190,7 @@ class Setup:
                         self.terminal.progress("Waiting for the recorder to record, "
                                                f"{math.ceil(deadline - now)} s left.")
                     self.sleep(1)
-        recording, lines = self.look(way="")
+        recording, lines = self.look("" if self.system == "darwin" else None)
         for line in lines:
             self.terminal.say(line)
         if not recording:
@@ -1264,23 +1266,25 @@ class Setup:
         and does not ask the system for that. What became of a recorder that has written
         nothing of itself only the system knows.
 
-        `way` is what is said of how macOS comes to allow the screen for a recorder that its entry
-        starts: nothing where that was said just now, and otherwise the command that goes on. One
-        that runs in a terminal needs other words, which are those of the status."""
+        `way` is what is said of how the system comes to allow the screen: nothing where that was
+        said just now or is done in a moment, and else the command that goes on, which is that of
+        the status where it is None. A recorder in a terminal of a Mac has that terminal's
+        permissions, and the status has the words for it."""
         status, now, held, paused = self.status(), self.clock(), self.held(), self.paused()
         entry = self.started.get("client") == "login"
         unheard = self.starter.unheard("client") if entry and not status else ""
         return (records(status, now, held, paused),
                 describe.lines(status, now, self.system, entry=entry, held=held,
                                installed=about.version(), paused=paused, unheard=unheard,
-                               way=way if entry and self.system == "darwin" else None))
+                               way=None if self.system == "darwin" and not entry else way))
 
-    def allow(self) -> bool:
+    def allow(self, known: bool = False) -> bool:
         """Step 8: say what the system is about to show, and have it asked as `jobos client
         allow` asks it. X11 and Windows ask nothing, and their recorder never says that it
         waits for this. Where the settings name the capture module of a package or none, or
         cannot be read, the command asks nothing and says why, and nothing is said before it.
         False where the recording is not allowed after this, which only the person can change.
+        `known` says that the person has just read what macOS keeps from the recorder.
 
         macOS is asked about the helper application, which runs the recorder that starts at
         login. It does not tell of a Deny for the screen, so the person can end that wait with
@@ -1315,7 +1319,7 @@ class Setup:
         if self.system == "darwin":
             # What macOS asks, and in whose name, is what the command says itself. A recorder that
             # records already lacks the microphone alone, and macOS may have had its answer.
-            if _gate(self.status()) == "consent_needed":
+            if not known and _gate(self.status()) == "consent_needed":
                 self.terminal.say("macOS has to be asked before a program may record the screen "
                                   "and the microphone.")
         else:
@@ -1748,7 +1752,8 @@ class Setup:
         where = "this computer" if local else f"the server at {self.known.server}"
         job = client_cli._job(self.known)
         self.terminal.say()
-        recording, lines = self.look(client_cli.MACOS_GOES_ON.format(self.goes_on))
+        recording, lines = self.look(
+            client_cli.MACOS_GOES_ON.format(self.goes_on) if self.system == "darwin" else None)
         if recording:
             self.terminal.say(f"This computer records for {job}, and the recordings are kept on "
                               f"{where}.")

@@ -430,13 +430,12 @@ _KEPT = ("jobos: nothing is recorded: the recorder runs, and macOS does not let 
          "screen. ")
 
 ANSWER_MACOS = (
-    f"{_KEPT}Somebody at the Mac has to answer macOS's questions about JobOS: "
-    f"{client_cli.MACOS_STEPS}. The recording begins by itself a few seconds after the last "
-    "answer. Where it does not, run `jobos client allow` at the Mac: macOS asks again then, or the "
-    f"list opens, as after a Deny. {client_cli.NO_RESTART}")
+    f"{_KEPT}Somebody at the Mac has to answer macOS's questions about JobOS: {{}}. The recording "
+    "begins by itself a few seconds after the last answer. Where it does not, run `jobos client "
+    "allow` at the Mac: macOS asks again then, or the list opens, as after a Deny.")
 ASK_MACOS = (
     f"{_KEPT}{client_cli.MACOS_GOES_ON.format(client_cli.ALLOW)} The recording begins by itself a "
-    f"few seconds later. {client_cli.NO_RESTART}")
+    "few seconds later.")
 """The last words where macOS keeps the recorder from the screen, for whoever reads them, who can be
 an agent away from the Mac: where this command has just had macOS ask and waits for nobody, and
 where it has not asked or has waited. In the second case no question and no list need stand on the
@@ -842,6 +841,8 @@ class _Finish:
         self.questions: list[dict] = []
         """The settings that name an application which macOS has to be asked about, as a build
         leaves them (`macos_build.build`): the roles run again before that is done."""
+        self.allowed: dict = {}
+        """What macOS allows the application (`macos.allowed`), as it was last asked."""
         self.same: list[str] = []
         """What was found to be of the installed JobOS already."""
         self.several = screens_cli.were_recorded(dirs)
@@ -958,10 +959,11 @@ class _Finish:
                 self.tell_what_is_recorded()        # what was left out above
         if refused:
             sys.stdout.flush()
-            print(client_cli.MACOS_REFUSES.format(client_cli.ALLOW)
-                  if not autostart.runs("client") else
-                  ANSWER_MACOS if asked and not client_cli._at_a_terminal() else ASK_MACOS,
-                  file=sys.stderr, flush=True)
+            print((client_cli.MACOS_REFUSES.format(client_cli.ALLOW)
+                   if not autostart.runs("client") else
+                   ANSWER_MACOS.format(client_cli._open_questions(self.allowed))
+                   if asked and not client_cli._at_a_terminal() else ASK_MACOS)
+                  + client_cli._no_restart(self.allowed), file=sys.stderr, flush=True)
             return 1
         # Somebody whose output goes into a file would not see what the command waits for.
         if status == 0 and client_cli._at_a_terminal() and sys.stdout.isatty():
@@ -1304,7 +1306,8 @@ class _Finish:
             return False
         from jobos.client.recorder import macos
 
-        return macos.allowed(str(self.helper)).get("screen") is False
+        self.allowed = macos.allowed(str(self.helper))
+        return self.allowed.get("screen") is False
 
     def has_macos_ask(self) -> bool | None:
         """Have macOS ask about the application that was built, wait for the answers, and return
@@ -1316,7 +1319,8 @@ class _Finish:
         from jobos.client.recorder import macos
 
         app, waits = self.questions[-1]["app"], client_cli._at_a_terminal()
-        print(client_cli._macos_asks(waits), flush=True)
+        self.allowed = macos.allowed(app)
+        print(client_cli._macos_asks(self.allowed, waits), flush=True)
         try:
             macos.ask(app, waits)
         except OSError as error:
@@ -1325,7 +1329,10 @@ class _Finish:
             return None
         except KeyboardInterrupt:
             print()     # below the sign that the terminal wrote for the Ctrl-C
-        return waits and client_cli._macos_lets(app)
+        if not waits:
+            return False
+        self.allowed = macos.allowed(app)
+        return client_cli._macos_lets(self.allowed)
 
     def refresh_agents(self) -> None:
         known = hermes.known_agents(self.dirs)
