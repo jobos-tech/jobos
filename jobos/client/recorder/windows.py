@@ -446,9 +446,9 @@ class Listed(ctypes.Structure):
 
 
 def last_turn_behind(feeder) -> None:
-    """The same for what this feeder has started, before the recorder ends the feeder and it goes
-    with that (`own_job`). The recorder knows the feeder alone. Between the two there can be one
-    more program, which starts Python in an environment of its own."""
+    """The same for each ffmpeg that this feeder has started, before the recorder ends the feeder and
+    they go with it (`own_job`). The recorder knows the feeder alone. Between the two there can be
+    one more program, which starts Python in an environment of its own."""
     if not WINDOWS:
         return
     close = function("kernel32", "CloseHandle", c_int, c_void_p)
@@ -458,14 +458,16 @@ def last_turn_behind(feeder) -> None:
         return
     started, one, step = {}, Listed(size=ctypes.sizeof(Listed)), "Process32FirstW"
     while function("kernel32", step, c_int, c_void_p, c_void_p)(every, byref(one)):
-        started.setdefault(one.parent, []).append(one.pid)
+        started.setdefault(one.parent, []).append((one.pid, one.name.lower()))
         step = "Process32NextW"
     close(every)
     left = [feeder.pid]
     while left:
         # Each only once: Windows gives a number out again, and the line could come back to itself.
-        for number in started.pop(left.pop(), ()):
+        for number, name in started.pop(left.pop(), ()):
             left.append(number)
+            if name != "ffmpeg.exe":    # for the same reason it can be a program of the person
+                continue
             # 0x200 is PROCESS_SET_INFORMATION.
             process = function("kernel32", "OpenProcess", c_void_p, c_uint32, c_int, c_uint32)(
                 0x200, 0, number)

@@ -5,6 +5,7 @@ class."""
 import contextlib
 import ctypes
 import io
+import shutil
 import subprocess
 import sys
 import unittest
@@ -83,9 +84,10 @@ class Behind(unittest.TestCase):
         self.system = System()
         self.enterContext(mock.patch.object(W, "function", self.system))
         self.enterContext(mock.patch.object(W, "WINDOWS", True))
-        # The number of each process and of the one that started it. 12 reads the screen. 11 is the
-        # feeder, and 10 the program that starts Python in an environment of its own.
-        self.listed = [(4, 0), (12, 11), (10, 7), (13, 1), (11, 10), (7, 4)]
+        # Of each process its number, that of the one which started it, and its name. 12 reads the
+        # screen. 11 is the feeder, and 10 starts Python in an environment of its own.
+        self.listed = [(4, 0, "System"), (12, 11, "ffmpeg.EXE"), (10, 7, "python.exe"),
+                       (13, 1, "ffmpeg.exe"), (11, 10, "python.exe"), (7, 4, "python.exe")]
         self.left = []
         for name in ("Process32FirstW", "Process32NextW"):
             self.system.answers[name] = self.next
@@ -99,7 +101,7 @@ class Behind(unittest.TestCase):
     def next(self, _every, entry):
         if not self.left:
             return 0
-        entry._obj.pid, entry._obj.parent = self.left.pop(0)
+        entry._obj.pid, entry._obj.parent, entry._obj.name = self.left.pop(0)
         return 1
 
     def given(self, number=10):
@@ -107,20 +109,29 @@ class Behind(unittest.TestCase):
         W.last_turn_behind(mock.Mock(pid=number))
         return sorted(self.system.called("SetPriorityClass"))
 
-    def test_all_that_descend_from_it_get_normal_priority_and_no_others(self):
-        self.assertEqual(self.given(), [(1011, 0x20), (1012, 0x20)])
-        self.assertEqual(sorted(self.system.called("CloseHandle")), [(77,), (1011,), (1012,)])
-        self.assertEqual({rights for rights, *_ in self.system.called("OpenProcess")}, {0x200})
+    def test_each_ffmpeg_that_descends_from_it_gets_normal_priority_and_no_other(self):
+        self.assertEqual(self.given(), [(1012, 0x20)])
+        self.assertEqual(sorted(self.system.called("CloseHandle")), [(77,), (1012,)])
+        self.assertEqual(self.system.called("OpenProcess"), [(0x200, 0, 12)])
+
+    def test_a_program_of_the_person_keeps_its_priority(self):
+        """Windows gives the number of a process out again. So what was started long ago, by one that
+        had the feeder's number then, stands behind the feeder as well."""
+        self.listed += [(20, 10, "explorer.exe"), (21, 20, "chrome.exe")]
+        self.assertEqual(self.given(), [(1012, 0x20)])
+        self.assertEqual(self.system.called("OpenProcess"), [(0x200, 0, 12)])
 
     def test_numbers_that_were_given_out_again_make_no_circle(self):
-        self.listed = [(10, 12), (11, 10), (12, 11)]
+        self.listed = [(number, starter, "ffmpeg.exe")
+                       for number, starter in ((10, 12), (11, 10), (12, 11))]
         self.assertEqual(self.given(), [(1010, 0x20), (1011, 0x20), (1012, 0x20)])
 
     def test_what_windows_refuses_is_passed_over(self):
         """The feeder is ended all the same, and nobody hears of it."""
-        self.system.answers["OpenProcess"] = lambda *given: 0 if given[2] == 11 else 1000 + given[2]
+        self.listed.append((14, 11, "ffmpeg.exe"))
+        self.system.answers["OpenProcess"] = lambda *given: 0 if given[2] == 12 else 1000 + given[2]
         self.system.answers["SetPriorityClass"] = 0
-        self.assertEqual(self.given(), [(1012, 0x20)])
+        self.assertEqual(self.given(), [(1014, 0x20)])
         for refused in (None, 0, ctypes.c_void_p(-1).value):
             self.system.calls.clear()
             self.system.answers["CreateToolhelp32Snapshot"] = refused
@@ -143,25 +154,28 @@ class OnWindows(unittest.TestCase):
         W.last_turn(program)
         self.assertEqual(self.priority(program._handle), W.NORMAL)
 
-    def test_so_has_one_that_a_feeder_has_started_through_another(self):
-        starts = ("import subprocess, sys; one = subprocess.Popen([sys.executable, '-c', {!r}], "
-                  "creationflags={}, stdout=sys.stdout); print(one.pid, flush=True); one.wait()")
-        last = "import time; print('ready', flush=True); time.sleep(60)"
-        feeder = subprocess.Popen([sys.executable, "-c", starts.format(
-            starts.format(last, W.BELOW_NORMAL), 0)], stdout=subprocess.PIPE, text=True)
+    @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
+    def test_so_has_an_ffmpeg_behind_a_feeder_and_no_other_program(self):
+        """Here another Python stands between the two, and keeps the lower priority."""
+        starts = ("import subprocess, sys; one = subprocess.Popen({!r}, creationflags={}, "
+                  "stdout=sys.stdout); print(one.pid, flush=True); one.wait()")
+        last = [shutil.which("ffmpeg"), "-nostdin", "-v", "error", "-re", "-f", "lavfi",
+                "-i", "anullsrc", "-f", "null", "-"]
+        between = [sys.executable, "-c", starts.format(last, W.BELOW_NORMAL)]
+        feeder = subprocess.Popen([sys.executable, "-c", starts.format(between, W.BELOW_NORMAL)],
+                                  stdout=subprocess.PIPE, text=True)
         self.addCleanup(feeder.stdout.close)
         self.addCleanup(feeder.wait)
         self.addCleanup(feeder.kill)
         numbers = [int(feeder.stdout.readline()) for _ in range(2)]
-        self.assertEqual(feeder.stdout.readline().strip(), "ready")
         opened = [W.function("kernel32", "OpenProcess", ctypes.c_void_p, ctypes.c_uint32,
                              ctypes.c_int, ctypes.c_uint32)(0x1001, 0, one) for one in numbers]
         for one in opened:      # 0x1001: to ask it, and to end it
             self.addCleanup(W.function("kernel32", "TerminateProcess", ctypes.c_int,
                                        ctypes.c_void_p, ctypes.c_uint32), one, 1)
-        self.assertEqual([self.priority(one) for one in opened], [W.NORMAL, W.BELOW_NORMAL])
+        self.assertEqual([self.priority(one) for one in opened], [W.BELOW_NORMAL] * 2)
         W.last_turn_behind(feeder)
-        self.assertEqual([self.priority(one) for one in opened], [W.NORMAL, W.NORMAL])
+        self.assertEqual([self.priority(one) for one in opened], [W.BELOW_NORMAL, W.NORMAL])
 
 
 if __name__ == "__main__":

@@ -1071,7 +1071,7 @@ on a Windows 11 beside a program that never rested, two such programs were there
 for up to 17. So it gets normal priority right before it is ended (`windows.last_turn`), and was
 gone within a tenth of a second then. Its feeder does that, as behind a lock, and so does the
 recorder, which ends the feeder at a change of files, for a pause and when it stops. The recorder
-knows the feeder alone and finds what that one has started in Windows' list of processes
+knows the feeder alone and finds the ffmpeg behind it in Windows' list of processes
 (`windows.last_turn_behind`). Where the recorder itself is killed, its programs end with it as they
 are. With films of a minute and a busy program on each processor that the recorder could use, the
 longest time without a new picture at a change of files was 23 seconds in the mean of 20 changes
