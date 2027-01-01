@@ -389,9 +389,10 @@ class Films(Deletes):
       await open(null, key, from, to);
       await until("the chosen stretch", function () { return !byId("stretch").hidden; });
     }
-    async function played() {
-      byId("play").click();
-      await until("the film", function () { return film.plays; });
+    /* The browser can still be reading the film when ten seconds of the page are over, which is as
+       long as `until` waits. So this waits until the player has shown a second of it. */
+    function played() {
+      return plays(function () { byId("play").click(); }, 1);
     }
     /* A stretch is watched, and then another computer's recordings are deleted, and then the file
        that plays. */
