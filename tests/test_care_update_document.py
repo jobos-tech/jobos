@@ -108,7 +108,7 @@ class Document(Computer):
             "screen again. On Windows the sound was missing for six to eight seconds and the "
             "picture for 11 to 16. An update from a JobOS that did not yet fetch before it "
             "ended both cost 23 to 31 seconds there, and 43 to 52 on a laptop that ran on its "
-            "battery. On the Mac it was one to 16 seconds where macOS asked nothing, the longest "
+            "battery. On the Mac it was one to 17 seconds where macOS asked nothing, the longest "
             "where the helper application was built anew. Where it asked, which it does for the "
             "last time in the update that brings the certificate, it was 20 to 39 seconds with "
             "every question answered at once, and 91 where the person read each one first.",

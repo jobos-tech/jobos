@@ -103,16 +103,18 @@ changed, and both go on running: run `jobos update` again once there is one.
 
 **On Windows** a program that runs cannot be replaced, and `jobos update` is such a program itself.
 So it has uv fetch the newest JobOS first, while everything runs. Where that is the one that is
-installed, nothing is ended. Otherwise the command opens a window, in which the update goes on once
-the command, the server and the recorder have ended. After an install from another source than an
-archive uv fetches only in that window, so the two are ended also where nothing is newer. Where
-something takes longer than ten seconds to end, a line says what is waited for, and for how long at
-the most. Leave the window open until it asks for Enter, and type no other `jobos` command until
-then. One that you type while uv works does nothing and says so. If the window is closed earlier,
-`jobos update --finish` goes on from there. Where anything else of JobOS runs, nothing is changed,
-and the command says what to end, and what to start again after the update: a server or a recorder
-that you started in a terminal, a setup that is still at work, or an AI agent that has the tools of
-`jobos mcp`, which keeps a program of JobOS running for as long as it is open.
+installed, nothing is ended, but for once on a Windows with [Smart App
+Control](install.md#smart-app-control) on or in evaluation: the packages that JobOS needs are chosen
+anew then, none of them younger than a week. Otherwise the command opens a window, in which the
+update goes on once the command, the server and the recorder have ended. After an install from
+another source than an archive uv fetches only in that window, so the two are ended also where
+nothing is newer. Where something takes longer than ten seconds to end, a line says what is waited
+for, and for how long at the most. Leave the window open until it asks for Enter, and type no other
+`jobos` command until then. One that you type while uv works does nothing and says so. If the window
+is closed earlier, `jobos update --finish` goes on from there. Where anything else of JobOS runs,
+nothing is changed, and the command says what to end, and what to start again after the update: a
+server or a recorder that you started in a terminal, a setup that is still at work, or an AI agent
+that has the tools of `jobos mcp`, which keeps a program of JobOS running for as long as it is open.
 
 A program that is in uv's way all the same can cost you JobOS: uv removes the older one and cannot
 put the newer one in its place. The window looks for that and has uv install JobOS anew, three times
@@ -268,7 +270,7 @@ written anew, and the command said so. On Linux nothing was recorded for one to 
 shortest on a desktop with X11, which was updated once, the longest on GNOME, which did not ask for
 the screen again. On Windows the sound was missing for six to eight seconds and the picture for 11
 to 16. An update from a JobOS that did not yet fetch before it ended both cost 23 to 31 seconds
-there, and 43 to 52 on a laptop that ran on its battery. On the Mac it was one to 16 seconds where
+there, and 43 to 52 on a laptop that ran on its battery. On the Mac it was one to 17 seconds where
 macOS asked nothing, the longest where the helper application was built anew. Where it asked, which
 it does for the last time in the update that brings the certificate, it was 20 to 39 seconds with
 every question answered at once, and 91 where the person read each one first.
@@ -283,7 +285,8 @@ tried with a locked screen, over SSH, by an agent's tool that ends a command aft
 macOS's questions refused and left without an answer, and without Apple's command line tools. A
 deletion that waited for the server was carried out after an update that had ended and started both.
 Beside another JobOS of the same account it was tried on Debian 13 with Xfce, and nowhere else. On
-the Mac an update beside a Hermes agent was tried once, and no account was signed in for that agent.
+the Mac an update beside a Hermes agent was tried twice, and never with an account that was signed
+in.
 
 ## Which JobOS is installed, and which one runs
 
@@ -326,7 +329,8 @@ Password managers are left out of the pictures from the start, and you can add o
 
 These are the sentences of the setup, as they are true on your computer, and with several screens
 there is one that says which of them are recorded. On a Mac there is one more, with the browsers
-that you have, unless JobOS has asked you about them before or you have private windows recorded:
+that you have, unless JobOS has asked you about them before, you have private windows recorded, or
+macOS does not let JobOS record the screen yet:
 
 > Private windows of Safari, Chrome, Edge and Brave are recorded like any other window, until you
 > let JobOS ask which windows are private: `jobos client leave-out private on`.

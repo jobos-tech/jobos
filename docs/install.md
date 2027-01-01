@@ -10,9 +10,10 @@ installed there, with the programs of the system that the recorder works through
 
 JobOS supports four desktops: Windows 11, macOS 27 on Apple silicon, Ubuntu with GNOME on Wayland,
 and Debian with Xfce on X11. What is built for others stays, and nobody develops it further for now.
-macOS 15 and 26 are not supported, only not shut out: JobOS installs there, and nobody tries it
-there now. Nor has anybody tried JobOS on a Windows computer that is used through Remote Desktop, or
-on one where two people are logged in at the same time.
+macOS 15 and 26 are not supported, only not shut out: JobOS installs there. On macOS 26.6 it was
+used for some hours, from the install to the removal, and on 15 nobody tries it now. Nobody has
+tried JobOS on a Windows computer that is used through Remote Desktop, or on one where two people
+are logged in at the same time.
 
 - Python 3.11 or newer. JobOS brings one Python package besides the standard library: `tzdata`, the
   rules of the time zones, which is data and is installed with JobOS. Transcripts of meetings need a
@@ -203,14 +204,18 @@ Windows then switches it on or off by itself. Windows Security shows its state.
 
 JobOS works with it switched on. That was tried on a virtual machine with Windows 11 25H2, on which
 it was on before anything of JobOS was there: the install line, `jobos setup` with both recognizers,
-a recording in which a word was found again, and a restart. Windows refused nothing of it.
+a recording in which a word was found again, a restart, `jobos update` and `jobos uninstall`.
+Windows refused nothing of it.
 
 Some things are different there:
 
 - **The Python.** Nobody has signed the Python that uv fetches. Where Smart App Control is on or in
   evaluation, the script installs JobOS on the Python of python.org, which is signed. If the
   computer has no Python 3.13 from there, `winget` installs it, for your account alone; 28.5 MB are
-  fetched. It stays when you remove JobOS, because other programs may use it.
+  fetched. Where `winget` is missing or brings nothing, the script ends before anything of JobOS is
+  there. Then install Python 3.13, and no newer one, from
+  [python.org](https://www.python.org/downloads/windows/), and run the line again. This Python stays
+  when you remove JobOS, because other programs may use it.
 - **The command.** uv writes `jobos.exe` anew on each computer, so Windows refuses it. Where Smart
   App Control is on, two small files do its work: `jobos.cmd` in PowerShell and in the command
   prompt, and `jobos` in Git Bash. Who had JobOS before Windows switched Smart App Control on keeps
