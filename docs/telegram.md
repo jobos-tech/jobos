@@ -123,7 +123,8 @@ only.
   said it and when, and which questions are open. What was said in a call of today is in it too.
   The agent is given the newest of a long list, so both reports end a part with how many older ones
   it left out. The recordings of a call come some minutes after it, so the bot says under both
-  which call is not in it yet.
+  which call is not in it yet, or may not be whole in it because its words came while the agent was
+  writing.
 - **Digest** is the record of the newest day that has one, as your agent wrote it ([The daily
   pass](agents.md#the-daily-pass)). While today has none, it says when that comes.
 - **Ask** takes your next message as a question about the record, also a picture with the question
