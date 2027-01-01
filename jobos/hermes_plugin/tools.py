@@ -323,11 +323,11 @@ class Server:
 
     @staticmethod
     def _exists(pid: int) -> bool:
-        """Whether a process with this number exists, where the system can be asked. Only
-        POSIX is asked. On Windows the same call ends the process instead of asking, so
-        every process counts as existing there and the listener's own answer has to tell."""
-        if os.name != "posix":
-            return True
+        """Whether a process with this number exists. One of which the system does not say counts
+        as existing, and the listener's own answer has to tell. A chat that begins waits for that
+        on Windows, which tries a port where nothing listens for two seconds."""
+        if os.name == "nt":
+            return Server._exists_on_windows(pid)
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
@@ -335,6 +335,28 @@ class Server:
         except OSError:
             return True         # it exists, and belongs to another account
         return True
+
+    @staticmethod
+    def _exists_on_windows(pid: int) -> bool:
+        """`_exists` for Windows, where `os.kill` would end the process instead of asking."""
+        import ctypes
+        from ctypes import byref, c_int, c_uint32, c_void_p
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.restype = c_void_p
+        kernel.OpenProcess.argtypes = c_uint32, c_int, c_uint32
+        kernel.GetExitCodeProcess.argtypes = c_void_p, c_void_p
+        kernel.CloseHandle.argtypes = (c_void_p,)
+        process = kernel.OpenProcess(0x1000, False, pid)        # PROCESS_QUERY_LIMITED_INFORMATION
+        if not process:
+            return ctypes.get_last_error() != 87        # ERROR_INVALID_PARAMETER: there is none
+        try:
+            status = c_uint32()
+            # One that has ended keeps its number for as long as somebody holds it open.
+            # 259 is STILL_ACTIVE.
+            return not kernel.GetExitCodeProcess(process, byref(status)) or status.value == 259
+        finally:
+            kernel.CloseHandle(process)
 
     def _connected(self) -> http.client.HTTPConnection:
         """An open connection to the listener at the address, over which it has shown that it holds

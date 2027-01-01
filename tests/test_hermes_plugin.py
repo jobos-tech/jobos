@@ -1092,7 +1092,6 @@ class WhereTheServerListens(Wired):
         self.assertEqual(self.call("jobos_computers", {"state_file": ""} | self.no_token),
                          {"error": earlier, "failed": True})
 
-    @unittest.skipUnless(os.name == "posix", "only POSIX is asked whether a process exists")
     def test_the_process_that_the_file_names_has_to_exist(self):
         ended = subprocess.Popen([sys.executable, "-c", "pass"])
         ended.wait(30)
@@ -1105,11 +1104,26 @@ class WhereTheServerListens(Wired):
 
     def test_a_process_is_asked_after_only_where_that_cannot_end_it(self):
         """What asks POSIX whether a process exists ends the process on Windows."""
-        with mock.patch.object(tools.os, "name", "nt"), \
-                mock.patch.object(tools.os, "kill") as kill:
-            exists = tools.Server._exists(4242)
-        self.assertIs(exists, True)
-        kill.assert_not_called()
+        # A process that has ended keeps its number while somebody holds it open, and then it
+        # has a status of its own. Of one that has more rights Windows tells nothing but that.
+        for held, error, asked, status, expected in (
+                (77, 0, 1, 259, True), (77, 0, 1, 0, False), (77, 0, 0, 0, True),
+                (None, 87, 0, 0, False), (None, 5, 0, 0, True)):
+            def told(process, at, asked=asked, status=status):
+                at._obj.value = status
+                return asked
+            kernel = mock.Mock()
+            kernel.OpenProcess.return_value = held
+            kernel.GetExitCodeProcess.side_effect = told
+            with self.subTest(held=held, error=error, asked=asked, status=status), \
+                    mock.patch.object(tools.os, "name", "nt"), \
+                    mock.patch.object(tools.os, "kill") as kill, \
+                    mock.patch("ctypes.WinDLL", return_value=kernel, create=True), \
+                    mock.patch("ctypes.get_last_error", return_value=error, create=True):
+                self.assertIs(tools.Server._exists(4242), expected)
+                kill.assert_not_called()
+                kernel.OpenProcess.assert_called_once_with(0x1000, False, 4242)
+                self.assertEqual(kernel.CloseHandle.call_args_list, [mock.call(77)] * bool(held))
         for raised, expected in ((None, True), (ProcessLookupError(), False),
                                  (PermissionError(), True)):
             with mock.patch.object(tools.os, "name", "posix"), \
