@@ -155,6 +155,15 @@ def ask(home: Path, said: str, chat: str, begins: Callable[[Line], dict],
     return Told(False, "", chat, how, handed and bool(how)) if handed or how else None
 
 
+def warm(home: Path, over: Callable[[], object]) -> None:
+    """Have the gateway of the agent with this home load what it needs for a client, because
+    somebody may ask soon. It does so at a client's first call, and the first question after each
+    start of the computer would wait for that. A `ping` makes no chat and asks no model. Nothing is
+    done where the gateway cannot be asked, and `over` ends it."""
+    with contextlib.suppress(*_FAILS), contextlib.closing(Line(home, over, 0)) as line:
+        line.call("ping")
+
+
 def begin(line: Line, where: Path, source: str, toolsets: Iterable[str], title: str = "") -> dict:
     """Make a chat that works in the directory `where`, and ask nothing in it: what the gateway says
     of it, with its identifier as `stored_session_id`. Another chat with the same title would be

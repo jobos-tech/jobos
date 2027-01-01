@@ -206,6 +206,9 @@ class Talk:
 
     # What it is asked
 
+    def ping(self, params):
+        return {"pong": True}
+
     def session_create(self, params):
         name = "local-" + hashlib.sha256(params["request_id"].encode()).hexdigest()
         self.its.chats[name] = {"made": params, "turns": 0, "texts": []}

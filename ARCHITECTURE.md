@@ -4516,7 +4516,11 @@ agent's `config.yaml` was written. An agent can have been set to another job sin
 JobOS's list, and its answer would be of that job on the page of this one. The gateway does not tell
 these settings, so the server runs `hermes config get plugins` for them. Where the job has a bot it
 does so when a call begins (`Asking.look_up`), because the first question in the call would wait for
-it otherwise.
+it otherwise. For the same reason it also sends the gateway one `ping` then (`gateway.warm`). A
+gateway loads a part of itself at the first call of a client, and on Windows that held up the first
+question after each start of the computer for six seconds. A ping makes no chat and asks no model. A
+gateway that does not know it, has just been started or hangs changes nothing at the beginning of a
+call.
 
 Hermes keeps a chat with the toolsets with which it began, and refuses them for one that it makes
 for a name. So the first question begins a chat without a name, Hermes says its identifier behind

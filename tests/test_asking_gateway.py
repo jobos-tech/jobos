@@ -176,6 +176,41 @@ class Ahead(Way):
         self.looked_up()
         self.assertEqual(self.settings(), 2)
 
+    def pings(self):
+        return [name for name, _ in self.its.asked if name == "ping"]
+
+    def test_the_gateway_is_warmed_each_time(self):
+        """It can have been started anew since the last call."""
+        for times in (1, 2):
+            self.looked_up()
+            self.until(lambda times=times: len(self.pings()) == times, "the ping")
+        self.assertEqual((self.settings(), self.its.chats), (1, {}))
+
+    def test_a_gateway_that_cannot_be_warmed_changes_nothing(self):
+        """One that does not know the ping, one that has just been started, and one that hangs."""
+        for what in ({"refuses": {"ping": "unknown method: ping"}},
+                     {"verdict": {"state": "starting"}},
+                     *({"silent": {step}} for step in ("resolve-profile", "GET", "ping"))):
+            with self.subTest(**what), mock.patch.multiple(self.its, **what):
+                for change in (1, 2):       # the settings are looked up for the next call as well
+                    self.on(what=str(what), change=change)
+                    was, began = self.settings(), time.monotonic()
+                    self.looked_up()
+                    self.assertLess(time.monotonic() - began, 5)
+                    self.assertEqual(self.settings(), was + 1)
+        self.assertEqual(self.answered("tell a"), "a")
+        self.assertEqual(len(self.its.chats), 1)
+
+    def test_one_that_hangs_ends_with_the_server(self):
+        def waits():
+            return [one for one in threading.enumerate() if one.name == "jobos-question-gateway"]
+        self.its.silent = {"ping"}
+        self.looked_up()
+        self.until(self.pings, "the ping")
+        self.assertEqual(len(waits()), 1)
+        self.asking.end()
+        self.until(lambda: not waits(), "its end", 5)
+
     def begun(self):
         """Have the settings looked up, which takes until `slow` is gone."""
         (self.place / "slow").touch()
@@ -220,7 +255,7 @@ class Ahead(Way):
         self.looked_up()
         self.ask("tell a")
         self.assertEqual(self.over()["says"], asking.SAYS["other_job"][0])
-        self.assertEqual((self.settings(), self.its.chats), (2, {}))
+        self.assertEqual((self.settings(), self.its.controls), (2, []))
 
     def test_where_there_is_nobody_to_ask(self):
         self.looked_up("globex")

@@ -150,6 +150,40 @@ class Questions(Case):
         self.assertEqual(self.ask("unnumbered yes")[:2], (True, "yes"))
 
 
+class Warmed(Case):
+    """What is done before anybody asks."""
+
+    def warm(self, home=None):
+        gateway.warm(home or self.home, lambda: self.how)
+
+    def test_it_makes_nothing_and_asks_no_model(self):
+        self.warm()
+        self.assertEqual((self.its.asked, self.its.chats), ([("ping", {})], {}))
+
+    def test_where_the_gateway_cannot_be_asked_nothing_is_done(self):
+        self.warm(self.root / "another")
+        self.its.verdict = {"state": "starting"}
+        self.warm()
+        self.its.verdict = {}
+        self.how = "ends"
+        self.warm()
+        self.assertEqual(self.its.asked, [])
+
+    def test_one_that_does_not_know_it(self):
+        self.its.refuses = {"ping": "unknown method: ping"}
+        self.warm()
+        self.assertEqual(self.its.asked, [("ping", {})])
+
+    def test_one_that_hangs_is_left_at_the_end(self):
+        self.its.silent = {"ping"}
+        began = time.monotonic()
+        threading.Timer(0.5, setattr, (self, "how", "ends")).start()
+        with mock.patch.object(gateway, "PATIENCE", 20):
+            self.warm()
+        self.assertTrue(0.4 < time.monotonic() - began < 5)
+        self.assertEqual(self.its.asked, [("ping", {})])
+
+
 class Pictures(Case):
     """The file that the gateway makes of a picture. The chat has a copy, which goes with it. This
     one would stay for a day, and it can be the person's screen."""

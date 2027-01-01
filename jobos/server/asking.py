@@ -737,8 +737,9 @@ class Asking:
         return why
 
     def look_up(self, job: str) -> None:
-        """Have the settings of the job's agent looked up now, because somebody may ask soon. The
-        first question after a change of them waits for a program of Hermes otherwise. Returns at
+        """Have the settings of the job's agent looked up now, and its gateway load what a question
+        needs, because somebody may ask soon. The first question waits for a program of Hermes
+        otherwise after a change of the settings, and for the gateway after its start. Returns at
         once."""
         from jobos import accounts
         agent = self._agent(job)
@@ -752,7 +753,11 @@ class Asking:
 
     def _looks_ahead(self, job: str, agent: dict) -> None:
         with contextlib.suppress(OSError):      # a question meets the same, and says so
-            self._looked_up(job, agent, time.monotonic() + LONGEST, self._ending)
+            if not self._looked_up(job, agent, time.monotonic() + LONGEST, self._ending):
+                # On its own, because one that hangs is to hold up no look for the next call.
+                threading.Thread(target=gateway.warm,
+                                 args=(Path(agent["home"]), self._ending.is_set),
+                                 name="jobos-question-gateway", daemon=True).start()
 
     @contextlib.contextmanager
     def _as_a_file(self, picture: bytes | None) -> Iterator[list[str]]:
