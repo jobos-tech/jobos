@@ -120,7 +120,8 @@ sound, without your microphone." or "JobOS records one of your 2 screens and the
 below it leads to where you change that:
 
 - **Allow the microphone in System Settings** opens the page about the microphone on a Mac, and on
-  Windows `Allow the microphone in Settings` does. Nobody but you can allow it there.
+  Windows `Allow the microphone in Settings` does. Nobody but you can allow it there. Where macOS
+  then offers to quit JobOS and to open it again, choose Later.
 - **Allow the microphone now** has macOS ask you, where you have not answered that question yet.
 - **Allow the other screen now** has your desktop ask again which screens JobOS may see, also while
   JobOS records. On GNOME your answer is for the screens that are on at that moment, so one that you
@@ -253,9 +254,10 @@ Allow. A click anywhere else on it counts as a no.
 Answer it soon. A question that is still open when the icon ends counts as a no too, and after a no
 macOS does not ask again. The icon ends when you log out, and comes back with the next login. It
 also ends for a moment when you choose Quit & Reopen after you have allowed JobOS to record the
-screen, and macOS can say then that JobOS is not open anymore. Choose Later there, because JobOS
-needs no new start. You can change a no at any time: open System Settings, Notifications, JobOS, and
-switch on Allow notifications. `jobos client status` says when macOS does not show them.
+screen or to use the microphone, and macOS can say then that JobOS is not open anymore. Choose Later
+there, because JobOS needs no new start. You can change a no at any time: open System Settings,
+Notifications, JobOS, and switch on Allow notifications. `jobos client status` says when macOS does
+not show them.
 
 ## When a reply is ready
 

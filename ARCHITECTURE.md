@@ -554,11 +554,12 @@ the person's own `icon off` and `jobos uninstall`: `jobos update` leaves such an
 JobOS and says so. The settings that macOS gives an application call it denied during the question
 too, so the application counts the question as open until macOS has given it the answer. macOS
 itself can end the icon at that moment: it offers to quit and reopen an application that may record
-the screen since a moment ago. The application cannot refuse that, because the request looks like
-that of a logout. It ends with status 1, and launchd starts the icon again. So macOS is not asked
-for the notifications before the icon has shown for ninety seconds without a stop that JobOS
-records (`icon.ASK_SECONDS`). By then the person has most likely answered that offer, and an icon
-that was ended begins to count anew.
+the screen or use the microphone since a moment ago. The application cannot refuse that, because the
+request looks like that of a logout. It ends with status 1, and launchd starts the icon again. So
+macOS is not asked for the notifications before the icon has shown for ninety seconds without a stop
+that JobOS records (`icon.ASK_SECONDS`). By then the person has most likely answered that offer, and
+an icon that was ended begins to count anew. Whoever allows the microphone later can have the
+question open at that moment, so the sentences that send them to its switch say to choose Later.
 
 An icon that does not start fails neither the setup nor an update, because everything is recorded
 without it. It ends after the server and before the recorder in an update, so that it does not

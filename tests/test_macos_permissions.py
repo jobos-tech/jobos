@@ -78,7 +78,8 @@ BOTH = f"{client_cli.MACOS_MICROPHONE}, {client_cli.MACOS_SCREEN}"
 
 NOT_ASKED = (
     "macOS does not ask about the microphone again after a Don't Allow. So that your voice is "
-    "recorded as well, turn JobOS on in System Settings, under Privacy & Security, Microphone")
+    "recorded as well, turn JobOS on in System Settings, under Privacy & Security, Microphone, and "
+    "choose Later where macOS then offers to quit JobOS")
 """What stands behind the question about the screen where the microphone was refused."""
 
 GOES_ON = (

@@ -1523,8 +1523,11 @@ password is that of the account at the Mac."""
 
 MICROPHONE_NOT_ASKED = (
     "macOS does not ask about the microphone again after a Don't Allow. So that your voice is "
-    "recorded as well, turn JobOS on in System Settings, under Privacy & Security, Microphone")
-"""What stands behind the question about the screen in the place of the one that does not come."""
+    "recorded as well, turn JobOS on in System Settings, under Privacy & Security, Microphone, and "
+    "choose Later where macOS then offers to quit JobOS")
+"""What stands behind the question about the screen in the place of the one that does not come.
+Quit & Reopen would end the icon too, and with it the question about the notifications, if that is
+open: macOS takes this for a no."""
 
 MACOS_ASKS = "macOS asks about the application JobOS now, for what it may not do yet: {}."
 MACOS_WAITS = "JobOS waits for your answers, for five minutes at most."
