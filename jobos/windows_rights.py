@@ -90,8 +90,48 @@ def _granted(directory: Path) -> set[str]:
         _free(held)
 
 
+def listens(pipe: int) -> int:
+    """The number of the process that has made a named pipe, by an open end of it."""
+    import ctypes
+    from ctypes import POINTER, byref, c_void_p, wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetNamedPipeServerProcessId.argtypes = c_void_p, POINTER(wintypes.ULONG)
+    process = wintypes.ULONG()
+    if not kernel.GetNamedPipeServerProcessId(pipe, byref(process)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return process.value
+
+
+def is_ours(process: int) -> bool:
+    """Whether the process with this number runs under the account of this one, and not as an
+    administrator where this one does not. Raises `OSError` where Windows does not say, as of a
+    process that has more rights than this one."""
+    import ctypes
+    from ctypes import c_void_p, wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = c_void_p
+    kernel.OpenProcess.argtypes = wintypes.DWORD, wintypes.BOOL, wintypes.DWORD
+    kernel.CloseHandle.argtypes = (c_void_p,)
+    held = kernel.OpenProcess(0x1000, False, process)       # PROCESS_QUERY_LIMITED_INFORMATION
+    if not held:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        (its, more), (ours, as_much) = _token(held), _token()
+    finally:
+        kernel.CloseHandle(held)
+    return its == ours and (as_much or not more)
+
+
 def _account() -> str:
     """The number of the account under which this process runs."""
+    return _token()[0]
+
+
+def _token(process: int | None = None) -> tuple[str, bool]:
+    """The number of the account under which a process runs, and whether it has the rights of an
+    administrator. `process` is an open handle of it, and None stands for this one."""
     import ctypes
     from ctypes import POINTER, byref, c_void_p, wintypes
 
@@ -103,15 +143,18 @@ def _account() -> str:
     system.GetTokenInformation.argtypes = (c_void_p, ctypes.c_int, c_void_p, wintypes.DWORD,
                                            POINTER(wintypes.DWORD))
     token, size = c_void_p(), wintypes.DWORD()
-    if not system.OpenProcessToken(kernel.GetCurrentProcess(), 8, byref(token)):    # to ask it
+    if process is None:
+        process = kernel.GetCurrentProcess()
+    if not system.OpenProcessToken(process, 8, byref(token)):       # to ask it
         raise ctypes.WinError(ctypes.get_last_error())
     try:
         # What it says of its user (1) begins with where the number stands.
         system.GetTokenInformation(token, 1, None, 0, byref(size))
-        user = ctypes.create_string_buffer(size.value)
-        if not system.GetTokenInformation(token, 1, user, size, byref(size)):
+        user, more = ctypes.create_string_buffer(size.value), wintypes.DWORD()
+        if not system.GetTokenInformation(token, 1, user, size, byref(size)) \
+                or not system.GetTokenInformation(token, 20, byref(more), 4, byref(size)):
             raise ctypes.WinError(ctypes.get_last_error())
-        return _written(ctypes.cast(user, POINTER(c_void_p))[0])
+        return _written(ctypes.cast(user, POINTER(c_void_p))[0]), bool(more.value)
     finally:
         kernel.CloseHandle(token)
 

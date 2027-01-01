@@ -128,6 +128,10 @@ class Meeting(Feature):
 
     # Open and closed
 
+    def look_up(self, job: str) -> None:
+        """Have the agent be ready for the first question of a call that has begun."""
+        self._asking.look_up(job)
+
     def is_open(self, job: str) -> bool:
         """Whether anybody has a chat open, for whom the call is to be heard."""
         return bool(self._opened(job))

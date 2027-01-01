@@ -39,6 +39,7 @@ class Asks:
         self.answers: list[asking.Answer] = []
         self.interrupted: list[str] = []
         self.left: list[str] = []
+        self.looked_up: list[str] = []
         self.hinders: dict | None = None
         self.meanwhile = lambda: None           # what happens while the agent is at it
 
@@ -55,6 +56,9 @@ class Asks:
 
     def leave(self, job, chat):
         self.left.append(chat)
+
+    def look_up(self, job):
+        self.looked_up.append(job)
 
     def hindered(self, job, reads=False):
         return self.hinders if reads else None      # as each question is asked here
@@ -120,6 +124,15 @@ class Meets(Case):
 
 
 class Opened(Meets):
+    def test_the_agent_is_ready_for_a_question_when_a_call_begins(self):
+        self.assertEqual(self.asks.looked_up, [self.job])
+        # The server was started anew in the middle of a long call.
+        self.calls.began(self.listener.call._replace(since=SINCE - 7200))
+        self.assertEqual(self.asks.looked_up, 2 * [self.job])
+        self.store.people.disconnect(self.job)      # so nobody can ask there
+        self.calls.began(self.listener.call)
+        self.assertEqual(self.asks.looked_up, 2 * [self.job])
+
     def test_the_keys_stand_beside_the_message_field(self):
         self.open(READER)
         shown = self.last(READER)

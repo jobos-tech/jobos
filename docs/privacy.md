@@ -929,7 +929,10 @@ A deletion does not reach everything. These can stay:
   there, with the command that the view Ask names ([Asking on the server's
   page](agents.md#asking-on-the-servers-page)). A question in a [meeting
   chat](telegram.md#the-meeting-chat) has words of the call in it, and stays in Hermes in the same
-  way.
+  way, with the picture of your screen where you sent that along. Hermes makes a second copy of such
+  a picture, and JobOS removes that at once. It cannot where it had to start the command `hermes`
+  for the question, because Hermes's gateway did not run. That copy lies in `cache/images` in
+  Hermes's own folder, also after the chat is deleted, until Hermes removes it about a day later.
 - **What your agent read for the bot in Telegram.** Each Past 24h and Next 24h has a chat of its own
   in Hermes, with the words on the day's screens that the agent read for it. So have your questions
   there, the preparation of a meeting and the reading of your calendar. Hermes keeps them until you

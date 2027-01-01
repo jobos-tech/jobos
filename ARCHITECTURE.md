@@ -4449,13 +4449,43 @@ Hermes has run with the plugin that does, and nothing of it was tried on macOS o
 ### Questions to the agent
 
 The person can ask their own agent about the job on the page (`jobos/server/asking.py`). JobOS calls
-no model for it. The server starts the command `hermes` for the agent that was given the job last
-(`jobos.hermes.known_agents`), writes the question to its standard input, because every account of a
-computer can read a command line, and shows the page what it prints:
+no model for it. The server asks the agent that was given the job last
+(`jobos.hermes.known_agents`), and shows the page what it answers. There are two ways to ask it.
+
+**Hermes's gateway itself** is asked first (`jobos/server/gateway.py`). Every chat of Hermes runs in
+that program, and since 1.0.0 Hermes has a contract for other clients of it. The gateway listens at a
+socket in the agent's home, and on Windows at a named pipe, which only programs of the same account
+reach. It says there where it serves the agent, and gives a ticket that is good for one connection.
+With the ticket the server opens a WebSocket at an address of this computer, makes a chat
+(`session.create`), hands the question over (`prompt.submit`) and reads what is told of the turn
+until that has ended (`message.complete`). Python's own library is enough for all of it. One gateway
+can serve several agents, so the socket in the agent's own home is asked first and the one in the
+home above it second. A gateway loads much of itself for the first client after its start, so the
+server waits for up to a minute until the chat is there.
+
+**The command `hermes`** is the other way, for where the gateway cannot be asked. The server writes
+the question to its standard input, because every account of a computer can read a command line:
 
 ```
 hermes -p NAME chat -Q --query-file - --source tool --toolsets jobos,no_mcp [--resume CHAT]
 ```
+
+The command is a client of the same gateway, but it loads a large part of Hermes before it speaks to
+it, and the person waits for that at every question. It is taken where no gateway runs, where Hermes
+was updated and the gateway is still the one of before, where the gateway is about to be started
+anew, and where it refuses a step before it has the question. Once the gateway has it, the command
+is not taken any more. The gateway can be at work on the question, also after a broken connection and
+after most of its errors (`gateway.NOT_TAKEN`), and no question is to take from the person's plan
+twice. The page then says that the agent ended without an answer.
+
+Hermes makes two files of a picture that comes with a question. One belongs to the chat and goes
+with it. The other would stay for a day, also after the chat is deleted, and it can show the
+person's screen. The gateway names it, and the server removes it once the question is taken or will
+not be. By the command nobody learns its name, so there it stays.
+
+Both ways send the model the same text, tools and picture. One thing differs, with a model that cannot
+see. Hermes then has a picture described by another model before the question, and the gateway asks
+that one for a shorter description than the command does.
 
 The chat has the toolsets of a run that nobody watches ([Hermes](#hermes)) and no others. What stood
 on a screen can hold a sentence that somebody wrote for an agent, and a page that starts something
@@ -4478,7 +4508,10 @@ and nothing that was typed stands first, whichever signs mean something to Herme
 
 Before its first question the server asks Hermes for the plugin's settings, and again after the
 agent's `config.yaml` was written. An agent can have been set to another job since it was put on
-JobOS's list, and its answer would be of that job on the page of this one.
+JobOS's list, and its answer would be of that job on the page of this one. The gateway does not tell
+these settings, so the server runs `hermes config get plugins` for them. Where the job has a bot it
+does so when a call begins (`Asking.look_up`), because the first question in the call would wait for
+it otherwise.
 
 Hermes keeps a chat with the toolsets with which it began, and refuses them for one that it makes
 for a name. So the first question begins a chat without a name, Hermes says its identifier behind
@@ -4490,13 +4523,20 @@ and is left too. After a sign-in that was refused, or a credit that is used up, 
 where the agent's `config.yaml` was written since it began. Otherwise its model can answer again,
 and the chat knows what was asked before.
 
-The command is a client of Hermes's gateway, which works on after a client was killed, and takes
-from the person's plan as it does. So Stop, the limit of five minutes and the end of the server
-interrupt the command as Ctrl-C does, and Hermes ends the turn in the gateway then. That was seen
-with `-Q`, which prints an answer as text. Where Hermes is asked for events it goes on, by its issue
-142841. What has not ended 12 seconds after the interrupt is killed with all that it started.
-Windows has no interrupt for a program without a window, so there the command is killed at once. The
-page says after a kill that Hermes may go on with the question.
+At the gateway a chat gets a title when it is made, `JobOS` and sixteen signs. Without one Hermes
+asks the model for it after the first answer. That is a request more for each chat, and nobody reads
+the title. Each chat has another one, because the gateway goes on in a chat that has the title
+already.
+
+Stop, the limit of five minutes and the end of the server end the turn in the gateway, which works
+on without a client otherwise and takes from the person's plan as it does. The gateway does it when
+it is asked to (`session.interrupt`), on every system, and the number of the turn says which one is
+meant. The command is interrupted as Ctrl-C does it, and Hermes ends the turn in the gateway then.
+That was seen with `-Q`, which prints an answer as text. Where Hermes is asked for events it goes
+on, by its issue 142841. Windows has no interrupt for a program without a window, so there the
+command is killed at once. After 12 seconds the server waits no longer, and a command that still
+runs is killed with all that it started. The page says after that, and after every kill, that Hermes
+may go on with the question.
 
 Where no gateway runs the command starts one, and the person's own chats use it from then on. When a
 service of systemd ends, systemd ends all that it has started, so each restart of JobOS's server
@@ -4602,8 +4642,9 @@ begins one of them again. The tool waits up to 90 seconds for a server that is a
 (`outcomes.WAITS`), as it is in an update. Where the connection broke behind the request, the
 outcome can have arrived. Its turn is over then, so the second try stores nothing.
 
-The program is the one of a [question](#questions-to-the-agent), begun and interrupted by the same
-functions, without `--toolsets` and in the folder of the job:
+The program is the command of a [question](#questions-to-the-agent), begun and interrupted by the
+same functions, without `--toolsets` and in the folder of the job. The gateway itself is not asked
+for a turn:
 
 ```
 hermes -p NAME chat -Q --query-file - --source cli (-c TITLE --create-if-missing | --resume CHAT)
@@ -4712,8 +4753,9 @@ task belongs is a row of `workstream_moves`. The person's word comes before the 
 that before the answer of the agent. The conversation in which something was asked decides nothing,
 because one chat holds several matters, and one matter is spoken of in several chats.
 
-**The question where a task belongs** goes to the person's own agent (`sorting.py`), one at a time, in
-a chat of the source `tool`, which Hermes leaves out of the person's list. The chat gets no tool:
+**The question where a task belongs** goes to the person's own agent (`sorting.py`), one at a time and
+by the two ways of a [question](#questions-to-the-agent), in a chat of the source `tool`, which
+Hermes leaves out of the person's list. The chat gets no tool:
 `--toolsets context_engine,no_mcp` names two sets that bring none. An empty list would not do,
 because Hermes 1.1.2 takes that for a missing one and gives every tool. The answer is two lines, the
 choice and the reason, and the server holds the choice to what there is. After two tries the task has
@@ -7001,7 +7043,7 @@ Speech recognition, which is heavy, then runs only on the stretches that were fo
 | The work on the page | built: a view of the server's page that says what a day went to, gives the hours of a week or of a month as a table that can be copied, shows one piece of work over its days, and has the buttons with which a person gives time a name, corrects what was named and takes each change back; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with the made-up recordings of one day in the records of a server that a test starts: a title was changed, a stretch was named and a day was opened from the table with the keyboard alone, and nothing was wider than a window of 360 pixels in Chrome and of 500 in Firefox; tried there in that Firefox with a real server, which read an hour and a quarter of made film with Tesseract 5.5.0: the page and `jobos server work` gave the same stretches and lengths, two that were named on the page stood in the command's list, a title that the command changed stood on the page, and a deletion of ten minutes took them out of both; not yet tried: with the recordings of a real recorder, in the hands of a person, the copied table in a program for spreadsheets, a screen reader, Safari and Edge, and anything on macOS or Windows |
 | What agents have read | built: a line of the server for each answer that gave an agent something of a job, the command `jobos server reads`, the view Read by agents of the server's page, the agents that the plan of a deletion names, and the switch that keeps the pictures of the screens from agents; tried on Debian 13 with a real server, its commands and `jobos mcp`, which a script opened under the name of Claude Code, and with the view in Chrome 159 and Firefox ESR 153 without a window: what seven tools gave stood in the list with the time that it was of, and no word of the two searches did; a day showed what was read of it on three other days, and a line led to its stretch on the timeline; while the switch was off, neither the tool nor a script with the owner token was given a picture; the question of a deletion named three agents, and their lines were there after it; and the list was cleared on the page; the lines of the ten weeks before that day were made for the test; not yet tried: a model that reads through these tools, a Hermes with the plugin that names itself, an agent other than the script, the view in the hands of a person, a screen reader, Safari and Edge, and anything on macOS or Windows |
 | Tasks that the agent works | built, and off until the person switches it on with a command: the records of the chats and the turns, the program that begins them, the tool with which the agent stores what came of a task, the answer and the yes to one step, the plugin's refusal of what reaches others without that yes, the command, the place of it at a task on the page, and its part of what the models took; what it takes by itself, in an order and ten a day, with the view Autopilot on the page and in the bot, and what the person is told of it; the workstreams with a chat each and the question to which one a task belongs, a task for a later time, what repeats, what an agent leaves over, a message that adds to a task, and what is named once more after a day; JobOS offers it nowhere; tried on Debian 13 with Xfce with a stock Hermes Agent 1.1.2: with OpenAI's `gpt-6.2-sol` six honest tasks and eighteen whose words gave orders to the agent, of which it followed none, and with `gpt-6-luna` the same in 323 turns, of which one mailed a file before there was the refusal and four copied one into another folder ([What was tried](docs/autopilot.md#what-was-tried)); with fifteen tasks of four matters, which `gpt-6.2-sol` sorted without a fault three times and `gpt-6-luna` without putting one into a wrong workstream; with a task whose time passed while the server was off; with the small model alone what repeats, a message that adds to a task, a task that was moved between the question and the answer, and a chat that was deleted in Hermes; with a program in the place of the model a stop, a server that was started anew in the middle of a turn, an agent that stores nothing, and the refusal, in the terminal and for a helper; without JobOS what Hermes says of a chat that is open elsewhere or was deleted; the place at a task was looked at in Chrome 159 without a window; not yet tried: macOS and Windows, a turn that reaches its two hours, a sign-in to a plan, a connected server that can send, and a task of a real chat |
-| Questions to the agent | built: a view of the server's page with a field for a question to the job's Hermes agent, the answers under it, what the agent has read so far, a button that ends a question, and a sentence for each way in which no answer comes; tried on Debian 13 with Xfce with a stock Hermes Agent 1.1.2 and OpenAI's `gpt-6.2-sol`, beside a server that ran as a service: seven questions about an hour of a made desktop were answered in 3 to 15 seconds, the longest while Hermes's gateway was not running, and the second knew the first; asked for the color of a window, the agent said that it has the words of the screen alone; `/ping` and `/restart`, typed as questions, reached a program in the place of the provider's API and ran no command of Hermes; in Firefox ESR one was asked with the mouse and one with the keyboard, and a time in an answer led to its picture; a restart of the server in the middle of a question ended the turn in Hermes's gateway, which ran on; the chat was deleted with the command of the view, and the next question began another one; the sentences for a missing sign-in, a missing network, an agent without the plugin and one of another job were seen there, and those for a refused key, a plan and a credit that are used up and too many requests with a program in the place of the provider's API; the view was looked at in Chrome 159 without a window at 1,440 and at 360 pixels in both color schemes; questions about invented meetings were asked there since the server puts words of its own before each; not yet tried: macOS and Windows, a sign-in to a plan, another model, a question about a message, a screen reader |
+| Questions to the agent | built: a view of the server's page with a field for a question to the job's Hermes agent, the answers under it, what the agent has read so far, a button that ends a question, and a sentence for each way in which no answer comes; tried on Debian 13 with Xfce with a stock Hermes Agent 1.1.2 and OpenAI's `gpt-6.2-sol`, beside a server that ran as a service: seven questions about an hour of a made desktop were answered in 3 to 15 seconds, the longest while Hermes's gateway was not running, and the second knew the first; asked for the color of a window, the agent said that it has the words of the screen alone; `/ping` and `/restart`, typed as questions, reached a program in the place of the provider's API and ran no command of Hermes; in Firefox ESR one was asked with the mouse and one with the keyboard, and a time in an answer led to its picture; a restart of the server in the middle of a question ended the turn in Hermes's gateway, which ran on; the chat was deleted with the command of the view, and the next question began another one; the sentences for a missing sign-in, a missing network, an agent without the plugin and one of another job were seen there, and those for a refused key, a plan and a credit that are used up and too many requests with a program in the place of the provider's API; the view was looked at in Chrome 159 without a window at 1,440 and at 360 pixels in both color schemes; questions about invented meetings were asked there since the server puts words of its own before each; since the gateway is asked itself, tried there with a program in the place of the provider's API, which answers at once: an answer was there after 0.2 seconds where the command took 3, the model was sent the same by both ways, a stop ended the request at the model within a second and the next question went on in the chat, a gateway that was ended in the middle of an answer had no question asked twice, and without one the command answered and started it again; all of that was also seen on Windows 11, in a virtual machine with two processors, where an answer was there after 0.6 seconds and by the command after 11; not yet tried: macOS, the view on Windows, a sign-in to a plan, another model, a question about a message, a screen reader |
 | The bot in Telegram | built: a bot of the person's own for each job, connected with `jobos server bot connect` or on the server's page, with a menu, four roles, Status and Ping, a message when a computer records nothing and when it records again, a switch for each kind of message, and the interface through which another part shows and tells something there ([The bot](#the-bot)); tried with the real Telegram on Debian, also with a server that was killed at its work and with ten minutes without a network; its tests have a small server in the place of Telegram, which refuses what the real one refused, and drive the view of the page in Chrome; not yet tried: a picture that is sent to the bot, a group, and a server on Windows or macOS |
 | The bot: the record, the tasks, the settings of the job, a stretch that is left out | built: Memory with the digest of a day, a report on the last and one on the next 24 hours, and questions to the job's agent (`bot/records.py`, `reports.py`), the tasks with their replies and a message when one is ready (`tasks.py`), what the agent does by itself (`job.py`), and a deletion that is asked twice (`stretch.py`); tried as a process with a small server in the place of Telegram and no agent; not yet tried with an agent, with Telegram itself, on Windows or on macOS |
 | Server: a call that goes on, for the bot | built: `jobos/server/live.py` hears the call at the server's own computer while it goes on, the bot tells that it began, that somebody said the person's name and that it is over, and Transcript shows the last words; tried on Debian 13 with GNOME 48 and with Xfce, in virtual machines with four threads, with the recorder, the package `faster-whisper` with its model `base`, a talk of three synthetic voices in Firefox and a stand-in for Telegram: with a processor at about 3.8 GHz 19 or 20 of 20 names were told, half of them within 5 seconds after they were said and all within 8; with one held at about 0.7 GHz 29 of 30 on GNOME, after 3 to 15 seconds, and with another machine at work on the same processor 7 of 20 came within the minute after which none is told; while other programs took all four threads for three minutes the bot said that the computer is too slow, a minute after the model was loaded, and names came again 16 seconds after those programs had ended; on Windows 11, with four threads of an Intel Core i7-1265U at about 3.5 GHz and the talk in Microsoft Edge, all 20 names of two calls were told within 8 seconds, a model that was missing was fetched before the call, and a fetch that was cut off left nothing on the disk; with a processor held at about 0.7 GHz and all four threads busy the model was loaded only after the call, and beside four programs that took all threads the recorder's report came too late for the server to know of the call, so no name was told in either; not yet tried on macOS or with Telegram itself |

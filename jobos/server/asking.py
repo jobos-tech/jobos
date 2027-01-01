@@ -1,9 +1,11 @@
 """Questions to the person's own agent, asked on the server's page and in the bot in Telegram.
 
 JobOS calls no model. A question goes to the Hermes agent that JobOS was given to for this job
-(`jobos.hermes.known_agents`), and that agent answers it. The server starts the command `hermes` for
-it, as the person would in a terminal, and writes the question to its standard input: every other
-account of the computer can read what stands in a command line.
+(`jobos.hermes.known_agents`), and that agent answers it. The server asks Hermes's gateway itself
+for that (`jobos.server.gateway`). Where it cannot, because none runs for example, it starts the
+command `hermes`, as the person would in a terminal, which takes some seconds to load. That one is
+given the question at its standard input: every other account of the computer can read what stands
+in a command line.
 
 The page asks with `Asking.begin` and looks each second how its questions stand (`Asking.told`).
 Every other part of the server asks with `Asking.ask`, which waits for the answer.
@@ -25,8 +27,9 @@ A picture that comes with a question is a file of the server's for as long as He
 directory apart from those of the chats, which stay empty.
 
 Hermes keeps the chat, as it keeps every other one, and the next question goes on in it, by the
-identifier that Hermes says at the end of an answer. A chat with a name cannot be used: Hermes makes
-one for it with every tool of the agent, and refuses the toolsets then.
+identifier that Hermes says with an answer. Each of the two ways goes on in the chats of the other.
+The command can use no chat with a name: Hermes makes one for it with every tool of the agent, and
+refuses the toolsets then.
 
 The server has the questions and the answers in memory alone. Those of the page are there until it
 ends and for a day at the longest, and every other one until who asked it has the answer. None of
@@ -36,15 +39,16 @@ told from there what the agent has read so far.
 
 One question of a chat is answered at a time, and `AT_ONCE` of a job. The others wait for their
 turn, and one that a meeting waits for goes before them. A question of the page has a thread that
-starts Hermes and waits for it, so no request waits for an agent.
+asks Hermes and waits for it, so no request waits for an agent.
 
-The command is a client of Hermes's gateway, which works on after a client was killed, and what it
-does then goes on taking from the person's plan. So Hermes is interrupted first, as Ctrl-C does it
-in a terminal, and it ends the turn in the gateway then. That was seen where it prints the answer as
-text (`-Q`); where it is asked for events it goes on, by its issue 142841. What has not ended
-`SETTLES` seconds later is killed, and so is every one on Windows, which has no interrupt for a
-program without a window. The turn can be at work in the gateway then. So the page says that it may
-go on taking from the plan (`GOES_ON`), and the next question begins a new chat.
+A question that is stopped is ended in the gateway, because what that does goes on taking from the
+person's plan. The gateway does it when it is asked to. The command is a client of the gateway,
+which works on after a client was killed. So it is interrupted first, as Ctrl-C does it in a
+terminal, and it ends the turn in the gateway then. That was seen where it prints the answer as text
+(`-Q`); where it is asked for events it goes on, by its issue 142841. What has not ended `SETTLES`
+seconds later is killed, and so is every command on Windows, which has no interrupt for a program
+without a window. The turn can be at work in the gateway then. So the page says that it may go on
+taking from the plan (`GOES_ON`), and the next question begins a new chat.
 
 The gateway itself is not JobOS's to end. The command starts it where none runs, and the person's
 own chats use it from then on (`_apart`, `talk.end_command`).
@@ -53,6 +57,7 @@ own chats use it from then on (`_apart`, `talk.end_command`).
 from __future__ import annotations
 
 import contextlib
+import functools
 import logging
 import math
 import os
@@ -64,13 +69,14 @@ import signal
 import subprocess
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
 
 from jobos import files, hermes_plugin, paths, programs, talk
 from jobos.hermes_plugin import evening, marks, readers, section
+from jobos.server import gateway
 from jobos.server.refused import Refused
 
 PAGE = "page"
@@ -107,6 +113,10 @@ IN_BOT = "Asked in JobOS's bot: "
 its commands, and a quick command of the person's settings then runs in a shell of its gateway,
 whatever tools the chat has. So nothing that was typed stands at the beginning, whichever signs mean
 something to Hermes there. It takes a path at the beginning for a file to be attached, too."""
+
+SOURCE = "tool"
+"""The source under which Hermes keeps a chat. By it Hermes leaves the chat out of the person's own
+lists, and out of what the command goes on in when it is called with `-c`."""
 
 PICTURES = "asked"
 """The name of the directory in the state directory in which a picture lies while Hermes is
@@ -201,7 +211,7 @@ sentence, in which `JOB` stands for the short name of the job, and the command b
 
 GOES_ON = (" Hermes could not be interrupted, so it may be at work on this for a while longer, "
            "which takes from your plan.")
-"""What stands behind the sentence for a question that was ended by killing Hermes's command."""
+"""What stands behind the sentence for a question that had to be ended without the gateway."""
 
 _REASONS = (
     ("no_sign_in", re.compile(r"not connected to any AI provider|has no model provider set|"
@@ -320,7 +330,8 @@ class _Chat:
 
 class _Ended(NamedTuple):
     """How a program ended: its status, what it printed and what it said beside it, `STOPPED` or
-    `LATE` where it was ended here, and whether it had to be killed for that."""
+    `LATE` where it was ended here, and whether it had to be killed for that. An answer of the
+    gateway itself is told in the same words (`_at_the_gateway`)."""
 
     status: int | None
     out: bytes
@@ -342,6 +353,9 @@ class Asking:
         self._fit: dict[str, tuple] = {}
         """How the settings of a job's agent stood when they were last found to be for this job."""
         self._pictures: set[str] = set()    # the files that Hermes is given just now
+        self._looking = threading.Lock()    # held while Hermes says what an agent is set to
+        self._ahead: threading.Thread | None = None     # which has it say that before a question
+        self._ending = threading.Event()
         self._over = False
         self._sweep()
 
@@ -488,11 +502,14 @@ class Asking:
         with self._guard:
             self._over = True
             under_way = [one for waiting in self._under_way.values() for one in waiting]
+        self._ending.set()
         for one in under_way:
             one.stop.set()
         until = time.monotonic() + SETTLES + 2 * talk.END_SECONDS
         for one in under_way:
             one.over.wait(max(0.0, until - time.monotonic()))
+        if self._ahead is not None:
+            self._ahead.join(max(0.0, until - time.monotonic()))
 
     def run(self, stop: threading.Event, every: float) -> None:
         """Until `stop` is set, look every so many seconds for what is a day old. Then end what is
@@ -649,33 +666,29 @@ class Asking:
         found = accounts.hermes_command()
         if found is None:
             return FAILED, "", "gone"
-        command = [*found, "-p", hermes._name(chat.agent)]
-        env = _environment(chat.agent)
-        where = files.private_dir(place(self._dirs, chat.place))
-        written = _written(chat.agent)
-        if written is None or self._fit.get(job) != (chat.agent, written):
-            ended = _run([*command, "config", "get", "plugins", "--json"], "", env, where, until,
-                         one.stop)
-            if ended.how:
-                return self._over_with(ended, job, one)
-            why = self._unfit(job, ended)
-            if why:
-                return FAILED, "", why
-            self._fit[job] = chat.agent, written
+        if why := self._looked_up(job, chat.agent, until, one.stop):
+            return FAILED, "", why
         if chat.place == section.FOR_READERS and not self._withholds(chat.agent):
             return FAILED, "", "open"
-        command += ["chat", "-Q", "--query-file", "-", "--source", "tool", "--toolsets",
-                    ",".join(evening.TOOLSETS)]
+        where = files.private_dir(place(self._dirs, chat.place))
         said = marks.inert((BEFORE if one.chat == PAGE else IN_BOT) + one.text)
-        with self._as_a_file(one.picture) as attached:
-            while True:
-                goes_on = ["--resume", chat.session] if chat.session else []
-                chat.written = chat.written if goes_on else written
-                ended = _run([*_apart(), *command, *attached, *goes_on], said, env, where, until,
-                             one.stop)
-                if not goes_on or not ended.status or _NO_CHAT not in ended.notes:
-                    break
-                chat.session = ""       # the person has deleted it
+        written = _written(chat.agent)
+        chat.written = chat.written if chat.session else written
+        ended = _at_the_gateway(chat.agent, where, said, chat.session, evening.TOOLSETS, until,
+                                one.stop, one.picture)
+        if ended is None:
+            command = [*found, "-p", hermes._name(chat.agent), "chat", "-Q", "--query-file", "-",
+                       "--source", SOURCE, "--toolsets", ",".join(evening.TOOLSETS)]
+            env = _environment(chat.agent)
+            with self._as_a_file(one.picture) as attached:
+                while True:
+                    goes_on = ["--resume", chat.session] if chat.session else []
+                    chat.written = chat.written if goes_on else written
+                    ended = _run([*_apart(), *command, *attached, *goes_on], said, env, where,
+                                 until, one.stop)
+                    if not goes_on or not ended.status or _NO_CHAT not in ended.notes:
+                        break
+                    chat.session = ""       # the person has deleted it
         with self._guard:
             chat.session = _session_in(ended.notes) or chat.session
             chat.over = ended.killed
@@ -690,6 +703,56 @@ class Asking:
         named = _MODEL.search(said)
         one.model = named[1] if named else ""
         return FAILED, "", _reason(said)
+
+    def _looked_up(self, job: str, agent: dict, until: float, stop: threading.Event) -> str:
+        """Have Hermes say what the settings of an agent hold of the plugins, where they were
+        written anew since it said so last. Returns a word of `SAYS` where the agent is not to be
+        asked about this job. Where that was not found out in time it returns nothing, because the
+        question is over then as well."""
+        while not self._is_fit(job, agent) and not stop.is_set() and time.monotonic() < until:
+            # One at a time: whoever comes second takes what the first has found.
+            if self._looking.acquire(timeout=LOOK):
+                try:
+                    if not self._is_fit(job, agent):
+                        return self._looks(job, agent, until, stop)
+                finally:
+                    self._looking.release()
+        return ""
+
+    def _is_fit(self, job: str, agent: dict) -> bool:
+        written = _written(agent)
+        return written is not None and self._fit.get(job) == (agent, written)
+
+    def _looks(self, job: str, agent: dict, until: float, stop: threading.Event) -> str:
+        from jobos import accounts, hermes
+        written = _written(agent)
+        ended = _run([*(accounts.hermes_command() or ()), "-p", hermes._name(agent), "config",
+                      "get", "plugins", "--json"], "", _environment(agent),
+                     files.private_dir(place(self._dirs)), until, stop)
+        if ended.how:
+            return ""
+        why = self._unfit(job, ended)
+        if not why:
+            self._fit[job] = agent, written
+        return why
+
+    def look_up(self, job: str) -> None:
+        """Have the settings of the job's agent looked up now, because somebody may ask soon. The
+        first question after a change of them waits for a program of Hermes otherwise. Returns at
+        once."""
+        from jobos import accounts
+        agent = self._agent(job)
+        with self._guard:
+            if agent is None or self._over or accounts.hermes_command() is None \
+                    or self._ahead is not None and self._ahead.is_alive():
+                return
+            self._ahead = threading.Thread(target=self._looks_ahead, args=(job, agent),
+                                           name="jobos-question-settings", daemon=True)
+            self._ahead.start()
+
+    def _looks_ahead(self, job: str, agent: dict) -> None:
+        with contextlib.suppress(OSError):      # a question meets the same, and says so
+            self._looked_up(job, agent, time.monotonic() + LONGEST, self._ending)
 
     @contextlib.contextmanager
     def _as_a_file(self, picture: bytes | None) -> Iterator[list[str]]:
@@ -791,6 +854,24 @@ def sentence(says: str, does: str = "") -> str:
     refusal, which have neither a capital nor a period, with the command behind it."""
     says = says[:1].upper() + says[1:]
     return f"{says} {does}" if does else says + "." * says[-1:].isalnum()
+
+
+def _at_the_gateway(agent: dict, where: Path, said: str, session: str, toolsets: Iterable[str],
+                    until: float, stop: threading.Event,
+                    picture: bytes | None = None) -> _Ended | None:
+    """Have the gateway of an agent answer a text in the chat `session`, or in a new one that works
+    in the directory `where`, as Hermes's command would be had to do it. None where it cannot be
+    asked so, and then it knows nothing of the text."""
+    told = gateway.ask(
+        Path(agent["home"]), said, session,
+        functools.partial(gateway.begin, where=where, source=SOURCE, toolsets=toolsets),
+        None if picture is None else (_ending(picture), picture),
+        lambda: STOPPED if stop.is_set() else LATE if time.monotonic() >= until else "", SETTLES)
+    if told is None:
+        return None
+    return _Ended(0 if told.answered else None if told.how else 1,
+                  told.text.encode("utf-8", "replace"), f"session_id: {told.chat}", told.how,
+                  told.at_work)
 
 
 def _environment(agent: dict) -> dict[str, str]:

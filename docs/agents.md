@@ -338,10 +338,12 @@ a phone, a gateway that runs while its agent is signed in, a sign-in over SSH, m
 ### Asking on the server's page
 
 You can ask your agent on the server's page as well as in a terminal: open the page with `jobos
-server page` and choose [Ask](page.md#ask). For each question JobOS starts the command `hermes` on
-the server's computer and shows what that answers. Where you gave the job to several Hermes agents,
-the one that got it last is asked. Where only an agent of another kind has the job, the view names
-it, and you ask in its own chat.
+server page` and choose [Ask](page.md#ask). JobOS hands each question to Hermes's gateway on the
+server's computer, the part of Hermes that stays at work in the background, and shows what it
+answers. Where none runs, JobOS starts the command `hermes` for the question, which starts the
+gateway too and takes some seconds longer. Where you gave the job to several Hermes agents, the one
+that got it last is asked. Where only an agent of another kind has the job, the view names it, and
+you ask in its own chat.
 
 In such a chat the agent has JobOS's tools and no others, as in the daily pass. What stood on a
 screen or in a message can hold a sentence that somebody wrote for an agent, and with these tools it
@@ -356,10 +358,10 @@ server's computer, so that the agent can be told what you did up to then.
 JobOS calls no model itself. An answer takes from the plan or the credit of your agent as one in a
 terminal does, and counts under Your chats in the view AI usage ([What the agent's models
 took](#what-the-agents-models-took)). So a sign-in that only reads cannot ask. Stop ends a question,
-and so do the five minutes that one can take. On Linux and macOS Hermes is interrupted then, as by
-Ctrl-C, and works no further. On Windows, and wherever Hermes does not react to that, its command is
-closed instead. Hermes may then go on with the question for a while, which takes from your plan, and
-the view says so.
+and so do the five minutes that one can take. Hermes works no further on it then. There are two
+exceptions: Hermes does not react within twelve seconds, or JobOS had to start the command `hermes`
+for the question on Windows, where it can only be closed. Hermes may then go on with the question
+for a while, which takes from your plan, and the view says so.
 
 Where two meetings differ, the agent is told to give you the newest one and to name the older one
 too. No tool of the agent deletes a recording, pauses JobOS or leaves an application out. It is told
@@ -379,22 +381,23 @@ names the command with which Hermes says more in a terminal.
 
 Tried on Debian 13 with Xfce, with Hermes Agent 1.1.2 and OpenAI's `gpt-6.2-sol`, beside a server
 that ran as a service and had recorded an hour of a made desktop with its words. Of seven questions
-the first took 15 seconds, because Hermes's gateway was not running yet, and the others 3 to 8. The
-agent knew the question before, gave its times in the form that becomes a link, and said so where it
-found no call and where a color was asked for, which no word tells. A restart of the server in the
-middle of a question ended the agent's work and left the gateway running. The chat was deleted with
-the command of the view, and the next question began another one. The sentences for a missing
-sign-in, a missing network, an agent without the tools and one of another job were seen there too,
-and those for a refused key, for a plan and a credit that are used up and for too many requests with
-a program in the place of the provider. That program was also given `/ping` and `/restart` as
-questions, and Hermes ran neither. Tried there since JobOS puts its words before a question, with
-nine invented meetings: three questions about what a later meeting had changed, each behind one
-about the older meeting, in two chats. Each was answered with what was said last and with what had
-been said before. All 21 moments in these twelve answers were links, nine of them with words in the
-place of the time. The small model `gpt-6-luna` answered as fast, and in a terminal it gave what the
-later meeting had said in nine of nine such questions. On Windows 11, with a program in the place of
-the provider, the first answer took 51 seconds and the later ones 5 to 12. Not tried: macOS, a
-sign-in to a plan, and a question about a message or a reply.
+the first took 15 seconds, because Hermes's gateway was not running yet, and the others 3 to 8. Some
+two of these seconds were the start of the command `hermes`, which a question needs no more while
+the gateway runs. The agent knew the question before, gave its times in the form that becomes a
+link, and said so where it found no call and where a color was asked for, which no word tells. A
+restart of the server in the middle of a question ended the agent's work and left the gateway
+running. The chat was deleted with the command of the view, and the next question began another one.
+The sentences for a missing sign-in, a missing network, an agent without the tools and one of
+another job were seen there too, and those for a refused key, for a plan and a credit that are used
+up and for too many requests with a program in the place of the provider. That program was also
+given `/ping` and `/restart` as questions, and Hermes ran neither. Tried there since JobOS puts its
+words before a question, with nine invented meetings: three questions about what a later meeting had
+changed, each behind one about the older meeting, in two chats. Each was answered with what was said
+last and with what had been said before. All 21 moments in these twelve answers were links, nine of
+them with words in the place of the time. The small model `gpt-6-luna` answered as fast, and in a
+terminal it gave what the later meeting had said in nine of nine such questions. On Windows 11, with
+a program in the place of the provider, the first answer took 51 seconds and the later ones 5 to 12.
+Not tried: macOS, a sign-in to a plan, and a question about a message or a reply.
 
 ### What the agent knows and remembers
 

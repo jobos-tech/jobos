@@ -129,9 +129,13 @@ class Calls(live.Follower, Feature):
 
     def began(self, call: Call) -> None:
         desk = self.desk(call.job)
+        if desk is None:
+            return
+        if (chat := self.bots.features.get("meeting")) is not None:
+            chat.look_up(call.job)
         store = self.bots.store
         by, now = clock.of(store, call.job), store.clock()
-        if desk is None or now - call.since > NEWS:
+        if now - call.since > NEWS:
             return
         desk.tell(MEETINGS, _key(call), Screen(
             (Bold(f"A meeting began at {times.written(by, call.since, now)}"

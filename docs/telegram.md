@@ -401,8 +401,11 @@ it. Corrections are for the owner and the admins.
 
 How long an answer takes depends on your agent's model. In a trial with OpenAI's `gpt-6.2-sol` it
 came 7 to 11 seconds after the key, and the first one of a call after up to 17. In a virtual machine
-with Windows 11 and four processors three answers took 26 to 28 seconds. Some 18 of them went by
-until Hermes had started, which takes nearly as long there without a call.
+with Windows 11 and four processors three answers took 26 to 28 seconds. Hermes was started for each
+of these answers, which took some 2 of the seconds on Debian and 18 on Windows. JobOS asks Hermes's
+gateway since then, which runs in the background already, so no answer waits for that start. The
+first question after the gateway itself was started is the exception: on Windows the model had it
+after 22 seconds, and each later one after half a second.
 
 The agent is told to guess nothing. Where your records do not have the answer, "Say" gains you time
 and "For you" says what is missing. When no answer comes, the bot says so, and that nothing was

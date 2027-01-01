@@ -76,8 +76,8 @@ if words[:1] != ["-p"]:
     fail("no agent is named", 2)
 words = words[2:]
 if words == ["config", "get", "plugins", "--json"]:
-    if (place / "slow").exists():
-        time.sleep(600)
+    while (place / "slow").exists():
+        time.sleep(0.05)
     found = json.loads((place / "plugins.json").read_text())
     if found is None:
         fail("Config key not set: plugins")

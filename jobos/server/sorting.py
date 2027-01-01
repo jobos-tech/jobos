@@ -54,9 +54,6 @@ itself: a context engine that a plugin brings has its tools in every chat, with 
 without it. With `no_mcp` alone Hermes adds its search on X for an agent that is signed in to
 xAI."""
 
-SOURCE = "tool"
-"""The source under which Hermes keeps the chat, as `asking` has it."""
-
 BEFORE, FINISHED, MOVES = 4, 10, 20
 """How many messages before the task are told, how many of the finished workstreams, and how many of
 the places that the person gave."""
@@ -340,10 +337,13 @@ class Sorting:
         if unfit := self._unfit(job, agent, command, env, where, stop):
             return _Came(fault=unfit)
         self._store.reads.leave(job, hermes_plugin.AGENT, "tasks", None, None, None)
-        ended = asking._run(
-            [*asking._apart(), *command, "chat", "-Q", "--query-file", "-", "--source", SOURCE,
-             "--toolsets", ",".join(TOOLSETS), *(["--resume", session] if session else [])],
-            text, env, where, time.monotonic() + LONGEST, stop)
+        until = time.monotonic() + LONGEST
+        ended = asking._at_the_gateway(agent, where, text, session, TOOLSETS, until, stop)
+        if ended is None:
+            ended = asking._run(
+                [*asking._apart(), *command, "chat", "-Q", "--query-file", "-", "--source",
+                 asking.SOURCE, "--toolsets", ",".join(TOOLSETS),
+                 *(["--resume", session] if session else [])], text, env, where, until, stop)
         answer = asking._text(ended.out)
         if ended.how:       # it can be at work in that chat still
             return _Came(fault=ended.how)
