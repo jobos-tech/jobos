@@ -273,10 +273,18 @@ class BesideARecorder(Leaving):
         self.assertNotIn(self.flag, touched)
 
     def test_a_pause_that_the_person_made_is_left_as_it_is(self):
+        """The recorder has closed its files by then, so its loop delivers them as soon as it runs.
+        Here it begins with the leave, which would find nothing to deliver otherwise."""
         self.assertEqual(self.client("pause")[0], 0)
         self.being_recorded("v", T0)
-        self.a_recorder_runs()
-        self.assertEqual(self.leave(), [FIRST, LEFT])
+        self.a_recorder_runs(delivers=False)
+
+        def delivers(dirs):
+            self.its_loop_runs()
+            return DELIVERS(dirs)
+
+        with mock.patch.object(client_cli, "_deliver_the_last", delivers):
+            self.assertEqual(self.leave(), [FIRST, LEFT])
         self.assertTrue(self.flag.exists())
 
     def test_a_leaving_that_is_broken_off_takes_its_pause_back(self):
