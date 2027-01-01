@@ -2585,6 +2585,19 @@ class Frames(Tool):
 
 
 class Input(Tool):
+    def setUp(self):
+        super().setUp()
+        real = subprocess.run
+
+        def run(argv, **options):
+            """The release has five seconds to come, and a busy Windows needed six to begin the
+            Python that stands in for the tool. What time it is given is a matter of its own."""
+            if argv[-3:] == self.UP[-3:]:
+                options["timeout"] = 30
+            return real(argv, **options)
+
+        self.enterContext(mock.patch.object(browser.subprocess, "run", side_effect=run))
+
     def test_a_click_is_the_tools_click_on_the_selector(self):
         made, tab = self.started()
         selector = '[role=treeitem][data-value$="|19:abc@thread.v2"] > span'

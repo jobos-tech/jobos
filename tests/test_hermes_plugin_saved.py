@@ -1,5 +1,6 @@
 """What Hermes keeps of the runs of the plugin's jobs, and how it goes after a deletion."""
 
+import contextlib
 import json
 import os
 import threading
@@ -57,8 +58,13 @@ class Case(theirs.Agent):
         return path
 
     def there(self):
-        """The jobs of which a file is there."""
-        return sorted(path.parent.name for path in (self.home / "cron").glob("output/*/*"))
+        """The jobs of which a file is there. Under Python 3.11 a pattern of two levels ends with an
+        error where a directory goes while its files are listed, as a thread of JobOS lets it go."""
+        found = []
+        for place in sorted((self.home / "cron" / "output").glob("*")):
+            with contextlib.suppress(OSError):
+                found += [place.name for _ in os.listdir(place)]
+        return found
 
 
 class Told(Case):
