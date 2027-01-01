@@ -709,6 +709,17 @@ server invite JOB` and run the line it prints on that computer, or paste it into
 there. Without these two settings the line names an address that only the server's own computer
 reaches, and `jobos server invite` says so after the line.
 
+On Windows 11 the firewall asks at the next start of such a server whether networks may reach it.
+The question names Python and not JobOS, because Python is the program that JobOS runs on. Choose
+"Allow": until then the other computers get no answer, and `jobos client join` says there that the
+server did not answer. The permission is for the kind of network that you are in at that moment,
+public or private, and for that one Python.
+
+After a "Cancel" the other computers stay blocked, and Windows does not ask again. To undo it, open
+"Firewall & network protection" in Windows Security, there "Allow an app through firewall", and
+press "Change settings", for which Windows wants an administrator. Tick the box in front of
+`pythonw.exe` and the one for the kind of your network, and press "OK". It counts at once.
+
 `jobos server clients` lists the paired computers and when each last reported, with a word where
 that report cannot be read, and after them the pairings that have ended, each with the day and with
 what ended it:
