@@ -201,18 +201,19 @@ function unwritten(agent, meeting) {
 }
 
 /* The lines of a record, each heading as one in bold, and those `over` its first heading, or null
-   where it has none. `blocks` would show the signs of a heading. In a block of code nothing is
-   one. */
+   where it has none. `blocks` would show the signs of a heading, and take it into the paragraph
+   beside it where no empty line is between them. In a block of code nothing is one. */
 function headings(text) {
   let code = false;
   let over = null;
-  const lines = text.split("\n").map(function (line, index, all) {
+  const lines = text.split("\n").flatMap(function (line, index, all) {
     code = code !== line.trimStart().startsWith("\x60\x60\x60");
     const sign = code ? null : /^ {0,3}#{1,6} +(?=\S)/.exec(line);
     over = over || (sign ? all.slice(0, index) : null);
     const words = sign ? line.slice(sign[0].length).trimEnd().replaceAll("**", "") : line;
     /* What can have a form of its own in it keeps that, and the line is plain. */
-    return sign && !/[*[\x60]/.test(words) ? "**" + words + "**" : words;
+    const shown = sign && !/[*[\x60]/.test(words) ? "**" + words + "**" : words;
+    return sign ? ["", shown, ""] : shown;
   });
   return { lines: lines, over: over };
 }

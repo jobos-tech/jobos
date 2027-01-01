@@ -365,8 +365,8 @@ class Records(Kept):
         seen = self.seen["headed"]
         self.assertEqual(re.findall("<strong>(.*?)</strong>", seen["html"]),
                          ["What it was about", "Decided now", "Open", "In C#"])
-        self.assertIn("At 16:07 the shelves\n#5 is a shelf, #returns a channel.\nIn C#",
-                      seen["text"])
+        self.assertIn("OpenAt 16:07 the shelves#5 is a shelf, #returns a channel.In C#",
+                      seen["text"], "each is a paragraph of its own")
         self.assertEqual([words for words, _ in seen["links"]], ["16:07"], "a form in it stays one")
         self.assertIn("# not a heading", seen["text"], "in a block of code nothing is a heading")
         self.assertNotIn("*", seen["text"], "nor is a line without a word")
@@ -490,6 +490,7 @@ class Shortened(Kept):
     seen.whole = await written(/*WHOLE*/);
     seen.apart = await written(/*APART*/);
     seen.close = await written(/*CLOSE*/);
+    seen.bare = await written(/*BARE*/);
     seen.endless = await written(/*ENDLESS*/);
     """
 
@@ -501,6 +502,7 @@ class Shortened(Kept):
         return {**super().given(), "WHOLE": text(cls.WHOLE),
                 "APART": "\n\n".join(cls.WHOLE + cls.LATER),
                 "CLOSE": "\n".join(cls.WHOLE + cls.LATER),
+                "BARE": "\n".join(sum(cls.FORMS["a heading at the end"], [])),
                 "ENDLESS": "word " * 400 + "\n\n## To do\n- One.",
                 "FORMS": {name: text(first + later) for name, (first, later) in cls.FORMS.items()}}
 
@@ -519,10 +521,12 @@ class Shortened(Kept):
         self.assertEqual(self.seen["whole"], [flat(self.WHOLE), None])
 
     def test_empty_lines_make_no_difference(self):
-        """Those between two items, nor a heading that has none over it."""
-        self.assertEqual(self.seen["apart"], [flat(self.WHOLE), "Show all"])
-        self.assertEqual(self.seen["close"], [
-            f"{SAYS}\n{flat(self.WHOLE[1:])}", "Show all"])
+        """Those between two items, nor those beside a heading, where an agent can leave them out."""
+        for name in ("apart", "close"):
+            self.assertEqual(self.seen[name], [flat(self.WHOLE), "Show all"], name)
+        first, _ = self.FORMS["a heading at the end"]
+        self.assertEqual(self.seen["bare"], [flat(first), "Show all"],
+                         "no heading stands there without its text")
 
     def test_a_first_line_that_is_longer_than_a_whole_record_ends_within(self):
         self.assertEqual(self.seen["endless"], [
