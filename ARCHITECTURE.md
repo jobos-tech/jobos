@@ -6434,7 +6434,9 @@ Hermes loads its plugins also in processes that run no scheduled job, and what s
 itself does not tell it from one that does. A meeting that is handed out there would count as tried,
 and after three times as told, with nobody who knows of it. So the thread goes by the file in which
 Hermes notes each look of its scheduler, about once a minute. Hermes's own status takes one of 200
-seconds for fresh.
+seconds for fresh. The file stays that young after the end of a gateway, and for a single question
+Hermes can have started another one by then, with `--sessions-only`, which looks at no job. In that
+one the thread asks for nothing.
 
 Where Hermes refuses the job, the thread gives the meeting back, which counts as no try, and waits
 for 15 minutes. Hermes can also raise an error after it has saved the job, and then nothing is given

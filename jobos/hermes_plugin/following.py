@@ -32,6 +32,7 @@ import contextvars
 import json
 import logging
 import re
+import sys
 import threading
 import time
 from datetime import datetime, timezone
@@ -149,7 +150,13 @@ def place(setting: object) -> str:
 def has_scheduler(home: Path) -> bool:
     """Whether a scheduler of Hermes looks at the jobs of the agent with this home. Each time that
     one does, about once a minute, Hermes writes the time into `cron/ticker_heartbeat` there. A file
-    that is missing or does not tell counts as none."""
+    that is missing or does not tell counts as none.
+
+    The file stays young for some minutes after the end of the gateway that wrote it. Hermes can have
+    started another one by then, for a single question, which looks at no job. Nobody would run what
+    that one takes, and the words with which it was started tell it."""
+    if "--sessions-only" in sys.argv:
+        return False
     try:
         beat = float((home / "cron" / "ticker_heartbeat").read_text(encoding="utf-8").split()[0])
     except (OSError, ValueError, IndexError):

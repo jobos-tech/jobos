@@ -285,6 +285,18 @@ class WhoRunsTheJobs(Agent):
                 self.assertEqual((len(self.server.asked), len(self.server.settings)),
                                  (asks, asks))
 
+    def test_a_gateway_for_sessions_alone_takes_nothing_while_the_sign_is_young(self):
+        """Hermes starts one for a single question where none runs, and it looks at no job. The sign
+        can be that of a gateway which has just ended."""
+        words = ["hermes", "gateway", "run", "--quiet", "--idle-exit"]
+        beats(self.home, 5)
+        for argv, asks in ((words, True), ([*words, "--sessions-only"], False)):
+            with self.subTest(argv=argv), mock.patch.object(sys, "argv", argv):
+                self.server.asked = []
+                self.assertIs(following.has_scheduler(self.home), asks)
+                self.assertEqual(self.once(), following.EVERY_SECONDS)
+                self.assertEqual(len(self.server.asked), asks)
+
     def test_a_sign_that_does_not_tell_counts_as_none(self):
         now = str(time.time())
         for text, asks in ((now, True), (now + "\n", True), ("", False), ("4711 " + now, False),
