@@ -70,7 +70,9 @@ import threading
 import wave
 from bisect import bisect_left
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable, NamedTuple, Sequence
 
 from jobos import about, app_control, entrypoints, network, programs
@@ -143,6 +145,10 @@ often took the first word of a turn for another one of the same sound, as "for" 
 ENDS = 0.4
 """How many seconds of its own sound a stretch of speech keeps at each end. The voice detection
 hears the first and the last sound of a word late or not at all."""
+
+MISSED, NEAR = 1.0, 1.5
+"""How many seconds of voice without a word can be a sentence that the built-in recognizer's model
+has lost, and within how many seconds of its end the model's next window begins then (`_missed`)."""
 
 NEED = 1_000_000_000
 """How many bytes of memory have to be free for the process that hears a recording. With the package
@@ -634,6 +640,120 @@ def _laid(samples: Any) -> tuple[Any, list[Stretch]] | None:
     return numpy.concatenate(parts), stretches
 
 
+def _words(piece: Any) -> list[Any]:
+    """The words of a piece with their times, or the piece itself where it has none."""
+    return [*(getattr(piece, "words", None) or [piece])]
+
+
+def _text(word: Any) -> str:
+    return str(getattr(word, "word", None) or word.text)
+
+
+def _needs(word: Any) -> float:
+    """How many seconds of voice a word takes, going by its length: a quarter of a second and 0.075
+    for each letter, or three times that for a digit. Most words take less."""
+    return 0.25 + 0.075 * sum(3 if one.isdigit() else one.isalpha() for one in _text(word))
+
+
+def _middle(word: Any) -> float:
+    """The middle of a word, going by its end and its length. The model times a word from the end of
+    the one before, over a noise between the two and over all that it passed over."""
+    return word.end - min(_needs(word), word.end - word.start) / 2
+
+
+def _missed(samples: Any, stretches: Sequence[Stretch], pieces: Sequence[Any],
+            longest: float) -> list[tuple[float, float, float]]:
+    """Where the model can have lost a sentence: from the end of one word to where the next begins,
+    in seconds of what the model heard, and how many seconds of voice without a word lie there.
+
+    The model hears a window of thirty seconds at a time. Where the end of a window cuts a sentence,
+    the model can leave it out, or write one word of it that lasts as long as all the others. The
+    next window then begins behind it, so that none has held the sentence whole, and nothing says
+    so. Its signs are a voice of `MISSED` seconds and more that no word accounts for, and a window
+    that begins within `NEAR` seconds of where that ends. A voice anywhere else the model has heard
+    whole. It is a laugh, a hum or a talk in the next room, and a model that hears it again can
+    write words that nobody said.
+
+    The voices are those that the voice detection finds where it is asked for the silences between
+    single words as well. When a word began is taken from its end and its length (`_middle`). What
+    is longer than the `longest` that the model hears at once is no sentence.
+    """
+    windows = {getattr(piece, "seek", 0) / 100 for piece in pieces}
+    if len(windows) < 2:
+        return []
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+    voices = []
+    for one in get_speech_timestamps(samples, VadOptions(min_silence_duration_ms=200,
+                                                         speech_pad_ms=30)):
+        for stretch in stretches:
+            start = max(one["start"] / RATE, stretch.start)
+            stop = min(one["end"] / RATE, stretch.end)
+            if start < stop:
+                voices.append((stretch.heard + start - stretch.start,
+                               stretch.heard + stop - stretch.start))
+    places = []
+    words = [word for piece in pieces for word in _words(piece)]
+    for before, word in zip(words, words[1:]):
+        begin, end = before.end, word.end - _needs(word)
+        if end - begin <= longest and any(begin < window and abs(window - end) <= NEAR
+                                          for window in windows):
+            voice = sum(max(0.0, min(word.end, stop) - max(begin, start))
+                        for start, stop in voices) - _needs(word)
+            if voice >= MISSED:
+                places.append((begin, end, voice))
+    return places
+
+
+def _matched(words: Sequence[Any], others: Sequence[Any]) -> dict[int, int]:
+    """Which of these words stand among the others as well, in the same order: for the number of
+    each that of the other one."""
+    plain = [[re.sub(r"\W", "", _text(word)).lower() for word in some] for some in (words, others)]
+    blocks = SequenceMatcher(None, *plain, autojunk=False).get_matching_blocks()
+    return {one + at: other + at for one, other, size in blocks for at in range(size)}
+
+
+def _part(piece: Any, words: list[Any]) -> SimpleNamespace:
+    """What a piece is with these of its words alone."""
+    text = piece.text if len(words) == len(_words(piece)) else "".join(map(_text, words))
+    return SimpleNamespace(start=words[0].start, end=words[-1].end, text=text, words=words)
+
+
+def _cut(pieces: Sequence[Any], first: int, last: int) -> list[Any]:
+    """What the pieces are from the first to the last of these words, by their numbers."""
+    parts, before = [], 0
+    for piece in pieces:
+        words = piece.words[max(0, first - before):max(0, last + 1 - before)]
+        before += len(piece.words)
+        if words:
+            parts.append(_part(piece, words))
+    return parts
+
+
+def _woven(pieces: Sequence[Any], found: Sequence[Any], then: Any) -> list[Any]:
+    """The pieces that the model wrote, with those in their place that it `found` when it heard a
+    part of the sound again. Behind them they go on with the word `then`. What the model had written
+    between the two gives way: it is of the same sentence, or of a window that began within it. A
+    piece that they part is given as its two parts."""
+    begin, end = found[0].start, found[-1].end
+    front, behind, goes_on = [], [], False
+    for piece in pieces:
+        before, after = [], []
+        for word in _words(piece):
+            goes_on = goes_on or word is then
+            if goes_on:
+                after.append(word)
+            elif word.end <= begin:
+                before.append(word)
+        if after and after[0].start < end:
+            # The model times it from the end of the word before, over all that it had lost.
+            after[0] = SimpleNamespace(start=min(end, after[0].end), end=after[0].end,
+                                       word=_text(after[0]))
+        for part, left in ((front, before), (behind, after)):
+            if left:
+                part.append(_part(piece, left))
+    return [*front, *found, *behind]
+
+
 def _put_back(words: list, stretches: Sequence[Stretch]) -> list[tuple[int, float, float]]:
     """Where in the sound the words of a piece were said: for each the number of its stretch, and
     its two ends, which lie in that stretch. Without stretches the package has put them back.
@@ -680,7 +800,7 @@ def _timed(piece: Any, stretches: Sequence[Stretch] = ()) -> list[dict]:
 
     A piece without the times of its words is given as the model timed it.
     """
-    words = list(getattr(piece, "words", None) or [piece])
+    words = _words(piece)
     parts: list[dict] = []
     before = 0
     for at, (word, (place, start, end)) in enumerate(zip(words, _put_back(words, stretches))):
@@ -742,6 +862,20 @@ class FasterWhisper:
     """Under what score of the words a short piece holds no speech in any case. The lowest of 444
     sentences had -0.94, and the highest of 24 pieces of noise, tones and clicks -1.93. To some of
     these the model gave a small probability that nobody speaks, and a sentence."""
+
+    AT_ONCE, BEFORE = 30.0, 5.0
+    """How many seconds of sound the model hears at once, and how many seconds earlier it begins
+    when it hears a place for the second time (`_again`)."""
+
+    SAME = 0.75
+    """What part of the words has to be the same in both of these hearings. In 37 hearings of a
+    sentence that the model had lost it was 0.77 at the least. Of what the model wrote over voices
+    that say no word it was 0.46 at the most."""
+
+    LOOP = 2.4
+    """How many times as long as its packed form the text of a window is at the most. Over a sound
+    that is no speech the model can write the same words again and again. The package has the same
+    number."""
 
     REST, UNLIKELY = 1.0, 0.1
     """Where the model has ended with a sentence, the package can give it what is left of the sound
@@ -847,15 +981,99 @@ class FasterWhisper:
         sound, stretches = laid
         # The words go in as text that is said to have come before, which is how this
         # recognizer is told that a name exists and how it is written.
-        pieces, _ = model.transcribe(sound, language=language or None,
-                                     initial_prompt=", ".join(words) if words else None, **how)
+        told = ", ".join(words) if words else None
+        pieces, heard = model.transcribe(sound, language=language or None, initial_prompt=told,
+                                         **how)
         if stretches:
             end = stretches[-1].heard + stretches[-1].end - stretches[-1].start
             pieces = [piece for piece in pieces if end - piece.start >= self.REST
                       or getattr(piece, "no_speech_prob", 0.0) <= self.SILENT
                       or not getattr(piece, "words", None)
                       or piece.words[0].probability >= self.UNLIKELY]
+            # Without the times of the words nobody knows what was lost.
+            for place in (_missed(samples, stretches, pieces, self.AT_ONCE)
+                          if how.get("word_timestamps") else ()):
+                pieces = self._again(model, sound, place, pieces, heard.language, told)
         return pieces, stretches
+
+    def _again(self, model: Any, sound: Any, place: tuple[float, float, float],
+               pieces: Sequence[Any], language: str, told: str | None) -> Sequence[Any]:
+        """The pieces that the model wrote, with the sentence that it had lost in this place
+        (`_missed`), or the same pieces where it had lost none.
+
+        The model also writes sentences over a voice that says no word, and is as sure of them as of
+        others. But it writes another one when the sound begins at another moment. So it hears the
+        place twice, from the last word before it on and from `BEFORE` seconds earlier. Of each
+        hearing the words count that lie in the place and were not known: of a noise the model can
+        make the last word again, or the sentence that follows. The two have to agree in `SAME` of
+        these words, and those to account for half of the voice.
+
+        The first of the two goes in up to where it meets again what the model wrote before: the
+        next known word behind the end of the sentence, or behind the last lost word where no mark
+        closes the sentence. From there on all stays as it was. Where they do not meet, nobody knows
+        what would have to give way, and nothing goes in.
+        """
+        begin, end, voice = place
+        hearings, last = [], 0.0
+        for start in (begin, max(0.0, begin - self.BEFORE)):
+            found = self._from(model, sound, start, end, language, told)
+            if not found:
+                return pieces
+            words = [word for piece in found for word in piece.words]
+            last = max(last, words[-1].end)
+            earlier = [word for piece in pieces for word in _words(piece)
+                       if begin <= word.end and word.start < last]
+            known = _matched(words, earlier)
+            new = [at for at, word in enumerate(words)
+                   if at not in known and begin <= _middle(word) < end]
+            if not new:
+                return pieces
+            hearings.append((found, words, earlier, known, new))
+        (found, words, earlier, known, new), (_, others, _, _, also) = hearings
+        both = _matched([words[at] for at in new], [others[at] for at in also])
+        if (len(both) < self.SAME * max(len(new), len(also))
+                or sum(_needs(words[new[at]]) for at in both) < voice / 2):
+            return pieces
+        # The last word before the place, where the model wrote it once more.
+        first = next(at for at in range(len(words))
+                     if at not in known or earlier[known[at]].end > begin)
+        # The same word at another time is another one, unless one that follows in both has the same
+        # time: the model can time the first word of a sentence over the noise in front of it.
+        meets = [at for at in range(new[-1] + 1, len(words)) if at in known and any(
+            known.get(at + on) == known[at] + on
+            and abs(earlier[known[at] + on].end - words[at + on].end) < 1
+            for on in range(len(words) - at))]
+        if not meets:
+            return pieces
+        close = next((at for at in range(new[-1], len(words))
+                      if re.search(r"[.?!。？！]\W*$", _text(words[at]))), new[-1])
+        meet = next((at for at in meets if at > close), meets[0])
+        return _woven(pieces, _cut(found, first, meet - 1), earlier[known[meet]])
+
+    def _from(self, model: Any, sound: Any, begin: float, end: float, language: str,
+              told: str | None) -> list[Any]:
+        """The pieces that the model writes where it hears a window of the sound from `begin` on,
+        up to the first one that begins behind `end`, with their times in the sound. It writes them
+        at its surest, and is told nothing of what was said before. There are none where it is
+        unsure of the words, takes the sound for silence or writes the same again and again, by the
+        package's own limits."""
+        heard, _ = model.transcribe(
+            sound[round(begin * RATE):round((begin + self.AT_ONCE) * RATE)], language=language,
+            initial_prompt=told, word_timestamps=True, temperature=0.0)
+        found: list[Any] = []
+        for piece in heard:
+            words = [SimpleNamespace(start=begin + word.start, end=begin + word.end, word=word.word)
+                     for word in piece.words or ()]
+            if not words:
+                continue
+            if (piece.avg_logprob < self.UNSURE or piece.no_speech_prob > self.SILENT
+                    or piece.compression_ratio > self.LOOP):
+                return []
+            found.append(SimpleNamespace(start=words[0].start, end=words[-1].end, words=words,
+                                         text=str(piece.text)))
+            if _middle(words[0]) >= end:
+                break
+        return found
 
     def brief(self, sound: bytes, language: str | None = None,
               words: list[str] | None = None) -> str:

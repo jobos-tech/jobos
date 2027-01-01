@@ -2817,6 +2817,11 @@ where the model takes that window for silence and finds the first word of the pi
 one in ten. The first of the two alone is no sign: it also holds for the last words of a sentence
 that the end of a recording cuts.
 
+The model hears thirty seconds at a time and can leave out a sentence that the end of such a window
+cuts, so where somebody has a voice at that end for a second and more without a word, the model hears
+the place twice more, from two different moments on, and the sentence goes into the transcript only
+where it writes nearly the same both times.
+
 The built-in recognizer tells nobody that it is used. The library with which it finds the voices,
 ONNX Runtime, sends events to its maker unless `ORT_DISABLE_TELEMETRY=1` is in the environment when
 it is loaded: events that describe the computer and name the program by its path, in which the
