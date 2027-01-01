@@ -16,7 +16,7 @@ import time
 from itertools import zip_longest
 from urllib.parse import quote
 
-from . import statements, tools
+from . import schemas, statements, tools
 from .clock import Clock
 from .tools import Failed, No, Server, answering, clock_of, server_of
 
@@ -95,6 +95,11 @@ def recall(settings: dict, args: dict) -> dict:
             return one
     if identifier:
         return _whole(settings, identifier, args)
+    for name in set(args) - {*schemas.RECALL["parameters"]["properties"], "query"}:
+        # The whole list would read as if these were the notes that have this text.
+        if args[name] and isinstance(args[name], (str, list)):
+            raise No(f"jobos_recall takes no `{name}`. It looks for `words`, and `kind` and `days` "
+                     "narrow what it finds.")
     kind = str(args.get("kind") or "").strip() or None
     if kind is not None and kind not in (*KINDS, *statements.KINDS):
         raise No("`kind` is `brief`, `meeting`, `day`, `fact`, `document`, `preparation`, "
@@ -107,7 +112,7 @@ def recall(settings: dict, args: dict) -> dict:
         since = int(time.time()) - days * 24 * 3600
     passed = tools.passed_over(args)
     server = server_of(settings)
-    asked = {"words": tools._text(args, "words"), "kind": kind, "since": since}
+    asked = {"words": tools.looked_for(args), "kind": kind, "since": since}
     # A kind that only the one of the two has asks for that one alone.
     found = (json.loads(server.about_job("notes", **asked, limit=min(passed + LISTED, ALL_LISTED)))
              if kind is None or kind in KINDS else None)

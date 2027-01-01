@@ -71,6 +71,8 @@ class TheQuestion(Searched):
                 ({"words": 20817}, {"words": ["20817"]}),
                 ({"words": ["found", "stock"]}, {"words": ["found stock"]}),
                 ({"words": [" found stock ", "", None, 20817]}, {"words": ["found stock 20817"]}),
+                ({"words": None, "query": "found stock"}, {"words": ["found stock"]}),
+                ({"words": "stock", "query": "found"}, {"words": ["stock"]}),
                 ({"from": local(T)}, {"start": [str(T)]}),
                 ({"to": local(T)}, {"end": [str(T)]}),
                 ({"from": local(T) + ".5", "to": local(T + 1) + ".000"},

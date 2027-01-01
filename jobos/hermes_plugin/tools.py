@@ -623,6 +623,12 @@ def _text(args: dict, name: str) -> str:
     return " ".join(filter(None, (str(word).strip() for word in words if word is not None)))
 
 
+def looked_for(args: dict) -> str:
+    """What a search is to look for, which is its argument `words`. Claude's models call it `query`
+    where they have not read what the tool takes."""
+    return _text(args, "words") or _text(args, "query")
+
+
 def _moment(text: str, name: str, clock: Clock) -> float:
     """Seconds since 1970 for the date and time in the argument `name`, by the clock or with an
     offset of its own. One that comes twice is refused without its offset.

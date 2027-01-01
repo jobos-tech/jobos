@@ -274,7 +274,7 @@ def _alone(server: Server, query: dict, together: list[dict]) -> dict[str, list]
 def _looked_for(server: Server, args: dict) -> tuple[Clock, list[dict], tuple, dict]:
     """What both searches make of their arguments: the clock, the pairings of the job, the stretch
     that was asked for, and the query for the server."""
-    words = tools._text(args, "words")
+    words = tools.looked_for(args)
     if not words:
         raise No("`words` is what to look for: a name, a number or a part of one.")
     clock = clock_of(server)

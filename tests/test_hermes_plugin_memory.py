@@ -609,6 +609,7 @@ class Recall(Memory):
         self.assertEqual(titles(words="OFFICE"), ["Saturday", "Who signs"])
         self.assertEqual(titles(words="  office   manager "), ["Who signs"])
         self.assertEqual(titles(words=["office", "manager"]), ["Who signs"])
+        self.assertEqual(titles(query="office manager"), ["Who signs"])
         self.assertEqual(titles(words=[]), ["Saturday", "Who signs", "Who signed"])
         self.assertEqual(titles(words={"all": "office"}), {
             "error": "`words` is {'all': 'office'}, and has to be a text or a list of words."})
@@ -628,6 +629,20 @@ class Recall(Memory):
         self.assertEqual((query["words"], query["kind"], query["limit"]),
                          ("office manager", "fact", "20"))
         self.assertAlmostEqual(int(query["since"]), now - 7 * 86400, delta=30)
+
+    def test_a_text_under_a_name_that_it_does_not_know_is_refused(self):
+        """The whole list would read as if these were the notes that have the word."""
+        self.note(title="Who signs", text="The office manager signs every order.")
+        for name, given in (("text", "roof"), ("topic", ["roof"])):
+            with self.subTest(name=name):
+                del self.kept.asked[:]
+                self.assertEqual(self.call("jobos_recall", **{name: given}), {
+                    "error": f"jobos_recall takes no `{name}`. It looks for `words`, and `kind` and "
+                             "`days` narrow what it finds."})
+                self.assertEqual(self.kept.asked, [], "the server was asked all the same")
+        for given in ({"text": ""}, {"text": None}, {"limit": 5}):
+            with self.subTest(given=given):
+                self.assertEqual(len(self.call("jobos_recall", **given)["notes"]), 1)
 
     def test_one_note_is_given_by_its_id_whole(self):
         record = self.note("meeting", "Weekly planning", "We planned the week.\n\nNothing is open.",
