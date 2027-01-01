@@ -241,6 +241,9 @@ class Computer(unittest.TestCase):
                 mock.patch.object(setup.Setup, "other",
                                   lambda flow: OTHER(flow) if self.served else ""),
                 mock.patch.object(hermes, "program", lambda: None),
+                # What it says in a terminal that finds no `jobos` is in
+                # `tests/test_setup_new_terminal.py`.
+                mock.patch.object(setup, "_finds", lambda name: True),
                 # What the setup does with other agents, and where there is none, is in
                 # `tests/test_setup_agents.py`.
                 mock.patch.object(connect, "able", lambda: []),
@@ -1481,6 +1484,9 @@ class CommandLine(Computer):
 
             def run(self):
                 return 7
+
+            def where_to_type(self):
+                pass
 
         with mock.patch.object(setup, "Setup", Noted):
             self.assertEqual(self.run_command("setup")[0], 7)

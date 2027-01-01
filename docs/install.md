@@ -151,8 +151,9 @@ The script then says to open a new terminal, because uv's installer has put both
 of terminals opened afterward: on Linux and macOS with a line in the files that shells read, such
 as `~/.profile`, `~/.bashrc` and `~/.zshrc`, and on Windows in the `PATH` of your account. Where
 the shell finds `uv` and not `jobos`, the script names `uv tool update-shell`, which puts uv's
-directory for tools on the `PATH` of terminals opened afterward. On Windows the install line was
-tried for accounts whose names have accents, Cyrillic letters or an apostrophe.
+directory for tools on the `PATH` of terminals opened afterward. The setup says it once more, in
+front of the first command that it names for afterward, and where it ends early. On Windows the
+install line was tried for accounts whose names have accents, Cyrillic letters or an apostrophe.
 
 The same by hand, from a clone:
 

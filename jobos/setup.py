@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import urlsplit
 
-from jobos import (about, connect, files, hermes, newer, own_ffmpeg, paths, ring, rows,
+from jobos import (about, connect, files, hermes, newer, own_ffmpeg, paths, programs, ring, rows,
                    words)
 from jobos.client import cli as client_cli
 from jobos.client import (banners_mac, describe, dialog, leave_out, pairing, plasma, private_mac,
@@ -155,6 +155,9 @@ def _run(args: argparse.Namespace) -> int:
         # Whichever step opened them, the setup ends as the server's own commands do.
         print(f"jobos: {error}", file=sys.stderr)
         return 1
+    finally:
+        # What ended it has named the command that goes on with it.
+        first_run.where_to_type()
 
 
 class Unsupported(Exception):
@@ -414,6 +417,11 @@ def _into(start: int, ended: int | None) -> int:
     return start + INTO_SECONDS if ended and start + INTO_SECONDS < ended else start
 
 
+def _finds(name: str) -> bool:
+    """Whether this terminal finds a program by its name."""
+    return programs.which(name) is not None
+
+
 def _browser_has_a_window(system: str) -> bool:
     """Whether a browser that is started here can open a window in front of the person. Without a
     display `webbrowser` takes one that is made of text, and that would take over the terminal in
@@ -500,6 +508,7 @@ class Setup:
         # The moment of which a picture was shown, and the end of its recording, where it is known.
         self.shown: tuple[int, int | None] | None = None
         self.readers: list[str] = []        # the agents that can look into the recordings now
+        self.told_where = False             # whether the person knows where the commands work
         self.signed_in = True               # False where the setup knows that Hermes is not
 
     def run(self) -> int:
@@ -1602,13 +1611,13 @@ class Setup:
             self.agents_to_get()
         else:
             if not self.signed_in and not self.readers:     # what gives it the job says it too
-                self.terminal.say("To sign it in to your plan later: jobos hermes sign-in")
+                self.later("To sign it in to your plan later: jobos hermes sign-in")
             self.agents_for_later([word for word in here if word not in self.readers])
         # What gives Hermes the job asks whether it writes the records, or names this itself.
         if _HERMES not in self.readers:
-            self.terminal.say("To have a Hermes agent also write the record of each meeting and of "
-                              f"each day: {hermes.gives(self.dirs, self.slug)[-1]} --records on "
-                              f"--evening {hermes.EVENING}")
+            self.later("To have a Hermes agent also write the record of each meeting and of "
+                       f"each day: {hermes.gives(self.dirs, self.slug)[-1]} --records on "
+                       f"--evening {hermes.EVENING}")
 
     def hermes_installed(self) -> bool:
         """Where there is no agent, offer to install Hermes Agent with the line of its makers, which
@@ -1694,11 +1703,11 @@ class Setup:
     def agents_to_get(self) -> None:
         """Name what gives an agent the recordings once one is there: Hermes, or one of those that
         `jobos connect` can serve on this system."""
-        self.terminal.say(f"Once Hermes Agent is installed on this computer ({hermes.GUIDE}), this "
-                          f"gives its agent the recordings of the job: {self.gives_hermes()}")
+        self.later(f"Once Hermes Agent is installed on this computer ({hermes.GUIDE}), this "
+                   f"gives its agent the recordings of the job: {self.gives_hermes()}")
         others = connect._in_a_row([agent.name for agent in connect.AGENTS.values()
                                     if agent.file()], "or")
-        self.terminal.say(f"This does it for {others}: jobos connect {self.slug}")
+        self.later(f"This does it for {others}: jobos connect {self.slug}")
 
     def agents_wanted(self, here: list[str]) -> list[str]:
         """Those of the agents of this computer that the person lets look into the recordings."""
@@ -1733,14 +1742,33 @@ class Setup:
     def agents_for_later(self, left: list[str]) -> None:
         """Name the commands that give these agents the recordings later."""
         if _HERMES in left:
-            self.terminal.say(f"To give a Hermes agent the recordings later: {self.gives_hermes()}")
+            self.later(f"To give a Hermes agent the recordings later: {self.gives_hermes()}")
         others = [word for word in left if word != _HERMES]
         if others:
             names = connect._in_a_row([_agent_name(word) for word in others], "or")
             # Without the word of an agent the command asks which one is meant.
             which = f" {others[0]}" if len(others) == 1 else ""
-            self.terminal.say(f"To let {names} look into the recordings later: "
-                              f"jobos connect {self.slug}{which}")
+            self.later(f"To let {names} look into the recordings later: "
+                       f"jobos connect {self.slug}{which}")
+
+    def later(self, text: str) -> None:
+        """Say what names commands for afterward, and in front of the first of them where they
+        work."""
+        self.where_to_type()
+        self.terminal.say(text)
+
+    def where_to_type(self) -> None:
+        """Say once that `jobos` works in a new terminal, where this one does not find it by its
+        name. That is so in the one in which the install line has just brought uv. The install said
+        it before the setup began, which is a hundred lines further up by now. Where uv itself is
+        found, its directory for tools is not on the PATH, and a new terminal finds them once uv
+        has put it there."""
+        if self.told_where or _finds("jobos"):
+            return
+        self.told_where = True
+        first = "run `uv tool update-shell`, and " if _finds("uv") else ""
+        self.terminal.say("This terminal does not find `jobos` by its name yet: "
+                          f"{first}type these commands in a new one.")
 
     def summary(self, local: bool) -> None:
         """Step 12: whether this computer records now, what runs and what starts at login,
@@ -1776,7 +1804,7 @@ class Setup:
             elif how == "before" and runs[role]():
                 self.terminal.say(f"{what} ran already, and this setup did not change how it "
                                   "is started.")
-        self.terminal.say("What you may need afterward:")
+        self.later("What you may need afterward:")
         commands = [("jobos client status", "says what the recorder is doing"),
                     ("jobos client pause", "stops the recording until `jobos client resume`")]
         if local:
