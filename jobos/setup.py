@@ -1628,21 +1628,30 @@ class Setup:
         if not self.asks:
             return False
         none = "JobOS answers questions through an AI agent, and it found none on this computer."
-        takes, free = words.size(hermes.TAKES), words._free(Path.home())
-        if free is not None and free < hermes.TAKES + words.KEEP_FREE:
+        app = hermes.takes_the_app(self.system)
+        needed, free = hermes.TAKES["app" if app else ""], words._free(Path.home())
+        takes = words.size(needed)
+        if free is not None and free < needed + words.KEEP_FREE:
             self.terminal.say(f"{none} There is too little room to install Hermes Agent here: it "
                               f"takes about {takes}, {words.size(free)} are free on the disk of "
                               f"{Path.home()}, and {words.size(words.KEEP_FREE)} are to stay free "
                               "for the recordings.")
             return False
-        self.terminal.say(f"{none} Hermes Agent is one that is free and open source; it takes a "
-                          "ChatGPT, Claude or Grok plan, or a key of a provider.")
+        said = (f"{none} Hermes Agent is one that is free and open source; it takes a ChatGPT, "
+                "Claude or Grok plan, or a key of a provider.")
+        does = f"runs this line of Hermes's makers for you ({hermes.GUIDE})"
+        if app:
+            said += (" Smart App Control is on here, and with it Windows refuses the Python that "
+                     "Hermes's installer brings. The application of the same makers is signed, and "
+                     "runs.")
+            does = (f"installs it for you with this line ({hermes.GUIDE}), which fetches "
+                    f"{words.size(hermes.APP_FETCHES)}")
+        self.terminal.say(said)
         if not self.hermes_has_its_needs():
             return False
         line, command = hermes.installer(self.system)
-        self.terminal.say("After a yes JobOS runs this line of Hermes's makers for you "
-                          f"({hermes.GUIDE}). It takes from three minutes to half an hour, and "
-                          f"about {takes} of the disk:")
+        self.terminal.say(f"After a yes JobOS {does}. It takes from three minutes to half an hour, "
+                          f"and about {takes} of the disk:")
         self.terminal.say()
         self.terminal.say(f"    {line}")
         if self.terminal.choose(f"Install Hermes Agent now ({takes})?", ["Yes.", "No."], 1) != 0:

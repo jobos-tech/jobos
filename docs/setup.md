@@ -172,8 +172,11 @@ what answers your questions about them ([Giving an agent the recordings](agents.
   runs that line in your terminal. After that it asks whether to sign the agent in to your ChatGPT,
   Claude or Grok plan, and whether the agent may look into the recordings. Enter is no at each of
   these three. On Debian 13 the install took three minutes and 3.5 GB of the disk, and on a slow
-  computer with Windows 11 it took 28 minutes. The setup does not offer it where less than 5 GB
-  would stay free after that, because JobOS needs them for the recordings.
+  computer with Windows 11 it took 28 minutes. Where Windows has [Smart App
+  Control](install.md#smart-app-control) on, you see the line that installs Hermes's signed
+  application: there it fetched 1.8 GB in 13 minutes, and took 4.6 GB of the disk. The setup offers
+  neither where less than 5 GB would stay free after that, because JobOS needs them for the
+  recordings.
 
 Where Hermes Agent gets the recordings, one question follows: whether it also writes [the record of
 each meeting](agents.md#the-record-of-each-meeting) a few minutes after its end, and that of each

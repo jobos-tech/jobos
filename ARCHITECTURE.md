@@ -6872,6 +6872,13 @@ gateway that starts at login. The status of the line tells whether it worked, an
 left out where less than 5 GB of the disk would stay free, because the server takes no recordings
 then.
 
+Where Smart App Control is on, the line installs the application of Hermes's makers instead
+(`takes_the_app`). Windows refused the Python in the environment that their script makes, and no
+setting helps there: the script asks uv for a Python of uv's own by an option that no variable
+outranks, and Hermes names the Python of its agent by a checksum. The package of the application is
+signed with everything in it. It puts `hermes` among the commands of the account and keeps its files
+where the script does, so JobOS finds it as it finds any other Hermes.
+
 The installer ends right after its start where Git or `curl` is missing, and a Debian desktop can
 lack both. So the setup looks for them before it shows the line of Hermes's makers (`lacking`): a
 person copies the first line that they see into another terminal, and that one fails there without

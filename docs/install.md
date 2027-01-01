@@ -229,10 +229,12 @@ Some things are different there:
 - **The packages that JobOS needs** are at least a week old, also in the evaluation. uv takes no
   younger one at the install, at `jobos words install` and at an update that has to ask the network,
   because Windows could refuse a library in it. JobOS itself is the newest.
-
-A Hermes Agent can meet the same. [A report of November
-2026](https://github.com/NousResearch/hermes-agent/issues/148950) says that Windows refused a part
-of the Python that Hermes had fetched with an update, and that its gateway stayed down.
+- **Hermes Agent.** Windows refuses the Python that the installer of its makers brings. So `jobos
+  setup` offers their application for Windows there, which is signed. Its agent answered with the
+  tools of JobOS, and was there again after a restart. Who has Hermes from that installer already
+  can lose it by an update: [a report of November
+  2026](https://github.com/NousResearch/hermes-agent/issues/148950) says that Windows refused a part
+  of the Python that Hermes had fetched with one, and that its gateway stayed down.
 
 ## In a company's network
 

@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import cli, connect, files, hermes, hermes_records, setup, talk, words
+from jobos import app_control, cli, connect, files, hermes, hermes_records, setup, talk, words
 from jobos.client.recorder import macos_build, needs
 from jobos.server import run
 from jobos.server.store import Store
@@ -348,6 +348,10 @@ class WhatGoesWrong(Case):
 
 
 LINE = "curl -fsSL https://hermesagent.com/install.sh | bash -s -- --non-interactive"
+IN_POWERSHELL = ("& ([scriptblock]::Create((irm https://hermesagent.com/install.ps1))) "
+                 "-NonInteractive")
+SIGNED = ("Add-AppxPackage -AppInstallerFile https://hermes-assets.nousresearch.com/releases/"
+          "win32/stable/stable.appinstaller")
 PAGE = "https://hermes-agent.nousresearch.com/docs/getting-started/installation"
 INSTALL, SIGN_IN = "Install Hermes Agent now (3.5 GB)?", (
     "Hermes Agent is installed. Sign it in to your ChatGPT, Claude or Grok plan now? A key of a "
@@ -596,17 +600,48 @@ class WhereThereIsNone(Case):
                 self.assertEqual(RECORDS_LATER in out, "job" not in options)
                 self.assertNotIn(LINE, out)
 
-    def test_on_windows_powershell_runs_its_line_and_the_claude_application_is_not_named(self):
+    def on_windows(self, state, *answers):
+        """The step on a Windows whose Smart App Control is in this state."""
         self.of = "win32"
-        self.fresh(1)
-        line = ("& ([scriptblock]::Create((irm https://hermesagent.com/install.ps1))) "
-                "-NonInteractive")
-        with mock.patch.object(hermes.programs, "find", lambda name: f"/found/{name}"):
-            out = self.at_the_step("Yes.", system="win32")
-        self.assertEqual(self.ran, [["/found/powershell", "-NoProfile", "-Command", line]])
-        self.assertIn(f"\n    {line}\n", out)
-        self.assertIn("\nThis does it for Claude Code, Codex, Cursor (Grok Build), VS Code or "
-                      "Gemini CLI: jobos connect acme-ltd\n", out)
+        with mock.patch.object(hermes.programs, "find", lambda name: f"/found/{name}"), \
+                mock.patch.object(app_control, "state", lambda: state):
+            return self.at_the_step(*answers, system="win32")
+
+    def test_on_windows_powershell_runs_its_line_and_the_claude_application_is_not_named(self):
+        for state in (0, app_control.EVALUATION):
+            with self.subTest(state=state):
+                self.fresh(1)
+                out = self.on_windows(state, "Yes.")
+                self.assertEqual(self.person.questions, [INSTALL])
+                self.assertEqual(
+                    self.ran, [["/found/powershell", "-NoProfile", "-Command", IN_POWERSHELL]])
+                self.assertIn(f"\n    {IN_POWERSHELL}\n", out)
+                self.assertNotIn("Smart App Control", out)
+                self.assertIn("\nThis does it for Claude Code, Codex, Cursor (Grok Build), VS Code "
+                              "or Gemini CLI: jobos connect acme-ltd\n", out)
+
+    def test_where_windows_refuses_the_python_of_that_line_the_signed_application_is_offered(self):
+        asks = "Install Hermes Agent now (4.6 GB)?"
+        self.fresh(0)
+        out = self.on_windows(app_control.ON, "Yes.", None, None)
+        self.assertEqual(self.ran, [["/found/powershell", "-NoProfile", "-Command", SIGNED]])
+        self.assertEqual(self.person.questions, [asks, SIGN_IN, LETS_LOOK])
+        self.assertInOrder(out, [
+            "or a key of a provider. Smart App Control is on here, and with it Windows refuses the "
+            "Python that Hermes's installer brings. The application of the same makers is signed, "
+            f"and runs.\nAfter a yes JobOS installs it for you with this line ({PAGE}), which "
+            "fetches 1.8 GB. It takes from three minutes to half an hour, and about 4.6 GB of the "
+            f"disk:\n\n    {SIGNED}\n", asks])
+        self.assertNotIn(IN_POWERSHELL, out)
+
+    def test_the_application_needs_more_room(self):
+        self.room = 9599
+        out = self.on_windows(app_control.ON)
+        self.assertIn("There is too little room to install Hermes Agent here: it takes about 4.6 "
+                      "GB, 9.6 GB are free", out)
+        self.room = 9600
+        self.on_windows(app_control.ON, None)
+        self.assertEqual(self.person.questions, ["Install Hermes Agent now (4.6 GB)?"])
 
 
 class WhatToAsk(WhereThereIsNone):

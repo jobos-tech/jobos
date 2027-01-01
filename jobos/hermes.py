@@ -52,7 +52,7 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-from jobos import files, hermes_plugin, paths, programs, talk
+from jobos import app_control, files, hermes_plugin, paths, programs, talk
 from jobos.own_files import SCREENS, is_link, picture_dirs, pictures
 from jobos.server import run, running, which_job
 from jobos.server.store import Store, StoreError
@@ -63,15 +63,21 @@ GUIDE = "https://hermes-agent.nousresearch.com/docs/getting-started/installation
 INSTALL_LINES = {
     "": "curl -fsSL https://hermesagent.com/install.sh | bash -s -- --non-interactive",
     "win32": "& ([scriptblock]::Create((irm https://hermesagent.com/install.ps1))) "
-             "-NonInteractive"}
+             "-NonInteractive",
+    "app": "Add-AppxPackage -AppInstallerFile "
+           "https://hermes-assets.nousresearch.com/releases/win32/stable/stable.appinstaller"}
 """What installs Hermes Agent on Linux and macOS, and in PowerShell: the lines that `GUIDE` gave on
 December 30, 2026, with the option by which that page has the installer leave out what asks
 something. Without it the installer goes on to Hermes's own setup, which asks for a provider before
-`jobos hermes sign-in` can, and for a gateway that starts at login."""
+`jobos hermes sign-in` can, and for a gateway that starts at login. `app` installs the application
+of the same makers (`takes_the_app`), from the file that `GUIDE` has a person download and open."""
 
-TAKES = 3500
+TAKES = {"": 3500, "app": 4600}
 """What Hermes Agent takes on the disk, in millions of bytes: version 1.1.2 on Debian 13, with the
-browser and the programs that its installer brings."""
+browser and the programs that its installer brings, and its application on Windows 11."""
+
+APP_FETCHES = 1800
+"""What Windows fetches for that application, in millions of bytes."""
 
 PLUGIN = "jobos"
 """The plugin's name in Hermes, as its manifest gives it, and the name of its tools' toolset."""
@@ -295,10 +301,18 @@ def program() -> list[str] | None:
     return [found] if found else None
 
 
+def takes_the_app(system: str) -> bool:
+    """Whether the application of Hermes's makers is installed in the place of their script. Smart
+    App Control refuses the Python that the script brings. No setting has the script take another
+    one, because Hermes names the Python of its agent by a checksum. The package of the application
+    is signed with everything in it."""
+    return system == "win32" and app_control.state() == app_control.ON
+
+
 def installer(system: str) -> tuple[str, list[str]]:
     """The line that installs Hermes Agent on a system, and the command that runs it."""
     if system == "win32":
-        line = INSTALL_LINES["win32"]
+        line = INSTALL_LINES["app" if takes_the_app(system) else "win32"]
         return line, [programs.find("powershell") or "powershell", "-NoProfile", "-Command", line]
     # The line itself needs bash, which waits at a Ctrl-C until the installer has ended.
     return INSTALL_LINES[""], ["bash", "-c", INSTALL_LINES[""]]
