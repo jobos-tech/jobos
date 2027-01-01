@@ -125,8 +125,10 @@ client allow` has brought the dialog up again. [KDE Plasma](#kde-plasma) has a d
 and the setup describes that one there. macOS is asked about the helper application, which it
 calls JobOS. The setup waits for your answers there, for five minutes at most, and goes on as soon
 as the screen is allowed. macOS does not tell JobOS when you choose Deny for the screen: Ctrl-C ends
-the waiting then, and not the setup. Where you start the recorder yourself there, the setup names
-the line that has macOS ask about your terminal instead.
+the waiting then, and not the setup. After a Deny nothing is recorded, and macOS does not show that
+question again. Run `jobos setup` once more: it says so, and opens the list in System Settings in
+which you turn JobOS on. Where you start the recorder yourself there, the setup names the line that
+has macOS ask about your terminal instead.
 
 Then the setup says what the recorder is doing, as `jobos client status` does. On a Mac with Chrome,
 Edge or Brave a question follows once it records: whether the private windows of these browsers stay

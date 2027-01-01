@@ -690,6 +690,24 @@ class Allow(OnAMac):
         self.assertNotIn(-1, steps, err)
         self.assertEqual(steps, sorted(steps), "its list is empty until macOS has asked")
 
+    def test_after_a_deny_the_list_is_named_that_is_open_in_the_place_of_a_question(self):
+        """macOS asks about the screen once. From then on the application opens the list, and the
+        command does not hear which of the two comes. So its words are true of both."""
+        self.mac.change(allows=["microphone"])
+        told = []
+        for self.terminal in (True, True, False):
+            code, out, err = self.client("allow")
+            self.assertEqual(code, 1)
+            told += [out.splitlines()[0]] * self.terminal + [err]
+        self.assertEqual([about for _, about in self.mac.kept["asked"]],
+                         ["microphone", "screen", "System Settings", "System Settings"])
+        for text in told:
+            self.assertIn(
+                "for the screen (choose Open System Settings, turn JobOS on in the list there and "
+                "give the password of the account). Where macOS does not ask about the screen, as "
+                "after a Deny, the list is open already: turn JobOS on in it. Two more ", text)
+            self.assertNotIn("asks nothing about the screen", text, "the same once more")
+
     def test_an_answer_is_not_read_from_an_earlier_one(self):
         self.mac.change(allows=["microphone"])
         self.assertEqual(self.client("allow")[0], 1)

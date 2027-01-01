@@ -32,11 +32,12 @@ ALLOWED = ("macOS lets JobOS record the screen, the sound the Mac plays and the 
 
 QUESTIONS = (
     "for the microphone (choose Allow), for the screen (choose Open System Settings, turn JobOS on "
-    "in the list there and give the password of the account). Two more windows can follow, and "
-    "either can lie on top of the other. Where macOS says that JobOS \"is requesting to bypass the "
-    "system private window picker\", choose Allow. Where it says that JobOS \"may not be able to "
-    "record the contents of your screen until it is quit\", choose Later, because JobOS needs no "
-    "new start")
+    "in the list there and give the password of the account). Where macOS does not ask about the "
+    "screen, as after a Deny, the list is open already: turn JobOS on in it. Two more windows can "
+    "follow, and either can lie on top of the other. Where macOS says that JobOS \"is requesting "
+    "to bypass the system private window picker\", choose Allow. Where it says that JobOS \"may "
+    "not be able to record the contents of your screen until it is quit\", choose Later, because "
+    "JobOS needs no new start")
 
 NOTHING = (
     "jobos: nothing is recorded: the recorder runs, and macOS does not let it record the screen. "

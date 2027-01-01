@@ -1504,16 +1504,19 @@ def _answered(answer: dict) -> int:
 MACOS_MICROPHONE = "for the microphone (choose Allow)"
 MACOS_SCREEN = (
     "for the screen (choose Open System Settings, turn JobOS on in the list there and give the "
-    "password of the account). Two more windows can follow, and either can lie on top of the "
-    "other. Where macOS says that JobOS \"is requesting to bypass the system private window "
-    "picker\", choose Allow. Where it says that JobOS \"may not be able to record the contents of "
-    "your screen until it is quit\", choose Later, because JobOS needs no new start")
+    "password of the account). Where macOS does not ask about the screen, as after a Deny, the "
+    "list is open already: turn JobOS on in it. Two more windows can follow, and either can lie on "
+    "top of the other. Where macOS says that JobOS \"is requesting to bypass the system private "
+    "window picker\", choose Allow. Where it says that JobOS \"may not be able to record the "
+    "contents of your screen until it is quit\", choose Later, because JobOS needs no new start")
 MACOS_STEPS = f"{MACOS_MICROPHONE}, {MACOS_SCREEN}"
 """The questions of macOS about the application, each with its answer. The application asks for the
-screen once the microphone is answered. The two windows after that come as macOS likes: it offers to
-quit the application once the password is given, and asks about the window picker once the recorder
-starts. Both have a button that is wrong for them, so they are told apart by their own words, which
-are those of macOS 27. The password is that of the account at the Mac."""
+screen once the microphone is answered. macOS shows that question a single time, and from then on
+the application opens the list itself. No command hears which of the two came, so the words are true
+of both. The two windows after that come as macOS likes: it offers to quit the application once the
+password is given, and asks about the window picker once the recorder starts. Both have a button
+that is wrong for them, so they are told apart by their own words, which are those of macOS 27. The
+password is that of the account at the Mac."""
 
 MACOS_ASKS = ("macOS asks about the application JobOS now, for what it may not do yet: "
               f"{MACOS_STEPS}.")
@@ -1533,10 +1536,10 @@ NO_RESTART = ("Do not restart the Mac before macOS has been answered: a restart 
 # without the entry does macOS ask again.
 MACOS_REFUSES = (
     "jobos: macOS does not let JobOS record the screen. Run `jobos client allow` again at the Mac "
-    f"and answer its questions: {MACOS_STEPS}. Where macOS asks nothing about the screen, turn "
-    "JobOS on in System Settings, under Privacy & Security, Screen & System Audio Recording. "
-    "Where it is on there already, that entry belongs to another build of the application: select "
-    "it, press the minus sign under the list, and run `jobos client allow` once more. "
+    f"and answer its questions: {MACOS_STEPS}. The list with JobOS is in System Settings, under "
+    "Privacy & Security, Screen & System Audio Recording. Where JobOS is on there already, that "
+    "entry belongs to another build of the application: select it, press the minus sign under the "
+    "list, and run `jobos client allow` once more. "
     f"{NO_RESTART}")
 
 
