@@ -77,6 +77,11 @@ it, so the server has the last words of a call within a minute of that silence's
 nothing was recorded in the last twelve hours, the page names the day of the job's newest recording,
 with a link to it.
 
+What you [delete](privacy.md#deleting-a-stretch) is gone from an open page within a minute while its
+tab is in front, also on a day that is over: the meetings with their words, the picture of the
+chosen moment, those of a stretch, and a recording that plays. In the place of a picture stands why
+there is none, and a stretch of which nothing is left is taken back. What is left stays as it is.
+
 The address in the browser names the job, the view, the day, the moment and the task that is open.
 You can keep it and open it again in a tab that is signed in, and the browser's Back button leads to
 the view before. An address without a day shows the last twelve hours, or the day of its moment
@@ -169,8 +174,9 @@ see the first lines, and all of it when you press "Show all". Near its top your 
 to be done, and you see that list whole as long as it has no more than fourteen lines. The text of a
 record is shown as an answer under [Ask](#ask) is, and a heading in it as a line in bold. A moment
 leads to its place on the timeline where your agent wrote it as it does in an answer there, and an
-address leads nowhere. Of a meeting that is over and has no record, a line says how you come to one,
-and the record takes its place within a minute once it is written. The page changes no record. When
+address leads nowhere. Of a meeting that is over and has no record, a line says how you come to one.
+Where the last run for a record failed, it says when and why, and when the next try comes. The
+record takes the line's place within a minute once it is written. The page changes no record. When
 you remove one with `jobos server note remove` ([Notes](notes.md)), or it goes with a recording that
 you delete, it is gone from an open page within a minute.
 

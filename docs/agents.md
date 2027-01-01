@@ -541,7 +541,9 @@ every scheduled job of that agent, also for those that you made yourself, but no
 model of its own (`hermes cron edit ID --model NAME`), which keeps that model and takes no other
 when it fails. `hermes config unset cron.model` takes it back, and where you set both, `hermes
 config unset cron.model_provider` goes with it. For another agent than the default one, `-p NAME`
-stands behind `hermes`.
+stands behind `hermes`. Where the provider does not have that model, no scheduled run brings
+anything: the page says so at a meeting without a record, and `jobos hermes status` names the
+command.
 
 `--records off` ends the records, and `--records on` has them written again. An install without
 either leaves them as they were. Beside `--replies` a `--deliver` turns no records on. With
