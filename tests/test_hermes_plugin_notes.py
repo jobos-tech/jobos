@@ -379,7 +379,7 @@ class Section(Memory):
         self.store.notes.write("acme", {"kind": "brief", "title": notes.BRIEF_TITLE,
                                         "text": "The client is Globex."})
         self.assertTrue(self.section().endswith("\n\n".join((
-            section.REPLY, "In one line, the job is: Acme Ltd sells anvils. The person is Sam "
+            section.OPENS, "In one line, the job is: Acme Ltd sells anvils. The person is Sam "
             "Example, whom colleagues also call Sam. Another name in a meeting or a chat is "
             "another person.", "What the person wrote about the job follows.",
             "The client is Globex."))))
