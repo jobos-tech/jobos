@@ -686,7 +686,8 @@ class Handed(shared.Steady):
         super().__init__((), size)
 
     def begin(self, command, **options):
-        return mock.Mock(stderr=io.BytesIO())
+        # Windows is asked for another priority before the end. It refuses one without a handle.
+        return mock.Mock(stderr=io.BytesIO(), _handle=None)
 
     def pictures(self):
         return mock.Mock(readinto=lambda room: self.data.readinto(room[:self.most]))
