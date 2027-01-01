@@ -174,7 +174,7 @@ class AWeek(Case):
         text = self.opens(READER, "Week").text
         self.assertIn("\n\nThu 31\nNothing.\n\nFri 1\nThis day was not on the picture.\n\nSat 2\n",
                       text)
-        self.assertIn("\n\nMon 28 and Thu 31: as it stood on the screen at 08:30.\n", text)
+        self.assertIn("\n\nMon 28 to Thu 31: as it stood on the screen at 08:30.\n", text)
 
     def test_one_that_nobody_read_and_the_ones_beside_it(self):
         self.keeps()
@@ -195,9 +195,14 @@ class AWeek(Case):
             f"{SEEN}"))
         self.keeps(said(STAND_UP, days=WEEK["days"][:6], **{"from": "08:00"}), "2026-12-28T08:40")
         self.assertTrue(self.opens(READER, "Week").text.endswith(
-            "\n\nMon 28 and Sat 2: as it stood on the screen at 08:40.\nIt showed 08:00 to 20:00. "
+            "\n\nMon 28 to Sat 2: as it stood on the screen at 08:40.\nIt showed 08:00 to 20:00. "
             "What stands at another hour is not known.\n\nSun 3: as it stood on the screen at "
             f"08:30.\n{SEEN}"))
+
+    def test_two_days_that_only_the_next_week_has(self):
+        self.keeps(shifted(said(STAND_UP), 5))
+        self.assertIn("\n\nSat 2 and Sun 3: as it stood on the screen at 08:30.\n",
+                      self.opens(READER, "Week").text)
 
     def test_what_is_said_of_the_newest_of_two_pictures(self):
         """The Sunday was read long ago, and the days before it just now."""

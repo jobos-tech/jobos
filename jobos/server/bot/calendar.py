@@ -116,7 +116,8 @@ class Calendar(Feature):
         pictures = sorted({day["picture"] for day in shown}, reverse=True)
         for picture in pictures:
             those = [day for day in shown if day["picture"] == picture]
-            parts.append(_seen(those[-1], by, now, "" if len(those) == 7 else " and ".join(
+            between = " to " if len(those) > 2 else " and "
+            parts.append(_seen(those[-1], by, now, "" if len(those) == 7 else between.join(
                 dict.fromkeys((_named(those[0]), _named(those[-1]))))))
         if shown:
             parts += _doubts(week, max(shown, key=lambda day: day["picture"]), by, now)
