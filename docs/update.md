@@ -159,7 +159,8 @@ installs from that source over the JobOS that is there. Where there was somethin
 so and names `jobos words install`, which brings the recognizers back. Until then no word of a
 screen or of a call is read. What is recorded meanwhile is read afterward, of the screens the last
 seven days ([`back_days`](screen-words.md#the-recognizer-and-its-settings)). `jobos update --finish`
-says it too, each time that you run it until the words are read again.
+says it too, each time that you run it until the words are read again. Where no call had been made
+into words here before, it says nothing of calls, so go by the script.
 
 Where you had put a package of your own beside JobOS, such as a pass or an engine, the script names
 it, and one line for uv that brings back all that was there, the recognizers too. Run that line

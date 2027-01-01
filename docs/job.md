@@ -98,9 +98,9 @@ lies beside a transcript in the server's `data` directory stays as it was writte
 whose clock it has where the job had a time zone then. The record of a day keeps its date.
 
 A change of the computer's time zone does the same for a job without one: JobOS goes by the new zone
-within some seconds, without being started again. Only what your agent looks up in a Hermes gateway
-on Windows goes by the old one until that gateway is started again ([the
-command](agents.md#giving-a-hermes-agent-the-recordings)).
+within some seconds, without being started again. A page that is open in Safari goes by the old one
+until you load it anew, and what your agent looks up in a Hermes gateway on Windows does until that
+gateway is started again ([the command](agents.md#giving-a-hermes-agent-the-recordings)).
 
 The description and the names are told to the job's agent when a chat begins, and go to its AI
 provider with every chat ([What leaves the computer, and what does
