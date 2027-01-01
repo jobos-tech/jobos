@@ -777,9 +777,10 @@ class Allow(OnAMac):
 
     def test_only_the_questions_that_come_are_named_and_the_icon_has_their_answers(self):
         """The command speaks to whoever passes its words on, as an agent does. The icon runs it
-        for a click, and speaks to the person who has clicked."""
+        for a click, and speaks to the person who has clicked. After a Deny no window offers to
+        open the settings, which are open already, so its words name no button for that."""
         microphone, screen = "Choose Allow for the microphone.", (
-            "Choose Open System Settings, turn JobOS on there and give the password of your "
+            "Open System Settings, turn JobOS on in the list there and give the password of your "
             "account. Then choose Allow for the private window picker, and Later for Quit & "
             "Reopen. It records a few seconds after your last answer.")
         for missing, steps, answers in (

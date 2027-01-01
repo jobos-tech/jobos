@@ -516,7 +516,8 @@ def _answers(err: str) -> str:
 
     return " ".join(answer for question, answer in (
         (cli.MACOS_MICROPHONE, "Choose Allow for the microphone."),
-        (cli.MACOS_SCREEN, "Choose Open System Settings, turn JobOS on there and give the "
+        # macOS asks about the screen once, and opens the list by itself from then on.
+        (cli.MACOS_SCREEN, "Open System Settings, turn JobOS on in the list there and give the "
                            "password of your account. Then choose Allow for the private window "
                            "picker, and Later for Quit & Reopen. It records a few seconds after "
                            "your last answer."))
