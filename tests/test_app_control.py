@@ -235,7 +235,10 @@ class Typed(Case):
         app_control.renewed()
         self.env = {**os.environ, "PYTHONPATH": str(package.parent), "GOT": str(self.got)}
 
-    def typed(self, *command, status):
+    def typed(self, command, status):
+        """What the package gets by this command: a list, or the line itself for cmd. From a list
+        Python makes a line with a backslash before each quotation mark in a word, and cmd does not
+        know it there."""
         self.got.unlink(missing_ok=True)
         done = subprocess.run(command, env={**self.env, "STATUS": str(status)}, cwd=self.tmp,
                               stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
@@ -250,7 +253,7 @@ class Typed(Case):
         python.chmod(0o755)
         words = [*SAID, "a&b", "%PATH%", 'one "q" two', ""]
         for status in (0, 7):
-            got = self.typed("sh", str(self.bin / "jobos"), *words, status=status)
+            got = self.typed(["sh", str(self.bin / "jobos"), *words], status)
             self.assertEqual(got, words)
 
     @unittest.skipUnless(os.name == "nt", "only Windows has cmd")
@@ -261,10 +264,10 @@ class Typed(Case):
         for status in (0, 7):
             with self.subTest(status):
                 line = "jobos " + " ".join(f'"{word}"' for word in SAID)
-                self.assertEqual(self.typed("cmd", "/d", "/c", line, status=status), SAID)
-                self.assertEqual(self.typed(
+                self.assertEqual(self.typed(f'cmd /d /s /c "{line}"', status), SAID)
+                self.assertEqual(self.typed([
                     "powershell", "-NoProfile", "-Command",
-                    f"$words = {quoted}; jobos @words; exit $LASTEXITCODE", status=status), SAID)
+                    f"$words = {quoted}; jobos @words; exit $LASTEXITCODE"], status), SAID)
 
 
 if __name__ == "__main__":
