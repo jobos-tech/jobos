@@ -134,7 +134,8 @@ A few letters are too little to count as something new, and in a small font a sh
 So of a screen on which nothing else changes the server reads the last picture, and finds a word as
 you left it. Where a word stood there for ten seconds or longer and was then deleted, or changed into
 another, it reads the last picture that had it too. One of fewer than six letters can still be
-missing then.
+missing then. So can one that was taken out letter by letter: a picture from the middle of that has a
+part of it, and no other picture is read.
 
 ## Where the words are kept
 
