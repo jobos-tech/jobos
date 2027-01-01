@@ -79,7 +79,8 @@ class EveryReading(unittest.TestCase):
     def test_the_encoding_of_what_a_program_writes_is_named(self):
         """Where none is named, Python takes the code page of the account on Windows, and UTF-8
         from 3.15 on: one path is then right on one Python and wrong on another. Read in the
-        source, because no other system shows it."""
+        source, because no other system shows it. A piece of a transcript has a `text` too, and
+        starts no program."""
         unnamed = set()
         for path in sorted(Path(jobos.__file__).parent.rglob("*.py")):
             for function in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -88,6 +89,7 @@ class EveryReading(unittest.TestCase):
                 for node in ast.walk(function):
                     given = {word.arg for word in getattr(node, "keywords", ())}
                     if (isinstance(node, ast.Call) and "encoding" not in given
+                            and getattr(node.func, "id", "") != "SimpleNamespace"
                             and given & {"text", "universal_newlines"}):
                         unnamed.add(path.name if path.name in self.ELSEWHERE
                                     else f"{path.name}:{function.name}")
