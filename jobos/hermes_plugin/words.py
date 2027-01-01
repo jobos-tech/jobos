@@ -88,6 +88,17 @@ SAID_ELSEWHERE = "What was said in meetings is not searched here: jobos_said fin
 """What is told where a search in anything else found nothing. A small model with tools over MCP
 chose by their names, never looked into what was said, and answered that nothing was known."""
 
+SEEN_ELSEWHERE = "What stood on the screens is not searched here: jobos_search finds it."
+"""The same where a search in what was said, or in what was written down, found nothing. In a call a
+small model asked `jobos_said` and `jobos_recall` twice each for a number that the person had typed
+that morning, and had them say that it was not known."""
+
+THE_REST = ("The `lines` of a place are only those with the words. For what else stood there give "
+            "its `from` and `to` to jobos_activity.")
+"""What is told beside the places that a search for words on the screens found. A large model took
+the lines for the whole window, and told the person that a number was not in it. That stood two
+lines below."""
+
 KINDS = {"unread": "The words of these times{of} are not read",
          "in_part": "The words of these times{of} are read in part",
          "failed": "The words of these times{of} could not be read",
@@ -407,6 +418,8 @@ def _without(missing: dict, clock: Clock, found: bool = True) -> str | None:
         remarks.append("There is no meeting in what was asked for.")
     elif not found:
         remarks.append(f"No place has all these words. {MISHEARD}")
+    if not found:
+        remarks.append(SEEN_ELSEWHERE)
     if without:
         remarks.append(f"{without} of {meetings} meeting{'' if meetings == 1 else 's'} "
                        f"{'has' if without == 1 else 'have'} no transcript, so what was said there "
@@ -454,16 +467,17 @@ def _refuse_unread(reading: dict) -> None:
 
 
 def _note(reading: dict, names: dict[str, str], end: float | None, now: float, clock: Clock,
-          deleted: bool = False, found: bool = True, lately: Iterable[str] = (),
+          deleted: bool = False, found: bool | None = None, lately: Iterable[str] = (),
           coming: bool = False) -> str | None:
     """What an answer cannot know, by the server's `reading` for what was asked about
     (`text_search.reading`): a remark on each line, and None where there is nothing to say.
 
     `names` has what each computer is called, by its identifier, and is empty where the job has one
     computer, which then needs no name. `end` is where what was asked about ends, None where it goes
-    on. The times are by `clock`. With `deleted` those are told that a person had deleted, and where
-    no place was `found` the note begins with where else to look (`SAID_ELSEWHERE`), and says from
-    when to when the screens are read. `lately` are the remarks on the last minutes
+    on. The times are by `clock`. With `deleted` those are told that a person had deleted. `found`
+    is for a search: where it has no place, the note begins with where else to look
+    (`SAID_ELSEWHERE`), and says from when to when the screens are read, and where it has some, the
+    note ends with what these do not show (`THE_REST`). `lately` are the remarks on the last minutes
     (`tools.behind`), where these were asked for, and `coming` is whether they say that a recording
     is on its way.
 
@@ -476,7 +490,7 @@ def _note(reading: dict, names: dict[str, str], end: float | None, now: float, c
         return f" of {names[one['client']]!r}" if one["client"] in names else ""
 
     computers, sentence = reading["computers"], reading["sentence"]
-    said = [] if found else [SAID_ELSEWHERE]
+    said = [SAID_ELSEWHERE] if found is False else []
     if sentence:
         said.append("The words of new recordings are not read. Tell the person why: "
                     + _cut(sentence, SENTENCE))
@@ -491,7 +505,7 @@ def _note(reading: dict, names: dict[str, str], end: float | None, now: float, c
         if kind != "deleted" or deleted:
             said += [f"{begins.format(of=of(one))}: {_times(one[kind], clock)}."
                      for one in computers if one.get(kind)]
-    if not found:
+    if found is False:
         said += [f"The screen{of(one)} is read from {tools._local(one['read_from'], clock)} to "
                  f"{tools._local(one['read_to'], clock)}."
                  for one in computers if one["read_from"] is not None]
@@ -500,6 +514,8 @@ def _note(reading: dict, names: dict[str, str], end: float | None, now: float, c
             and not all(one["skipped"] for one in computers)):
         said.append("The words of the last minutes come once their recording has arrived and is "
                     "read.")
+    if found:
+        said.append(THE_REST)
     return _fitting(said) or None
 
 

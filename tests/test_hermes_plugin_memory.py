@@ -434,7 +434,7 @@ class Recall(Memory):
         self.assertEqual(self.call("jobos_recall", words="roofer"), self.NONE | {"note": (
             f"{self.NONE['note']} A word that was heard in a call can be misheard: look for the "
             "one that it sounds like. What was said in meetings is not searched here: jobos_said "
-            "finds it.")})
+            "finds it. What stood on the screens is not searched here: jobos_search finds it.")})
         for args in ({"words": "manager"}, {"words": "manager", "skip": 1}, {"kind": "day"}):
             with self.subTest(args=args):
                 self.assertNotIn("misheard", self.call("jobos_recall", **args)["note"])

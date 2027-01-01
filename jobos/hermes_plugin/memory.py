@@ -145,7 +145,7 @@ def recall(settings: dict, args: dict) -> dict:
     if not given and (held or every):
         said = [f"There is nothing more: the list has {len(held) + every}."]
     elif not given and asked["words"]:
-        said += [words.MISHEARD, words.SAID_ELSEWHERE]
+        said += [words.MISHEARD, words.SAID_ELSEWHERE, words.SEEN_ELSEWHERE]
     elif goes_on:
         said.append(f"With `skip` {passed + given} the list goes on. For a shorter one {NARROWER}")
     if older and not goes_on:

@@ -326,7 +326,7 @@ class Room(unittest.TestCase):
         computers = value["computers"]
         kinds = [kind for kind in KINDS if kind != "deleted" or asked["deleted"]]
         lately = asked["end"] is None or NOW - asked["end"] < 900
-        return ((not asked["found"]) + bool(value["sentence"])
+        return (1 + bool(value["sentence"])     # where else to look, or what the places lack
                 + sum(one["skipped"] for one in computers)
                 + (not any(one["recorded"] for one in computers))
                 + sum(bool(one[kind]) for one in computers for kind in kinds)

@@ -23,6 +23,9 @@ from tests.text_search_case import T0
 SEARCH = JOB + "/search"
 
 ELSEWHERE = "What was said in meetings is not searched here: jobos_said finds it."
+THE_REST = ("The `lines` of a place are only those with the words. For what else stood there give "
+            "its `from` and `to` to jobos_activity.")
+"""The end of the note beside each place."""
 NOT_READ = ("The words on this job's recorded screens are not read. Tell the person why:\n"
             f"{OFF}\njobos_timeline and jobos_screen work without the words.")
 
@@ -107,7 +110,7 @@ class TheAnswer(Searched):
                 {"computer": "tower", "from": local(T - 100), "to": local(T - 90),
                  "at": local(T - 100) + ".000", "title": "ledger.csv - Table", "lines": [],
                  "more_lines": 0}],
-            "next": "c_1:7,c_2:9", "note": LAST})
+            "next": "c_1:7,c_2:9", "note": f"{LAST}\n{THE_REST}"})
 
     def test_a_place_that_shows_the_page_of_jobos_is_told_as_such(self):
         """An older server says nothing of it, and of every other place nothing is told."""
@@ -182,9 +185,9 @@ class TheNote(Searched):
         self.answers[SEARCH] = found(place(), computers=(computer(deleted=[[T, T + 60]]),))
         gone = f"These times of 'laptop' were deleted at a person's word: {local(T)} to " \
                f"{local(T + 60)}."
-        self.assertEqual(self.note(), LAST)
-        self.assertEqual(self.note(**{"from": local(T)}), f"{gone}\n{LAST}")
-        self.assertEqual(self.note(to=local(T + 60)), gone)
+        self.assertEqual(self.note(), f"{LAST}\n{THE_REST}")
+        self.assertEqual(self.note(**{"from": local(T)}), f"{gone}\n{LAST}\n{THE_REST}")
+        self.assertEqual(self.note(to=local(T + 60)), f"{gone}\n{THE_REST}")
 
     def test_it_says_from_when_to_when_the_screens_are_read_where_nothing_is_found(self):
         self.answers[SEARCH] = found(computers=(computer(),))
@@ -194,17 +197,17 @@ class TheNote(Searched):
                     f"{local(T0 + HOUR)}."})
 
     def test_it_speaks_of_the_last_minutes_by_the_clock(self):
-        for ago, said in ((0, LAST), (14, LAST), (16, None)):
+        for ago, said in ((0, [LAST]), (14, [LAST]), (16, [])):
             with self.subTest(ago=ago):
                 self.now = T + 60.0 * ago
-                self.assertEqual(self.note(to=local(T)), said)
+                self.assertEqual(self.note(to=local(T)), "\n".join([*said, THE_REST]))
         self.now = T + HOUR
-        self.assertEqual(self.note(), LAST)
+        self.assertEqual(self.note(), f"{LAST}\n{THE_REST}")
 
     def test_beside_what_is_read_it_says_why_nothing_new_is(self):
         self.answers[SEARCH] = found(place(), sentence=OFF)
         self.assertEqual(self.note(), "The words of new recordings are not read. Tell the person "
-                                      f"why: {OFF}")
+                                      f"why: {OFF}\n{THE_REST}")
 
     def test_where_nothing_is_read_and_the_server_does_not_say_why_it_says_what_waits(self):
         self.answers[SEARCH] = found(computers=(nothing(recorded=[[T, T + 60]],
@@ -308,7 +311,7 @@ class TheRecords(BesideTheServer):
                          "Ask Globex for the delivery notes of QF-20817 and QF-20822 before "
                          "Thursday.")
         self.assertEqual({one["computer"] for one in answer["places"]}, {"studio"})
-        self.assertEqual((answer["next"], answer["note"]), (None, LAST))
+        self.assertEqual((answer["next"], answer["note"]), (None, f"{LAST}\n{THE_REST}"))
 
     def test_the_older_places_are_gone_through_with_next(self):
         for number in range(21):
@@ -389,7 +392,9 @@ class WhatTheModelReads(unittest.TestCase):
                      "a word also finds longer words that it is a part of, and an accent counts",
                      "The newest places come first, twenty at most",
                      "ask again with `next` and the same words",
-                     "Of the `lines` of a place those with the most of the words come first.",
+                     "The `lines` of a place are only those with one of the words, those with the "
+                     "most of them first: for what else stood there give its `from` and `to` to "
+                     "jobos_activity.",
                      "Look at a place with jobos_screen, its `computer` and its `at`",
                      "`note` says what the answer cannot know, such as times that are not read, "
                      "and is null where it has nothing to say.",

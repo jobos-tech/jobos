@@ -6169,13 +6169,17 @@ still to come, up to when a meeting is searched that may still be going on, and 
 recognition lacks.
 
 Where a search for words finds nothing, the `note` says what to do next, because a small model stops
-at an empty answer (`MISHEARD`, `SAID_ELSEWHERE`). `jobos_said` and `jobos_recall` ask for the word
-that the one in question sounds like. Told that only with the question in a call, such a model
-mostly looked once: it was right in 6 of 20 chats, and in 3 it gave the person a sentence to say
-that promised what somebody else had promised. With the note these were 13 and 1 of 20.
-`jobos_search` and `jobos_recall` say that what was said is found by `jobos_said`: with the tools
-over MCP the same model chose by their names and looked there in none of ten chats, and with the
-note it gave the right answer in nine of ten.
+at an empty answer (`MISHEARD`, `SAID_ELSEWHERE`, `SEEN_ELSEWHERE`). `jobos_said` and `jobos_recall`
+ask for the word that the one in question sounds like. Told that only with the question in a call,
+such a model mostly looked once: it was right in 6 of 20 chats, and in 3 it gave the person a
+sentence to say that promised what somebody else had promised. With the note these were 13 and 1 of
+20. `jobos_search` and `jobos_recall` say that what was said is found by `jobos_said`: with the
+tools over MCP the same model chose by their names and looked there in none of ten chats, and with
+the note it gave the right answer in nine of ten. `jobos_said` and `jobos_recall` name
+`jobos_search` in the same way, for what stood on the screens.
+
+Where `jobos_search` finds places, its `note` says that their `lines` are only those with the words,
+and that `jobos_activity` has the rest (`THE_REST`).
 
 Before a tool does its work it also removes the pictures of what a person had deleted. It asks the
 server for the job's deletions where the directory of the job's pictures holds one, once a minute at

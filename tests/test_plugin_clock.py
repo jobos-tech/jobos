@@ -146,7 +146,7 @@ def each_tool(case, now):
             {"words": "qf"} | between, clients | {JOB + "/search": found(place(
                 at=AT + 0.204, moment=f"{AT}.204", to=AT + 4.75, **{"from": AT - 60.5}))},
             {"search": asked | {"words": ["qf"]}},
-            {"job": "acme", "next": None, "note": None, "places": [{
+            {"job": "acme", "next": None, "note": words.THE_REST, "places": [{
                 "computer": "laptop", "from": at(AT - 61), "to": at(AT + 4),
                 "at": at(AT) + ".204", "title": "ledger.csv - Table", "more_lines": 2,
                 "lines": place()["lines"]}]}),

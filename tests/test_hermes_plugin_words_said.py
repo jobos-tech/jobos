@@ -194,23 +194,27 @@ class TheAnswer(Asked):
         self.assertEqual(self.told(text, "caf\u00e9"), text[:words.TURN] + "\u2026")
 
 
+SEEN = "What stood on the screens is not searched here: jobos_search finds it."
+
+
 class TheNote(Asked):
     NOTHING = ("No place has all these words. A word that was heard in a call can be misheard: "
                "look for the one that it sounds like.")
 
     def note(self, *places, **missing):
-        """The note without the sentence on what else to look for, which stands there once where
+        """The note without the sentences on what else to look for, which stand there once where
         nothing was found in meetings that there are."""
         self.answers[SAID] = answered(*places, **missing)
         note = self.search()["note"]
         if places or not (missing.get("meetings", 14) or missing.get("open")):
             return note
         lines = note.split("\n")
-        lines.remove(self.NOTHING)
+        for always in (self.NOTHING, SEEN):
+            lines.remove(always)
         return "\n".join(lines) or None
 
     def test_where_nothing_was_found_it_says_what_else_to_look_for(self):
-        for places, args, said in (((), {}, self.NOTHING), ((talk(),), {}, None),
+        for places, args, said in (((), {}, f"{self.NOTHING}\n{SEEN}"), ((talk(),), {}, None),
                                    ((), {"next": f"{T}200:c_1:{MEETING}"}, None)):
             with self.subTest(places=len(places), args=args):
                 self.answers[SAID] = answered(*places)
@@ -234,7 +238,8 @@ class TheNote(Asked):
                                      f"{said} {ends}")
 
     def test_it_says_where_there_is_no_meeting(self):
-        self.assertEqual(self.note(meetings=0), "There is no meeting in what was asked for.")
+        self.assertEqual(self.note(meetings=0),
+                         f"There is no meeting in what was asked for.\n{SEEN}")
 
     def test_a_call_is_searched_and_the_note_says_up_to_when(self):
         """In the words of the command and of the page."""
@@ -291,7 +296,7 @@ class TheNote(Asked):
         why = f"New meetings get no transcript. Tell the person why: {off}"
         self.assertEqual(self.note(talk(), sentence=off), why)
         self.assertEqual(self.note(meetings=0, sentence=off).split("\n"),
-                         [why, "There is no meeting in what was asked for."])
+                         [why, "There is no meeting in what was asked for.", SEEN])
         self.assertEqual(len(self.note(meetings=2, without=1, sentence=off).split("\n")), 2)
 
     def test_it_has_a_thousand_characters_at_the_most(self):
@@ -467,7 +472,7 @@ class TheRecords(Meetings, BesideTheServer):
                          (300, "me", "The gate is open."))
         told = self.tool("jobos_said", words="pallets carrier pallets gate")
         self.assertEqual((told["places"], told["next"], told["note"]),
-                         ([], None, TheNote.NOTHING))
+                         ([], None, f"{TheNote.NOTHING}\n{SEEN}"))
         self.assertEqual(
             {word: [place["turns"] for place in places] for word, places in told["alone"].items()},
             {"pallets": [],

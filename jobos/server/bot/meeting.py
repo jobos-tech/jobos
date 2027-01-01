@@ -346,7 +346,7 @@ def _fresh(turns: list[dict], talk: Talk) -> list[dict]:
 HOW = """\
 {person} is in a call that goes on now and reads your answer on a phone while the others wait. So \
 be quick: look into the records of this job where the question needs it, two or three times at the \
-most, and answer then.
+most, and answer then. They have what was said, what stood on the screens and what was noted.
 
 Answer in these three parts and with nothing else. Each begins on a line of its own with its name:
 Asked: the question or the point that needs a reply, in one line.
