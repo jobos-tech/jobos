@@ -519,14 +519,19 @@ def find(name: str, windows: Iterable[front.Window]) -> list[Listed]:
     a look, and then what is installed. What the system calls an application is its name too. The
     person has to choose where there is more than one.
 
+    A window without any size counts where no other one has the name. On Windows 11 a helper of the
+    Terminal, OpenConsole.exe, can have such a window, and it has the Terminal's name.
+
     Where none has the name itself, it is the one of these windows and of what is installed that
     alone begins with it (`_only`).
 
     One without `app` is installed, and nothing says what its windows are called. It cannot be put
     on the list so."""
     own = [Listed(one[SYSTEM][0], one["name"]) for one in _own() if SYSTEM in one]
-    here = [Listed(one.app, one.name) for one in windows if one.app]
-    if found := _called(name, own) or _called(name, here):
+    open_now = [one for one in windows if one.app]
+    here = [Listed(one.app, one.name) for one in open_now]
+    with_size = [Listed(one.app, one.name) for one in open_now if any(one.box[2:])]
+    if found := _called(name, own) or _called(name, with_size) or _called(name, here):
         return found
     here += _installed()
     return _called(name, here) or _only(name, here)

@@ -796,6 +796,25 @@ class Finding(Case):
         with mock.patch.object(leave_out, "_desktop_files", return_value=[]):
             self.assertEqual(leave_out.find("Command Prompt", []), [])
 
+    def test_the_terminal_is_one_application_also_beside_its_helper(self):
+        """A helper of the Terminal has the same name, and can have a window without any size. The
+        program that runs in the Terminal has such a window too."""
+        self.on("windows")
+        nothing = (0, 0, 0, 0)
+        terminal = Window("WindowsTerminal.exe", "Terminal", "Windows PowerShell",
+                          (960, 0, 960, 1032), True, True)
+        helper = Window("OpenConsole.exe", "Terminal", "", nothing, True, False)
+        shell = Window("powershell.exe", "Windows PowerShell", "", nothing, True, False)
+        for beside, windows in (("its helper", [helper, terminal]),
+                                ("what runs in it", [shell, terminal]), ("nothing", [terminal])):
+            with self.subTest(beside=beside):
+                self.assertEqual(leave_out.find("Terminal", windows),
+                                 [Listed("WindowsTerminal.exe", "Terminal")])
+        for typed, one in (("Windows PowerShell", shell), ("OpenConsole", helper)):
+            with self.subTest("the only window of this name", typed=typed):
+                self.assertEqual(leave_out.find(typed, [helper, shell, terminal]),
+                                 [Listed(one.app, one.name)])
+
     def test_two_applications_with_one_name_are_both_found(self):
         self.assertEqual(
             leave_out.find("chat", self.windows(("org.one", "Chat"), ("org.two", "CHAT"))),
