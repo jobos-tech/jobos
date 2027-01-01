@@ -104,7 +104,14 @@ On Windows, in PowerShell:
 irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex
 ```
 
-Or say this to a coding agent that runs commands on that computer:
+Then open a new terminal, because the old one may not find `jobos` yet, and [set the computer
+up](setup.md). Nothing is recorded before you say yes to it there:
+
+```
+jobos setup
+```
+
+Or say this to a coding agent that runs commands on that computer, in the place of all these lines:
 
 ```
 Install JobOS on this computer. Fetch https://raw.githubusercontent.com/jobos-tech/jobos/main/docs/agent-install.md with curl and follow it. Ask me before you install anything.
@@ -218,8 +225,9 @@ Some things are different there:
   when you remove JobOS, because other programs may use it.
 - **The command.** uv writes `jobos.exe` anew on each computer, so Windows refuses it. Where Smart
   App Control is on, two small files do its work: `jobos.cmd` in PowerShell and in the command
-  prompt, and `jobos` in Git Bash. Who had JobOS before Windows switched Smart App Control on keeps
-  the program, and everything of JobOS that runs.
+  prompt, and `jobos` in Git Bash. The script makes these two, and an install by hand from a clone
+  does not, so use the script there. Who had JobOS before Windows switched Smart App Control on
+  keeps the program, and everything of JobOS that runs.
 - **A text that somebody else has written does not belong on a line with `jobos.cmd`.** Windows
   gives that line to the command prompt before the file is opened. In a text with a quotation mark
   and a `&` or `|` behind it, the command ends there, and the rest of the text is run as a command
