@@ -171,7 +171,8 @@ setup` offers to run the line that installs what is missing of them:
   gstreamer1.0-plugins-ugly python3-gi python3-dbus`. A GNOME desktop has most of these already.
 - **Windows:** `winget install Gyan.FFmpeg --source winget`. The option names winget's own
   source: without it a winget that cannot reach another of its sources installs nothing. Then
-  run `jobos client check`: where it still misses ffmpeg, open a new terminal. On a Windows
+  run `jobos client check`: where it still misses ffmpeg, open a new terminal. Pause the recording
+  before winget updates ffmpeg, because Windows replaces no program that runs. On a Windows
   without `winget` nothing has to be installed: `jobos setup` fetches ffmpeg into a directory of
   JobOS's own ([Setting a computer up](setup.md)).
 - **macOS:** an ffmpeg with VideoToolbox and Opus, which `brew install ffmpeg` brings where
@@ -223,7 +224,7 @@ Some things are different there:
   `"Q&A"` is enough.
 - **ffmpeg and some libraries of the recognizers** are not signed, and run because Microsoft's
   service knows them. Windows can refuse a new version of one until that service knows it. `jobos
-  client check` says so of ffmpeg.
+  client check` says so of ffmpeg, and the recorder tries it again by itself.
 - **The packages that JobOS needs** are at least a week old, also in the evaluation. uv takes no
   younger one at the install, at `jobos words install` and at an update that has to ask the network,
   because Windows could refuse a library in it. JobOS itself is the newest.

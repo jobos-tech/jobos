@@ -202,7 +202,9 @@ holds it to the speed of the clock.
 names a program that can. Its standard output is the input of ffmpeg, which the arguments name as
 `-i -`. What it writes to its standard error is in the recorder's log. The recorder starts it
 just before its ffmpeg, ends the two together and starts both again when one of them has ended.
-What it writes has one of two forms:
+Where the system does not start one of them, as while an update replaces ffmpeg, the recorder tries
+both again after `idle_retry_seconds`, and then after twice as long each time, five minutes at the
+most. What the feeder writes has one of two forms:
 
 - **Raw pictures**, one after the other, with nothing between them. The arguments say what one
   is: `-f rawvideo -pix_fmt nv12 -video_size 1280x720`. ffmpeg counts bytes, so every picture

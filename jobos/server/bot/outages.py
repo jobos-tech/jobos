@@ -142,7 +142,9 @@ def _written(one: Computer) -> Outage | None:
             silent[what] = one.client.seen_at - (at - since)
     if not silent:
         return None
-    return Outage("Nothing" if len(silent) > 1 else [*silent][0],
-                  "its recorder runs and does not write it",
+    what, since = "Nothing" if len(silent) > 1 else [*silent][0], min(silent.values())
+    if why := describe.refusal(recorder):
+        return Outage(what, why, describe.TRIES_AGAIN, since)
+    return Outage(what, "its recorder runs and does not write it",
                   f"There, the command jobos client stop ends it, and {describe.AT_LOGIN} starts "
-                  "it again.", min(silent.values()))
+                  "it again.", since)

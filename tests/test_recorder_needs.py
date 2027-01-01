@@ -452,8 +452,7 @@ class OnWindows(Computer):
                 found = needs.check(self.cfg, "win32")
             self.assertEqual(found, [needs.Need("ffmpeg", False, (
                 "Windows does not run /usr/bin/ffmpeg: An Application Control policy has blocked "
-                f"this file.{more} Once it does, start the recorder again with `jobos client "
-                "autostart on`"))])
+                f"this file.{more} A recorder that runs tries it again by itself"))])
             self.assertIn(" does not start ", needs.verdict(self.cfg, found)[0])
 
     def test_one_that_the_settings_name_and_that_is_not_there_names_winget_and_the_new_terminal(

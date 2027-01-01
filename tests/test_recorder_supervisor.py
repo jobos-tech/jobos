@@ -1638,12 +1638,9 @@ class CaptureSeam(Case):
             return launch(command, **kwargs)
 
         S.subprocess.Popen.side_effect = only_the_feeder
-        with self.assertRaises(FileNotFoundError):
-            video.start()
+        video.start()
         [feeder] = children
         feeder.stdout.close.assert_called_once_with()
-        # The feeder is still the writer's, so that stopping the writer ends it.
-        video.stop()
         feeder.send_signal.assert_called_once_with(signal.SIGTERM)
 
     def test_a_feeder_that_ended_is_told_to_the_capture_and_both_are_replaced(self):

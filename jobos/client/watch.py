@@ -368,6 +368,8 @@ class _Seen:
         if system == "darwin" and self.is_not_allowed():
             return ("macOS does not let JobOS record the screen. Choose Allow it now in the menu "
                     "of the icon, or run `jobos client allow`.")
+        if why := describe.refusal(self.status):
+            return f"{why}. {describe.TRIES_AGAIN}"
         said = [RECORDS]
         if self.status and not describe._stopped(self.status):      # else it is of another one
             said = describe.lines(self.status, self.now, system, entry=True, held=self.held,

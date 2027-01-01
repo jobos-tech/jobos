@@ -384,6 +384,27 @@ def _not_written(names: list[str]) -> str:
             f"{'are' if len(names) > 1 else 'is'} not being written at the moment.")
 
 
+TRIES_AGAIN = "JobOS tries it again by itself."
+
+
+def refusal(status: object, whole: bool = False) -> str | None:
+    """Which program of the recorder the system does not start, and why, in the system's own words,
+    as a sentence without its full stop. None where the status tells of none. The path of the
+    program is there with `whole`. Else it is called by its name: a notification has no room for a
+    path, and a message that leaves the computer need not have the account's name in it."""
+    for track in ("video", "audio") if isinstance(status, dict) else ():
+        writer = status.get(track)
+        said = writer.get("refused") if isinstance(writer, dict) else None
+        if not isinstance(said, dict):
+            continue
+        file, why = said.get("file"), said.get("why")
+        if isinstance(file, str) and isinstance(why, str):
+            file = file if whole else re.split(r"[\\/]", file)[-1]
+            return (f"Windows does not run {file}: {why}" if said.get("judged") else
+                    f"{file} cannot be started: {why}")
+    return None
+
+
 def _not_taken_up(change: str) -> str:
     """What is said until the recorder has looked at the pause again."""
     return (f"The recorder runs and has not taken up the {change} yet. That takes it a few "
@@ -473,6 +494,9 @@ def word(status: object, front: dict, now: float, held: bool | None, paused: str
         return "paused", _NOT_RECORDING.get(gate) or _records_nothing(status, gate)
     silent = [name for name, writer in _writers(status).items()
               if now - (writer.get("silent_since") or now) > SILENT_SECONDS]
+    if silent and (why := refusal(status)):
+        return "cannot", (f"The {' and the '.join(silent)} {'are' if len(silent) > 1 else 'is'} "
+                          f"not recorded. {why}. {TRIES_AGAIN}")
     if silent:
         return "cannot", _not_written(silent)
     if front.get("error"):
@@ -562,7 +586,8 @@ def lines(status: object, now: float, system: str = sys.platform, entry: bool = 
         if idle and all(_starting(writers[name], now) for name in idle):
             said = [f"The recorder runs and is starting to record the {' and the '.join(idle)}."]
         elif idle:
-            said = [_not_written(idle)]
+            why = refusal(status, whole=True)
+            said = [_not_written(idle), *([f"{why}. {TRIES_AGAIN}"] if why else [])]
         elif no_picture_yet(status):
             said = ["The recorder has started, and no picture of the screen has been written "
                     "yet."]

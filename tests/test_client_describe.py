@@ -17,6 +17,12 @@ def status(gate="recording", written=NOW - 3, video="running", audio="running", 
     }
 
 
+BLOCKED = {"file": "C:\\Users\\jane\\ffmpeg.exe", "judged": True,
+           "why": "An Application Control policy has blocked this file"}
+GONE = {"file": "/opt/bin/ffmpeg", "judged": False, "why": "No such file or directory"}
+"""What a writer says of a program that the system does not start."""
+
+
 def short_of_room(gate="disk_full", free=1_900_000_000, **more):
     """The same of a recorder that waits for room on the disk."""
     return dict(status(gate, video="no_signal", audio="no_signal"), disk_free_bytes=free,
@@ -149,6 +155,29 @@ class Lines(unittest.TestCase):
         said = self.said(status(video="waiting", audio="waiting"))
         self.assertIn("the picture and the sound are not being written", said)
         self.assertNotIn("is recording", said)
+
+    def test_a_program_that_the_system_does_not_start_is_named_with_the_systems_words(self):
+        for refused, said in (
+                (BLOCKED, "Windows does not run C:\\Users\\jane\\ffmpeg.exe: An Application "
+                          "Control policy has blocked this file. JobOS tries it again by itself."),
+                (GONE, "/opt/bin/ffmpeg cannot be started: No such file or directory. JobOS tries "
+                       "it again by itself.")):
+            for tracks in (("video",), ("audio",), ("video", "audio")):
+                with self.subTest(said=said, tracks=tracks):
+                    found = status(**dict.fromkeys(tracks, "waiting"))
+                    for track in tracks:
+                        found[track]["refused"] = refused
+                    first, *rest = describe.lines(found, NOW)
+                    self.assertIn("not being written at the moment.", first)
+                    self.assertEqual(rest, [said])
+
+    def test_a_report_of_it_that_makes_no_sense_is_passed_over(self):
+        """The server reads what another computer has sent."""
+        for refused in (None, "ffmpeg", {}, {"file": 7, "why": "x"}, {"file": "x", "why": None}):
+            for writer in ({"state": "waiting", "refused": refused}, "waiting"):
+                with self.subTest(writer=writer):
+                    self.assertIsNone(describe.refusal({"video": writer, "audio": None}))
+        self.assertIsNone(describe.refusal(None))
 
     def test_every_reason_for_not_recording_has_its_sentence(self):
         for gate, word in (("unbound", "paired"), ("paused", "paused"), ("locked", "locked"),
@@ -402,6 +431,18 @@ class TheWord(unittest.TestCase):
                               "moment."))
                 self.assertEqual(self.word(self.silent(*writers, seconds=60)), self.RECORDS,
                                  "it begins again after a pause, or its first picture takes long")
+
+    def test_what_is_not_written_because_the_system_does_not_start_its_program(self):
+        """The file is called by its name alone, for which a menu and a notification have room."""
+        for refused, said in ((BLOCKED, "Windows does not run ffmpeg.exe: An Application Control "
+                                        "policy has blocked this file"),
+                              (GONE, "ffmpeg cannot be started: No such file or directory")):
+            found = self.silent("video", "audio")
+            self.assertNotIn(said, self.word(found)[1])
+            found["audio"]["refused"] = refused
+            self.assertEqual(self.word(found), (
+                "cannot", f"The picture and the sound are not recorded. {said}. JobOS tries it "
+                          "again by itself."))
 
     def test_windows_that_nobody_can_tell(self):
         seen = dict(self.KEEPASS, error="access denied")

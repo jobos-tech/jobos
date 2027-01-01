@@ -905,6 +905,10 @@ FIRST_LOOK_SECONDS = 3
 """For how long the sound waits after a sleep until the feeder of the screen has looked for a lock
 (`Ring.await_the_first_look`). A second is enough as a rule."""
 
+LONGEST_WAIT_SECONDS = 300
+"""How long a writer waits at the most before it tries again to start a program that the system does
+not start (`Writer.start`)."""
+
 TRIES_SECONDS = 60
 """How long no other ffmpeg is tried for a side of the sound that has ended in the present one
 (`Ring.listen`), where the last one that was tried has begun no file or has lost a side as well."""
@@ -978,6 +982,17 @@ class Lookout:
         self.feeders, self.words = [], set()
 
 
+class NotStarted(Exception):
+    """The system does not start a program of a writer. `said` is what the status says of that: the
+    `file`, `why` in the words of the system, and whether Windows has `judged` the file, by Smart
+    App Control or by another policy."""
+
+    def __init__(self, file: str, error: OSError) -> None:
+        super().__init__(file)
+        self.said = {"file": file, "why": (error.strerror or str(error)).rstrip("."),
+                     "judged": getattr(error, "winerror", None) == needs.REFUSED}
+
+
 class Writer:
     """One track's writer: an ffmpeg process, and its feeder where it has one.
 
@@ -1005,6 +1020,10 @@ class Writer:
         # writer does not change it, as it changes `last_growth_at`.
         self.silent_since: float | None = None
         self.next_start_at = 0.0
+        # What the system says of a program that it did not start at the last try (`NotStarted`),
+        # and how long after that the next one comes.
+        self.refused: dict | None = None
+        self.retry_seconds = 0.0
         self.ticked_at = 0.0                # when the last pass was over this writer
         self.segment_started_at = 0.0
         # Why the programs of the last start have ended, for what the log says of the next one
@@ -1240,6 +1259,40 @@ class Writer:
     # -- processes -------------------------------------------------------------------------
 
     def start(self, feeder: subprocess.Popen | None = None) -> None:
+        """Start the programs of a new file (`_start`).
+
+        Where the system does not start one of them, this writer is over, and `refused` says why.
+        What runs of the pair is ended, and the next pass that may (`next_start_at`) tries both
+        again, each time after twice as long. Windows refuses a new ffmpeg until it knows it, and
+        while an update replaces ffmpeg there is none."""
+        if self.refused:        # an update can have brought it to another place
+            self.cfg["ffmpeg"] = programs.find(self.cfg["named_ffmpeg"]) or self.cfg["ffmpeg"]
+        ended = self.ended
+        try:
+            self._start(feeder)
+        except NotStarted as error:
+            self._end(None, self.feeder)
+            self.proc = self.feeder = None
+            file, why = error.said["file"], error.said["why"]
+            self.ended = ended or f"{file} did not start for the next file"
+            if error.said != self.refused:
+                log(self.logfh, f"{self.name}: {file} cannot be started: {why}. It is tried again "
+                                "until it starts")
+            self.retry_seconds = min(LONGEST_WAIT_SECONDS, 2 * self.retry_seconds if self.refused
+                                     else self.cfg["idle_retry_seconds"])
+            self.next_start_at = now() + self.retry_seconds
+            self.refused, self.idle_since = error.said, self.idle_since or now()
+        else:
+            self.refused = None
+
+    def _run(self, command: list[str], **how) -> subprocess.Popen:
+        """Start one of this writer's programs. Raises `NotStarted`."""
+        try:
+            return subprocess.Popen(command, **how, **child(self.name))
+        except OSError as error:
+            raise NotStarted(command[0], error) from error
+
+    def _start(self, feeder: subprocess.Popen | None) -> None:
         """Start the encoder on a new file, and before it the feeder if this writer has one, or
         with the `feeder` of the encoder before it, which goes on."""
         self.renew = self.cut = False
@@ -1261,15 +1314,13 @@ class Writer:
                 # It ends by itself then, because this recorder can have no turn at that moment.
                 env[shared.FILM_ENDS] = str(
                     ring.period_end(int(now()) + NAMED_WITHIN_SECONDS) + GOES_ON_SECONDS)
-            self.feeder = subprocess.Popen(
-                feed, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=self.logfh,
-                env=env, **child(self.name))
+            self.feeder = self._run(
+                feed, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=self.logfh, env=env)
             self.lookout.feeders.append(self.feeder)
         try:
-            self.proc = subprocess.Popen(
+            self.proc = self._run(
                 command, stdin=self.feeder.stdout if self.feeder else subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=self._env(),
-                **child(self.name))
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=self._env())
             self.encoders.append((self.proc, os.path.basename(target)))
             self.unnamed = (self.proc, there) if names else None
         finally:
@@ -1566,7 +1617,8 @@ class Writer:
                 "restarts": self.restarts, "started_at": self.started_at,
                 "idle_since": self.idle_since, "silent_since": self.silent_since,
                 "last_growth_at": self.last_growth_at,
-                "newest_bytes": self.last_seen_bytes}
+                "newest_bytes": self.last_seen_bytes,
+                **({"refused": self.refused} if self.refused else {})}
 
     def _next_file(self, listing: Listing | None) -> None:
         """Begin a new file, and end what writes the present one.
@@ -1596,7 +1648,8 @@ class Writer:
             self._end(proc, None)
             if feeder.poll() is None and not self.stopped():
                 self.start(feeder)
-                self.restarts -= 1      # a new file is not a restart
+                if not self.refused:
+                    self.restarts -= 1      # a new file is not a restart
             return
         overlap = self.may_overlap(listing)
         until = self._may_go_on_until(listing) if overlap else 0.0
@@ -1607,6 +1660,11 @@ class Writer:
             return
         since = self.started_at, self.segment_started_at
         self.start()
+        if self.refused:
+            if overlap:         # the present file is over as well
+                self._end(proc, feeder)
+            self._heard_of_its_end(feeder)
+            return
         self.restarts -= 1
         if overlap:
             self.before = proc, feeder
@@ -1763,6 +1821,8 @@ class Writer:
             if t >= self.next_start_at:
                 was_idle, ended = self.idle_since, self.ended
                 self.start()
+                if self.refused:
+                    return self._state("waiting")
                 log(self.logfh, f"{self.name}: started (start {self.restarts})"
                                 + (f" after {int(t - was_idle)} s without a signal or output"
                                    if was_idle else "")
@@ -1781,8 +1841,10 @@ class Writer:
                                     f"starting a new grab")
                     self._account_segment(self.proc)
                     self.stop()
-                    self.restarts -= 1
                     self.start()
+                    if self.refused:
+                        return self._state("waiting")
+                    self.restarts -= 1
                     return dict(self._state("running"), idle_since=None)
             size_now = self.output_bytes(listing)
             if size_now != self.last_seen_bytes:
@@ -1867,6 +1929,7 @@ class Ring:
         # Every command line starts the ffmpeg that was found, which the system need not
         # find by the name in the settings (see `jobos.programs`). The capture module and
         # the writers share these settings.
+        cfg["named_ffmpeg"] = cfg["ffmpeg"]
         cfg["ffmpeg"] = programs.find(cfg["ffmpeg"]) or cfg["ffmpeg"]
         self.writers = ring_writers(cfg, self.logfh)
         try:

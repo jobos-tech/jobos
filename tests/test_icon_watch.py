@@ -480,6 +480,13 @@ class TheReason(Desk):
         self.assertEqual(self.said_after(), ("JobOS is not recording", (
             f"{on_a_mac(T0 + 60)}{first} `jobos client status` says more.")))
 
+    def test_a_program_that_the_system_does_not_start_is_the_reason(self):
+        refused = {"file": "/Users/jane/bin/ffmpeg", "judged": False, "why": "Bad CPU type"}
+        self.running(video={"state": "waiting", "refused": refused}, audio={"state": "waiting"},
+                     capture={"gate": "recording"})
+        self.assertEqual(self.said_after(), ("JobOS is not recording", since(T0 + 60) + (
+            "ffmpeg cannot be started: Bad CPU type. JobOS tries it again by itself.")))
+
     def test_a_recorder_that_says_it_records_and_writes_nothing_is_noticed(self):
         self.passes(60)
         for _ in range(20):

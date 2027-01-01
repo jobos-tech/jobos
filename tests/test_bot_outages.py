@@ -198,6 +198,20 @@ class Writes(Case):
                 self.assertIn(": 6 minutes.", self.heard()[-1])
                 self.assertGreater(self.now, before)
 
+    def test_a_program_that_the_system_does_not_start_is_the_reason(self):
+        """Nobody has to do anything then. The path has the name of the account in it, and is not
+        sent to Telegram."""
+        for _ in range(6):
+            status = self.writes(video=80)
+            status["recorder"]["video"]["refused"] = {
+                "file": "C:\\Users\\jane\\ffmpeg.exe", "judged": True, "why": "It is blocked"}
+            self.reports(self.laptop, ago=0, **status)
+            self.goes_on(60, gate=None)
+        self.assertIn("\nWindows does not run ffmpeg.exe: It is blocked. JobOS tries it again by "
+                      "itself.", self.heard()[-1])
+        self.assertNotIn("jane", self.heard()[-1])
+        self.assertNotIn("jobos client stop", self.heard()[-1])
+
     def test_a_minute_without_growth_is_nothing(self):
         for _ in range(12):
             self.reports(self.laptop, ago=0, **self.writes(audio=60))
