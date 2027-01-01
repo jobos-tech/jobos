@@ -6134,10 +6134,11 @@ recognition lacks.
 Where a search for words finds nothing, the `note` says what to do next, because a small model stops
 at an empty answer (`MISHEARD`, `SAID_ELSEWHERE`). `jobos_said` and `jobos_recall` ask for the word
 that the one in question sounds like. Told that only with the question in a call, such a model
-looked once, and in 3 of 20 chats it then gave the person a sentence to say that promised what
-somebody else had promised; with the note it did so in none of 30. `jobos_search` and
-`jobos_recall` say that what was said is found by `jobos_said`: with the tools over MCP the same
-model chose by their names, and did not look there in any of ten chats.
+mostly looked once: it was right in 6 of 20 chats, and in 3 it gave the person a sentence to say
+that promised what somebody else had promised. With the note these were 13 and 1 of 20.
+`jobos_search` and `jobos_recall` say that what was said is found by `jobos_said`: with the tools
+over MCP the same model chose by their names and looked there in none of ten chats, and with the
+note it gave the right answer in nine of ten.
 
 Before a tool does its work it also removes the pictures of what a person had deleted. It asks the
 server for the job's deletions where the directory of the job's pictures holds one, once a minute at
