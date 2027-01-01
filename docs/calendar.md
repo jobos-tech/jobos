@@ -21,10 +21,12 @@ again when your week has changed.
 ## Having a week read
 
 You need a Hermes agent that has the job, with a model that can look at pictures ([Giving a Hermes
-agent the recordings](agents.md#giving-a-hermes-agent-the-recordings)). Open your calendar as a
-week on the recorded computer, with the hours in which you work and some room above the first
-meeting, and leave it there for a few seconds. Then press **Capture the week on screen** in [the bot
-in Telegram](telegram.md#the-calendar-and-your-meetings).
+agent the recordings](agents.md#giving-a-hermes-agent-the-recordings)). If you have entered the
+model's provider in Hermes's settings yourself, tell Hermes that the model sees pictures: `hermes
+config set model.supports_vision true`. Otherwise Hermes puts each picture into words first, and no
+week comes of it. Open your calendar as a week on the recorded computer, with the hours in which you
+work and some room above the first meeting, and leave it there for a few seconds. Then press
+**Capture the week on screen** in [the bot in Telegram](telegram.md#the-calendar-and-your-meetings).
 
 JobOS takes the newest picture of today on which a calendar was in front, by the title of its
 window. Where it knows of none, it takes the screen as it was some seconds ago, if the server runs
