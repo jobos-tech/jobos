@@ -144,7 +144,9 @@ ffmpeg names the first file of such a writer only when it has done with the stud
 reads four seconds of a stream of samples for it, and ffmpeg 9 none. 32 bytes are the least that
 ffmpeg takes for the size of what it studies."""
 
-HIDDEN = {"creationflags": 0x08000000} if os.name == "nt" else {}
+WINDOWS = os.name == "nt"
+
+HIDDEN = {"creationflags": 0x08000000} if WINDOWS else {}
 """Keyword arguments for a program that a feeder starts. On Windows a console program started
 by a process that has no console opens a console window of its own; CREATE_NO_WINDOW keeps it
 from doing so."""
@@ -848,6 +850,9 @@ class Grabber:
         return said[0] if said else f"exit {self.process.wait()}"
 
     def close(self):
+        if WINDOWS:
+            from jobos.client.recorder import windows
+            windows.last_turn(self.process)
         self.process.kill()
         self.process.wait()
         GRABBING.discard(self.process)

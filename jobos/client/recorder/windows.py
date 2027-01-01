@@ -422,6 +422,58 @@ def in_turns(programs) -> threading.Event:
     return over
 
 
+def last_turn(*programs) -> None:
+    """Give these programs, which grab the screen, normal priority right before they are ended.
+
+    In the middle of a reading through GDI a program keeps everybody waiting who reads the screen,
+    and it ends only after that. Most of the time it runs below normal priority (`take_turns`), and
+    once its feeder has ended, nobody gives it a turn any more. Where another program never rested,
+    one that was ended so was there for another 14 to 48 seconds, and somebody else waited up to 35
+    for the next picture. At a change of films the next one had none for 50. After this it was gone
+    within a tenth of a second. Where Windows refuses, the program is ended as it is."""
+    set_class = function("kernel32", "SetPriorityClass", c_int, c_void_p, c_uint32)
+    for one in programs:
+        set_class(one._handle, NORMAL)
+
+
+class Listed(ctypes.Structure):
+    """PROCESSENTRY32W, a process in Windows' list of all."""
+
+    _fields_ = [("size", c_uint32), ("usage", c_uint32), ("pid", c_uint32),
+                ("heap", ctypes.c_size_t), ("module", c_uint32), ("threads", c_uint32),
+                ("parent", c_uint32), ("priority", c_int), ("flags", c_uint32),
+                ("name", ctypes.c_wchar * 260)]
+
+
+def last_turn_behind(feeder) -> None:
+    """The same for what this feeder has started, before the recorder ends the feeder and it goes
+    with that (`own_job`). The recorder knows the feeder alone. Between the two there can be one
+    more program, which starts Python in an environment of its own."""
+    if not WINDOWS:
+        return
+    close = function("kernel32", "CloseHandle", c_int, c_void_p)
+    # 0x2 is TH32CS_SNAPPROCESS.
+    every = function("kernel32", "CreateToolhelp32Snapshot", c_void_p, c_uint32, c_uint32)(0x2, 0)
+    if every in (None, 0, c_void_p(-1).value):
+        return
+    started, one, step = {}, Listed(size=ctypes.sizeof(Listed)), "Process32FirstW"
+    while function("kernel32", step, c_int, c_void_p, c_void_p)(every, byref(one)):
+        started.setdefault(one.parent, []).append(one.pid)
+        step = "Process32NextW"
+    close(every)
+    left = [feeder.pid]
+    while left:
+        # Each only once: Windows gives a number out again, and the line could come back to itself.
+        for number in started.pop(left.pop(), ()):
+            left.append(number)
+            # 0x200 is PROCESS_SET_INFORMATION.
+            process = function("kernel32", "OpenProcess", c_void_p, c_uint32, c_int, c_uint32)(
+                0x200, 0, number)
+            if process:
+                function("kernel32", "SetPriorityClass", c_int, c_void_p, c_uint32)(process, NORMAL)
+                close(process)
+
+
 class Capture(shared.Capture):
     """When to record on Windows, and what the two writers run."""
 
@@ -809,6 +861,8 @@ class ToEncoder:
         while not self.closed.wait(LOOK_SECONDS):
             if self.hangs():
                 print("the encoder takes no pictures any more", file=sys.stderr, flush=True)
+                if WINDOWS:
+                    last_turn(*shared.GRABBING)
                 os._exit(NOT_TAKEN)
 
     def close(self) -> None:

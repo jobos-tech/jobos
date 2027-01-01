@@ -1377,6 +1377,9 @@ class Writer:
             if process is None or process in cls.told or shared.said(process) is not None:
                 continue
             cls.told.add(process)
+            if WINDOWS:     # what reads the screen for this feeder ends with it
+                from jobos.client.recorder import windows
+                windows.last_turn_behind(process)
             try:
                 process.send_signal(signal.SIGINT if process in encoders else signal.SIGTERM)
             except OSError:

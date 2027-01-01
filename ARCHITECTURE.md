@@ -1063,6 +1063,21 @@ not come up at such a time whatever their priority, because their start waits fo
 at a change of files the film before had ended, and there was no picture for 27 seconds, until a
 processor was free.
 
+Whoever reads the screen through GDI waits for everybody who is in the middle of a reading. A
+program that is ended there is gone only after it, and below normal priority it gets no turn for
+that while others take its processor. Once its feeder has ended, nobody gives it one any more. Tried
+on a Windows 11 beside a program that never rested, two such programs were there for another 14 to
+48 seconds. A third one waited up to 35 for one reading, and Desktop Duplication had no new picture
+for up to 17. So it gets normal priority right before it is ended (`windows.last_turn`), and was
+gone within a tenth of a second then. Its feeder does that, as behind a lock, and so does the
+recorder, which ends the feeder at a change of files, for a pause and when it stops. The recorder
+knows the feeder alone and finds what that one has started in Windows' list of processes
+(`windows.last_turn_behind`). Where the recorder itself is killed, its programs end with it as they
+are. With films of a minute and a busy program on each processor that the recorder could use, the
+longest time without a new picture at a change of files was 23 seconds in the mean of 20 changes
+before and eight in that of 20 with this, 45 and 20 at the most. An ffmpeg that reads through
+Desktop Duplication is there for as long after its end, and keeps nobody waiting.
+
 ffmpeg does not cut the picture itself there. It names a file in the moment in which the encoder
 hands over its first picture, and x264 holds pictures back: of a still screen, which has one a
 second, the next file was named ten seconds after its first picture. The encoder on Wayland holds
