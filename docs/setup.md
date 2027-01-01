@@ -713,7 +713,8 @@ On Windows 11 the firewall asks at the next start of such a server whether netwo
 The question names Python and not JobOS, because Python is the program that JobOS runs on. Choose
 "Allow": until then the other computers get no answer, and `jobos client join` says there that the
 server did not answer. The permission is for the kind of network that you are in at that moment,
-public or private, and for that one Python.
+public or private, and for that one Python. After another choice of the kind the other computers
+get no answer, until the server has been started again and you have pressed "Allow" once more.
 
 After a "Cancel" the other computers stay blocked, and Windows does not ask again. To undo it, open
 "Firewall & network protection" in Windows Security, there "Allow an app through firewall", and
