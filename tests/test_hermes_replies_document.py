@@ -105,7 +105,7 @@ class TheGuide(Case):
         many = [len(re.findall(r"\.(?= |$)", text)) for text in (section.REPLY, section.REPLIES)]
         self.says(part(PAGE, "### What the agent knows and remembers"),
                   f"Where JobOS sends you the replies, {NUMBERS[many[1]]} sentences stand in the "
-                  f"place of the last {NUMBERS[many[0]]}")
+                  f"place of the {NUMBERS[many[0]]} on a task and a reply")
 
     def test_what_nobody_has_tried_is_said(self):
         self.says(self.told, "does not say how good the replies are in life",
