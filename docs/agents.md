@@ -45,7 +45,10 @@ Hermes gateway that is running loads a plugin when it is switched on. Where the 
 already, the command switches it off and on again for that, and the gateway has what was set. One
 gateway serves all agents. If it still answers without the tools, start it again with `hermes -p
 default gateway restart`, or with `hermes -p NAME gateway restart` where that agent has a gateway of
-its own. A session started afterward has eighteen tools:
+its own. Where Hermes has no service for its gateway, as after an install of Hermes with
+`--no-gateway-service`, that command does not come back on Linux and macOS: it is the gateway from
+there on, and ends with its terminal. JobOS says so where it names the command. `hermes -p default
+gateway install` makes the service. A session started afterward has eighteen tools:
 
 | Tool | What the agent learns |
 |---|---|

@@ -50,6 +50,7 @@ AGENTS = {
     "none": stands("none", SETS), "paused": stands("paused", "hermes cron resume j_1"),
     "no_gateway": stands("no_gateway", GATEWAY),
     "restart": stands("restart", "hermes -p default gateway restart"),
+    "stays_open": stands("stays_open", "hermes -p default gateway restart"),
     "other": stands("none", "jobos hermes install acme", has="other"),
     "no_account": stands("no_account", SIGN_IN, meetings="no_account"),
     "nobody": stands("none", "jobos hermes install acme", has=None),
@@ -60,6 +61,8 @@ WHY = {"none": "none is set. This sets one: ",
        "paused": "it is paused in Hermes. This has it go on: ",
        "no_gateway": "no gateway of Hermes runs. This has one start by itself: ",
        "restart": "Hermes's gateway has not taken it over. This starts it anew: ",
+       "stays_open": "Hermes's gateway has not taken it over. This starts it anew, in a terminal "
+                     "that has to stay open: ",
        "other": "only a Hermes agent has one. This gives the job to yours: ",
        "no_account": "no account is signed in for your agent. This signs one in: ",
        "nobody": "no agent has this job. This gives it to your Hermes agent: "}
@@ -156,7 +159,7 @@ class Stands(Answered):
             self.memory(" reads this job's meetings for statements.")))
 
     def test_one_that_does_not_come_says_why_and_which_command_changes_that(self):
-        for name in ("none", "paused", "no_gateway", "restart", "other"):
+        for name in ("none", "paused", "no_gateway", "restart", "stays_open", "other"):
             with self.subTest(name):
                 does = AGENTS[name]["daily"]["does"]
                 self.assertEqual(self.says(name), (
@@ -370,7 +373,7 @@ class RecordOfToday(Ends):
         self.assertTrue(self.seen["top"], "it stands where the record is to stand")
 
     def test_what_hinders_the_pass_is_said_with_the_command(self):
-        for name in ("paused", "no_gateway", "restart", "no_account"):
+        for name in ("paused", "no_gateway", "restart", "stays_open", "no_account"):
             with self.subTest(name):
                 does = AGENTS[name]["daily"]["does"]
                 self.assertEqual(self.seen[name], [

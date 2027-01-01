@@ -133,7 +133,8 @@ def because(why: str) -> str:
     """The reason for which nothing begins, by its word in `RESTS`, as a part of a sentence."""
     from jobos import hermes        # which imports the records, and these import this module
 
-    return RESTS[why][1].format(restart=hermes.by_hand("default", "gateway restart"))
+    return RESTS[why][1].format(
+        restart=hermes.by_hand("default", "gateway restart") + hermes.in_its_terminal())
 
 
 UNASKED = ("no_agent", "gone", "no_tools", "other_job", "old_gateway")

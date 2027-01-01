@@ -42,6 +42,7 @@ for each of them as well (`pagefiles/computers.js`)."""
 AGAIN = (Button("Look again"), MENU)
 
 NO_PASS = "The agent has no daily pass."
+ANEW = "The agent's daily pass comes once Hermes's gateway was started anew."
 
 _NO_PASS = {
     agent_state.NONE: NO_PASS,
@@ -50,7 +51,7 @@ _NO_PASS = {
                             "runs.",
     agent_state.NO_ACCOUNT: "The agent's daily pass does not come, because no account is signed in "
                             "for the agent.",
-    agent_state.RESTART: "The agent's daily pass comes once Hermes's gateway was started anew.",
+    agent_state.RESTART: ANEW, agent_state.STAYS_OPEN: ANEW,
 }
 """Why the daily pass of an agent does not come (`jobos.server.agent_state`)."""
 

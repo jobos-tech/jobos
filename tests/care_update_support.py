@@ -92,6 +92,9 @@ class Computer(unittest.TestCase):
                           self.home / "Applications", self.tmp / "Applications")),
                       mock.patch.object(macos_build, "_system", lambda: self.system),
                       mock.patch.object(hermes, "program", lambda: self.hermes),
+                      # The system runs its gateway. What is said where it does not is in
+                      # `tests/test_gateway_restart_named.py`.
+                      mock.patch.object(hermes, "in_its_terminal", lambda: ""),
                       mock.patch.object(about, "version", lambda: self.installed),
                       mock.patch.object(update, "_now", lambda: self.now),
                       mock.patch.object(update, "program", self.program),

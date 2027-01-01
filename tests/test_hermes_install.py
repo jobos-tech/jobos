@@ -173,6 +173,9 @@ class Install(unittest.TestCase):
                 mock.patch.dict(os.environ, {"JOBOS_HOME": str(self.tmp / "jobos"),
                                              "FAKE_HERMES_ROOT": str(self.root)}),
                 mock.patch.object(hermes, "LAUNCHED", self.tmp / "launched.plist"),
+                # The system runs the gateway. What is said where it does not is in
+                # `tests/test_gateway_restart_named.py`.
+                mock.patch.object(hermes, "in_its_terminal", lambda: ""),
                 as_on("linux"),
                 mock.patch.object(hermes, "program", lambda: [sys.executable, str(fake)])):
             patch.start()

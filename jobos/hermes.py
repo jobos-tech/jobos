@@ -52,7 +52,7 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-from jobos import app_control, files, hermes_plugin, paths, programs, talk
+from jobos import app_control, autostart, files, hermes_plugin, paths, programs, talk
 from jobos.own_files import SCREENS, is_link, picture_dirs, pictures
 from jobos.server import run, running, which_job
 from jobos.server.store import Store, StoreError
@@ -266,16 +266,34 @@ def brings_gateway(system: str = sys.platform) -> str:
     return "gateway start" if there else "gateway install"
 
 
+UNITS = Path("/etc/systemd/system")
+"""Where the units of the whole computer are. Hermes can put its gateway's there as well."""
+
+
+def in_its_terminal(system: str = sys.platform) -> str:
+    """What is said behind `gateway restart` where Hermes has no service for its gateway. The
+    command does not come back then: it is the gateway from there on, and whoever closes its
+    terminal ends it. On Windows Hermes starts the gateway apart from the terminal in every case.
+    This is from the code of Hermes Agent 1.1.2. Nothing is said where there is a service."""
+    if system == "win32" or system == "darwin" and LAUNCHED.expanduser().is_file():
+        return ""
+    if system != "darwin" and any(
+            next(place.glob("hermes-gateway*.service"), None)
+            for place in (autostart._config_home() / "systemd" / "user", UNITS)):
+        return ""
+    return ", in a terminal that has to stay open"
+
+
 def gateway_restart(agent: dict) -> str:
     """The command after which a gateway has the plugin's files of this agent as they are now,
     as the end of a sentence. Hermes runs one gateway for all agents, as the default one. A
     restart in the name of another agent only connects that agent again, and the gateway keeps
     the plugin that it loaded. An agent can have a gateway of its own, which its name restarts."""
     command = f"`{by_hand('default', 'gateway restart')}`"
-    if agent["profile"] in (None, "default"):
-        return command
-    return (f"{command}, or, where this agent has a gateway of its own, after "
-            f"`{by_hand(agent['profile'], 'gateway restart')}`")
+    if agent["profile"] not in (None, "default"):
+        command += (", or, where this agent has a gateway of its own, after "
+                    f"`{by_hand(agent['profile'], 'gateway restart')}`")
+    return command + in_its_terminal()
 
 
 class HermesFailed(Exception):
@@ -726,10 +744,7 @@ def _out_of_hermes(hermes: Hermes, agent: dict) -> tuple[list[str], list[str], b
          f"under `plugins.disabled` in {settings_file}. "
          + ("A gateway that is running drops the JobOS tools at once, and a session that is "
             "started from now on has none. A gateway that still answers with them has none after "
-            f"{restarts}." + (" One that was started in a terminal runs from then on in the "
-                              "terminal in which that is typed."
-                              if any(_can_have_a_terminal(noted["pid"])
-                                     for noted in gateways.values()) else "") + stays
+            f"{restarts}{in_its_terminal()}.{stays}"
             if restarts else
             "A session or a gateway that is started from now on has none of the JobOS tools."),
          f"The JobOS plugin is still switched on in the Hermes agent at {home}, and its files "
@@ -839,16 +854,6 @@ def _ends_by_itself(noted: dict) -> bool:
     looks at the scheduled jobs too. It ends after a while, or with the session of the person, and
     nothing starts it again but another chat. The same holds where none is noted."""
     return not noted or "--idle-exit" in (noted.get("argv") or ())
-
-
-def _can_have_a_terminal(pid: int) -> bool:
-    """Whether a person can have started this process in a terminal. A service of the system has
-    none. Only Linux is asked, so it can be one elsewhere."""
-    try:
-        with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as source:
-            return source.read().rsplit(")", 1)[1].split()[4] != "0"
-    except (OSError, IndexError):
-        return True
 
 
 def _gateway(home: Path) -> dict:

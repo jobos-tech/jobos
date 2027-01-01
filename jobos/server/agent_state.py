@@ -18,6 +18,8 @@ command that changes it, empty where there is nothing to change or nothing is kn
                 the agent. Only the outcome of a run tells that, and only until something is changed
                 in the agent's settings or accounts
     restart     it is on, and the gateway that runs has not taken it over
+    stays_open  the same where the command that starts the gateway anew does not come back
+                (`hermes.in_its_terminal`)
     failed      it is on and a gateway runs it, and its last run failed. The next one comes all the
                 same. `failed` has when that was (`at`), why, in words that follow a "because" and
                 that are empty where nobody knows (`because`), and a sentence with the command that
@@ -41,8 +43,9 @@ HERMES, OTHER = "hermes", "other"
 """Which agent has the job: a Hermes agent, or another one, to which JobOS gave its tools and which
 does nothing by itself."""
 
-COMES, NONE, PAUSED, NO_GATEWAY, NO_ACCOUNT, RESTART, FAILED, UNKNOWN = (
-    "comes", "none", "paused", "no_gateway", "no_account", "restart", "failed", "unknown")
+COMES, NONE, PAUSED, NO_GATEWAY, NO_ACCOUNT, RESTART, STAYS_OPEN, FAILED, UNKNOWN = (
+    "comes", "none", "paused", "no_gateway", "no_account", "restart", "stays_open", "failed",
+    "unknown")
 
 _BUT = {
     NONE: "none is set. This sets one: ",
@@ -50,6 +53,8 @@ _BUT = {
     NO_GATEWAY: "no gateway of Hermes runs. This has one start by itself: ",
     NO_ACCOUNT: "no account is signed in for your agent. This signs one in: ",
     RESTART: "Hermes's gateway has not taken it over. This starts it anew: ",
+    STAYS_OPEN: "Hermes's gateway has not taken it over. This starts it anew, in a terminal that "
+                "has to stay open: ",
 }
 """Why no daily pass comes from a Hermes agent, with the command behind it. The page has the same
 words (`pagefiles/agent.js`)."""
@@ -111,7 +116,8 @@ def told(dirs: paths.Dirs, job: str) -> dict:
         if not off and not pass_.get("enabled", True):
             return _so(PAUSED, hermes.by_hand(profile, f"cron resume {pass_.get('id')}"))
         if off and comes[0] == COMES:
-            return _so(RESTART, hermes.by_hand("default", "gateway restart"))
+            return _so(STAYS_OPEN if hermes.in_its_terminal() else RESTART,
+                       hermes.by_hand("default", "gateway restart"))
         return on(pass_ or {})
 
     of_day = daily()

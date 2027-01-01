@@ -591,6 +591,8 @@ class Asking:
         from jobos import hermes
         says, command = SAYS.get(why, ("", None))
         agent = self._agent(job) if command else None
+        if why == "old_gateway":
+            says = says.replace("anew:", f"anew{hermes.in_its_terminal()}:")
         return {"says": says.replace("JOB", job) + more, "does": {
             None: "",
             INSTALL: self.install(job) if command else "",

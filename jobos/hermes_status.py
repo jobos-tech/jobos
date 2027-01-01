@@ -198,9 +198,9 @@ class Agent:
         job = next((job for job in following.jobs(self.home)
                     if job.get("name") == evening.NAME), None)
         if job is None:
-            restart = by_hand("default", "gateway restart")
+            restart = hermes.gateway_restart({"profile": None})
             return self.fails(f"The daily pass is set to {at}, and Hermes has no job for it. Its "
-                              f"gateway makes one when it starts: `{restart}`.")
+                              f"gateway makes one when it starts: {restart}.")
         if not job.get("enabled", True):
             resume = by_hand(self.profile, f"cron resume {job.get('id')}")
             return self.fails(f"The daily pass is set to {at} and does not run, because its job is "

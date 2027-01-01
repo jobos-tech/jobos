@@ -61,7 +61,7 @@ class Waiting(CutCase):
         self.hand()
         self.cut(self.begins(), "old_gateway")
         reason = autopilot.because("old_gateway")
-        self.assertIn(f"({hermes.by_hand('default', 'gateway restart')})", reason)
+        self.assertIn(f"({hermes.by_hand('default', 'gateway restart')}", reason)
         self.assertEqual(self.autopilot.told("acme")["rests"]["says"], reason)
         for line in self.autopilot.log("acme")[:2]:
             with self.subTest(what=line["what"]):

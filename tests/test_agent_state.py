@@ -18,6 +18,7 @@ from tests.looks_case import Served
 NEXT = datetime(2026, 3, 14, 18, 30, tzinfo=timezone.utc)
 
 GATEWAY = "hermes -p default gateway install"
+HALF = ", in a terminal that has to stay open"
 
 CONFIG = """\
 model:
@@ -65,6 +66,7 @@ class Case(unittest.TestCase):
         self.home = self.top / "hermes"
         (self.home / "cron").mkdir(parents=True)
         self.enterContext(mock.patch.object(hermes, "LAUNCHED", self.top / "launched.plist"))
+        self.enterContext(mock.patch.object(hermes, "in_its_terminal", lambda: ""))
         self.agents(self.agent())
 
     def agent(self, home="hermes", profile=None, job="acme"):
@@ -202,6 +204,13 @@ class DailyPass(Case):
         self.assertEqual(self.daily(), again)
         self.has(self.passes(enabled=False, state="paused", paused_reason=evening.PAUSED))
         self.assertEqual(self.daily(), again)
+        with mock.patch.object(hermes, "in_its_terminal", lambda: HALF):
+            self.assertEqual(self.daily(), again | {"stands": "stays_open"})
+
+    def test_what_is_said_of_a_terminal_that_has_to_stay_open_is_said_everywhere_alike(self):
+        says = agent_state._BUT
+        self.assertEqual(says[agent_state.STAYS_OPEN],
+                         says[agent_state.RESTART].replace("anew", f"anew{HALF}"))
 
 
 class Meetings(Case):

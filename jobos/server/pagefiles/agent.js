@@ -11,7 +11,9 @@ const BUT = {
   paused: "it is paused in Hermes. This has it go on: ",
   no_gateway: "no gateway of Hermes runs. This has one start by itself: ",
   no_account: "no account is signed in for your agent. This signs one in: ",
-  restart: "Hermes's gateway has not taken it over. This starts it anew: "
+  restart: "Hermes's gateway has not taken it over. This starts it anew: ",
+  stays_open: "Hermes's gateway has not taken it over. This starts it anew, in a terminal that " +
+    "has to stay open: "
 };
 
 /* What stands behind the sentence that no Hermes agent has the job, as its parts: the command

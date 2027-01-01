@@ -210,8 +210,6 @@ class Remove(Stock):
     GATEWAY = ("A gateway that is running drops the JobOS tools at once, and a session that is "
                "started from now on has none. A gateway that still answers with them has none "
                "after {}.")
-    TERMINAL = (" One that was started in a terminal runs from then on in the terminal in which "
-                "that is typed.")
     STAYS = (" JobOS ends no gateway, also none that it had started for the records, because a "
              "messenger can hang on it. Where you need it for nothing else, `hermes -p default "
              "gateway stop` ends it, and `hermes -p default gateway uninstall` ends its start at "
@@ -287,7 +285,6 @@ class Remove(Stock):
                     self.assertEqual((status, home), (0, self.named))
                     self.assertIn(self.GATEWAY.format(line) if runs else self.NO_GATEWAY, out)
                     self.assertEqual("gateway restart" in out, runs)
-                    self.assertEqual(self.TERMINAL in out, "in a terminal" in out)
         for at in (self.root, self.named):
             self.write(at, "gateway.pid", here)
         self.install("--profile", "acme-agent")
@@ -296,16 +293,14 @@ class Remove(Stock):
         self.install()
         self.assertIn(self.GATEWAY.format(default), self.remove()[1])
 
-    def test_where_the_gateway_goes_on_is_said_of_one_that_is_no_service(self):
+    def test_that_the_terminal_has_to_stay_open_is_said_where_there_is_no_service(self):
         """The command that restarts it does not come back then: it is the gateway from there on."""
-        line = self.GATEWAY.format("`hermes -p default gateway restart`")
-        for can, ends in ((True, self.TERMINAL), (False, "")):
-            with self.subTest(can), mock.patch.object(
-                    hermes, "_can_have_a_terminal", return_value=can) as asked:
-                self.install()
-                self.write(self.root, "gateway.pid", {"pid": os.getpid()})
-                self.assertIn(f"{line}{ends}{self.STAYS}\n", self.remove()[1])
-                asked.assert_called_with(os.getpid())
+        half = ", in a terminal that has to stay open"
+        line = self.GATEWAY.format(f"`hermes -p default gateway restart`{half}")
+        with mock.patch.object(hermes, "in_its_terminal", lambda: half):
+            self.install()
+            self.write(self.root, "gateway.pid", {"pid": os.getpid()})
+            self.assertIn(f"{line}{self.STAYS}\n", self.remove()[1])
 
     def test_one_that_stays_is_named_with_what_ends_it_and_its_start_at_login(self):
         """JobOS can have had it start at each login. It never does that in the name of one agent,
@@ -321,27 +316,6 @@ class Remove(Stock):
                 (at / "gateway.pid").unlink()
                 self.assertIn("gateway restart`", out)
                 self.assertEqual((self.STAYS in out, "login" in out), (stays, stays))
-
-    @unittest.skipUnless(sys.platform.startswith("linux"), "asks what only Linux tells")
-    def test_a_service_has_no_terminal(self):
-        import pty
-
-        waits = [sys.executable, "-c", "import sys; print('there', flush=True); sys.stdin.read()"]
-        service = subprocess.Popen(waits, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                   start_new_session=True)
-        self.addCleanup(service.communicate)
-        service.stdout.readline()
-        self.assertFalse(hermes._can_have_a_terminal(service.pid))
-        pid, end = pty.fork()
-        if not pid:
-            os.execv(waits[0], waits)
-        try:
-            os.read(end, 7)
-            self.assertTrue(hermes._can_have_a_terminal(pid))
-        finally:
-            os.close(end)       # which ends it
-            os.waitpid(pid, 0)
-        self.assertTrue(hermes._can_have_a_terminal(pid), "nobody can tell any more")
 
     def test_a_named_agent_is_the_only_one_that_is_touched(self):
         home, default = self.install("--profile", "acme-agent"), self.install()
