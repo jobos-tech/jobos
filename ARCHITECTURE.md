@@ -1527,13 +1527,15 @@ It compares what macOS goes by before and after the build, whatever kind of sign
 
 On Windows every start of the recorder tries Desktop Duplication first. A computer without a
 graphics chip, as many virtual machines are, has none: `ddagrab` ends there as soon as it is
-started. Where it ends by itself before its first picture, within ten seconds of the start of
-the first screen feeder of a run, that feeder gives up at once and the next one reads the screen
-through GDI. Only the first feeder of a run does so. A later one starts a `ddagrab` that ended
-again until the screen is back, so that another desktop in front, such as a prompt for an
-administrator's approval, does not move a run to GDI. Where no picture comes in time from two
-feeders in a row, the recorder changes the way as well. For several screens the first feeder of each
-way gives up at once too.
+started. Where it ends by itself before its first picture, within ten seconds of the start of the
+first screen feeder of a run, that feeder gives up at once and the next one reads the screen through
+GDI. Only the first feeder of a run does so. A later one starts a `ddagrab` that ended again until
+the screen is back, so that another desktop in front, such as a prompt for an administrator's
+approval, does not move a run to GDI. Where no picture comes in time from two feeders in a row, the
+recorder changes the way as well, but not to one in which a program could not begin in this run.
+Otherwise a busy computer without Desktop Duplication, on which GDI takes long for its first
+picture, went over to single pictures. Where neither way can begin, each is tried in turn. For
+several screens the first feeder of each way gives up at once too.
 
 Neither Windows nor X11 takes an application out of a picture. So the feeder holds the whole picture
 back there while something on the person's list can be seen, and writes a plain gray one, for all

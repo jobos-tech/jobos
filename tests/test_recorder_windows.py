@@ -340,8 +340,8 @@ class Recording(WithCapture):
         self.tick()
         self.assertEqual((self.video.command[-2:], self.audio.command[-1]),
                          (["ddagrab", "first"], "sound"))
-        for code, way in ((W.CANNOT_GRAB, "gdigrab"), (0, "gdigrab"),
-                          (W.NO_PICTURE, "gdigrab"), (W.NO_PICTURE, "ddagrab")):
+        for code, way in ((W.CANNOT_GRAB, "gdigrab"), (0, "gdigrab"), (W.NO_PICTURE, "gdigrab"),
+                          (W.CANNOT_GRAB, "ddagrab"), (0, "ddagrab")):
             self.video.feeder.code = code
             self.tick()
             self.assertEqual(self.video.command[-2:], ["15", way])
@@ -353,12 +353,30 @@ class Recording(WithCapture):
 
     def test_a_change_of_the_way_begins_the_count_of_feeders_without_a_picture_anew(self):
         self.tick()
-        self.video.feeder.code = W.CANNOT_GRAB
+        for way in ("ddagrab", "gdigrab", "gdigrab", "ddagrab", "ddagrab", "gdigrab"):
+            self.video.feeder.code = W.NO_PICTURE
+            self.assertEqual(self.tick()["grabber"], way)
+
+    def test_a_way_that_could_not_begin_is_not_taken_again_where_no_picture_comes(self):
+        """A slow laptop without Desktop Duplication, all of whose processors were taken, had a good
+        film of five minutes between two feeders that got no picture in time. The recorder went over
+        to Desktop Duplication then, and recorded single pictures only for more than two minutes."""
+        began = time.time()
+        for refused, other in (("ddagrab", "gdigrab"), ("gdigrab", "ddagrab")):
+            with self.subTest(refused=refused):
+                self.capture.grabber, self.capture.barred, self.capture.misses = refused, "", 0
+                for at, code in ((0, W.CANNOT_GRAB), (1366, W.NO_PICTURE), (1955, W.NO_PICTURE),
+                                 (1990, W.NO_PICTURE), (2025, W.NO_PICTURE)):
+                    with mock.patch.object(W.time, "time", return_value=began + at):
+                        self.tick()
+                        self.video.feeder.code = code
+                        self.assertEqual(self.tick()["grabber"], other, at)
+
+    def test_where_neither_way_can_begin_each_is_tried_in_turn(self):
         self.tick()
-        self.video.feeder.code = W.NO_PICTURE       # the first such feeder that reads through GDI
-        self.assertEqual(self.tick()["grabber"], "gdigrab")
-        self.video.feeder.code = W.NO_PICTURE       # and the second
-        self.assertEqual(self.tick()["grabber"], "ddagrab")
+        for way in ("gdigrab", "ddagrab", "gdigrab", "ddagrab"):
+            self.video.feeder.code = W.CANNOT_GRAB
+            self.assertEqual(self.tick()["grabber"], way)
 
     def test_two_feeders_without_a_picture_count_within_ten_minutes(self):
         """Two in the many weeks of a run would change the way of reading the screen for good."""

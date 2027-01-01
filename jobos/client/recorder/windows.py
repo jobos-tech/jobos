@@ -500,6 +500,7 @@ class Capture(shared.Capture):
         # How the main screen is read alone, and how several are.
         self.grabber = self.together = "ddagrab"
         self.fed = False            # whether a feeder of this run has read the main screen alone
+        self.barred = ""            # the way in which no program could begin to read it
         # Several screens that a feeder was started for, with the way they were read. Then those
         # that gave no picture together either way, and the moment at which they are tried again.
         self.tried: tuple[list[Monitor], str] = [], ""
@@ -719,13 +720,14 @@ class Capture(shared.Capture):
         """A writer ended by itself, and its feeder with `code`. Either ends so at a lock and at a
         pause (`shared.Ending`). The rest is about the video writer.
 
-        A feeder whose grabbing program could not begin makes the next one read the screen
-        the other way, and so do two in a row that got no picture (`TWICE_SECONDS`). Of the main
-        screen alone, only the first feeder of a run ends in the first of these ways. Several
-        screens are read the other way too, and where that fails the main one goes on alone. A
-        feeder of theirs also ends in that way later, once one of them has been out of reach for
-        a while. A feeder during whose time another desktop was in front (`another_desktop`) counts
-        for none of this, and the next one reads the same screens in the same way.
+        A feeder whose grabbing program could not begin makes the next one read the screen the other
+        way, and so do two in a row that got no picture (`TWICE_SECONDS`). Those two do not where no
+        program could begin in the other way (`barred`). Of the main screen alone, only the first
+        feeder of a run ends in the first of these ways. Several screens are read the other way too,
+        and where that fails the main one goes on alone. A feeder of theirs also ends in that way
+        later, once one of them has been out of reach for a while. A feeder during whose time
+        another desktop was in front (`another_desktop`) counts for none of this, and the next one
+        reads the same screens in the same way.
 
         An encoder of the graphics chip that failed within 20 seconds of its start three times in a
         row gives way to x264 for the rest of the run. One that hangs has failed, too, and is seen
@@ -758,7 +760,11 @@ class Capture(shared.Capture):
                     self.refused, self.again_at = self.given, time.time() + AGAIN_SECONDS
                     self.screens = self.given[:1]
                 else:
-                    self.grabber = "gdigrab" if self.grabber == "ddagrab" else "ddagrab"
+                    other = "gdigrab" if self.grabber == "ddagrab" else "ddagrab"
+                    if code == CANNOT_GRAB:
+                        self.barred = self.grabber
+                    if other != self.barred:
+                        self.grabber = other
             return
         self.misses = 0
         # Of the video writer: its encoder's process, and when the supervisor started it.
