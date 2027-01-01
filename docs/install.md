@@ -126,9 +126,10 @@ asks the installed `jobos` for its version and says what to run next. uv install
 packed archive of this repository's main branch,
 `https://github.com/jobos-tech/jobos/archive/refs/heads/main.tar.gz`, which it fetches itself:
 the computer needs no Git for it. Where uv is installed first, its installer also changes the `PATH`
-of terminals that are opened afterward. Nothing else is changed: no package manager is run, nothing
-is started, and nothing needs elevated rights. Each script begins with a comment that says what it
-does, to be read before it is piped into a shell.
+of terminals that are opened afterward. Nothing else is changed: no package manager is run but for
+a Windows with [Smart App Control](#smart-app-control), nothing is started, and nothing needs
+elevated rights. Each script begins with a comment that says what it does, to be read before it is
+piped into a shell.
 
 The scripts install JobOS on Python 3.13, which uv fetches where the computer lacks it: the
 packages of the speech recognizer that makes transcripts
@@ -191,6 +192,43 @@ setup` offers to run the line that installs what is missing of them:
   not done after 45 minutes. An ffmpeg from elsewhere with the same two encoders will do as well.
   JobOS itself has not been tried on such a Mac.
 
+### Smart App Control
+
+Windows 11 has a protection of this name. Windows Security says of it: "If Smart App Control spots a
+malicious or untrusted app it will block it to protect your device." It trusts a program that is
+signed, or that Microsoft's service knows. On a new Windows it is in evaluation at first, and
+Windows then switches it on or off by itself. Windows Security shows its state.
+
+JobOS works with it switched on. That was tried on a virtual machine with Windows 11 25H2, on which
+it was on before anything of JobOS was there: the install line, `jobos setup` with both recognizers,
+a recording in which a word was found again, and a restart. Windows refused nothing of it.
+
+Some things are different there:
+
+- **The Python.** Nobody has signed the Python that uv fetches. Where Smart App Control is on or in
+  evaluation, the script installs JobOS on the Python of python.org, which is signed. If the
+  computer has no Python 3.13 from there, `winget` installs it, for your account alone; 28.5 MB are
+  fetched. It stays when you remove JobOS, because other programs may use it.
+- **The command.** uv writes `jobos.exe` anew on each computer, so Windows refuses it. Where Smart
+  App Control is on, two small files do its work: `jobos.cmd` in PowerShell and in the command
+  prompt, and `jobos` in Git Bash. Who had JobOS before Windows switched Smart App Control on keeps
+  the program, and everything of JobOS that runs.
+- **A text that somebody else has written does not belong on a line with `jobos.cmd`.** Windows
+  gives that line to the command prompt before the file is opened. In a text with a quotation mark
+  and a `&` or `|` behind it, the command ends there, and the rest of the text is run as a command
+  of its own. Nothing in the file can prevent that. An agent hands such a text over by [the tools of
+  JobOS](agents.md#giving-another-agent-the-recordings), and from Git Bash it arrives whole.
+- **A word without a blank in which one of `&`, `|`, `<` and `>` stands** needs both kinds of
+  quotation marks in PowerShell, as in `jobos server search acme '"Q&A"'`. In the command prompt
+  `"Q&A"` is enough.
+- **ffmpeg and some libraries of the recognizers** are not signed, and run because Microsoft's
+  service knows them. Windows can refuse a new version of one for some hours. `jobos client check`
+  says so of ffmpeg.
+
+A Hermes Agent can meet the same. [A report of November
+2026](https://github.com/NousResearch/hermes-agent/issues/148950) says that Windows refused a part
+of the Python that Hermes had fetched with an update, and that its gateway stayed down.
+
 ## In a company's network
 
 Many companies let their computers out through a proxy alone, and some of these proxies open each
@@ -217,6 +255,7 @@ Some proxies let known addresses through and no others. In December 2026 these w
 | `jobos update` | `github.com`, `codeload.github.com`, `pypi.org`, `files.pythonhosted.org` |
 | The daily look | `api.github.com` |
 | ffmpeg, on a Windows without `winget` | `github.com`, `release-assets.githubusercontent.com` |
+| Python, on a Windows with [Smart App Control](#smart-app-control) | `www.python.org`, and those of `winget` |
 | The words | `pypi.org`, `files.pythonhosted.org`, and for calls `huggingface.co`, `cas-server.xethub.hf.co`, `us.aws.cdn.hf.co` |
 
 A company can have rules on recording and on installing programs. Ask for them before the first
@@ -248,7 +287,9 @@ Hermes agent that JobOS was installed for, with the pictures of your screen that
 at, and with what Hermes had saved of the answers of the runs that wrote by themselves. The entries
 that `jobos connect` made leave the settings of the AI agents. The logs and the working files go,
 and so does an ffmpeg that JobOS has fetched itself. At last uv removes the tool. On Windows that is
-left to you, with the line to run, because Windows removes no program that is running.
+left to you, with the line to run, because Windows removes no program that is running. Where
+`jobos.cmd` does the work of the program ([Smart App Control](#smart-app-control)), the same line
+removes it as well.
 
 The command ends with what was removed, what was kept and where, and what it could not remove, with
 the line that removes it by hand where there is one. Where something could not be removed, put that

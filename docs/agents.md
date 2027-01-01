@@ -1243,6 +1243,13 @@ Start a new session of Claude Code. `/mcp` in it shows whether JobOS is connecte
 `jobos connect` alone shows which of these agents are on this computer and which jobs are entered in
 them. `jobos connect acme` lets you choose the agent in a terminal.
 
+On a Windows with [Smart App Control](install.md#smart-app-control) on, an agent hands JobOS a text
+from a chat, a call or a page by these tools. Where it has to use a command for that, it runs the
+Python that `jobos mcp acme` prints, by its whole path and with `-P -m jobos` before the words of the
+command. Windows PowerShell can take quotation marks out of the text there, and runs nothing of it.
+It puts no such text on a line with `jobos` in PowerShell or in the command prompt: the command is a
+`.cmd` file there, and the rest of a text with a quotation mark and a `&` in it is run as a command.
+
 | Agent | In the command | The file with the entry | The entry counts |
 |---|---|---|---|
 | Claude Code | `claude-code` | `~/.claude.json` | in a new session |

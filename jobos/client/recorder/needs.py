@@ -37,7 +37,7 @@ import sys
 from dataclasses import dataclass, replace
 from typing import Iterable, NamedTuple
 
-from jobos import autostart, paths, programs
+from jobos import app_control, autostart, paths, programs
 from jobos.client.recorder import modules
 
 
@@ -130,7 +130,10 @@ def check(cfg: dict, system: str = sys.platform) -> list[Need]:
     if system == "darwin":
         return needs + _macos(cfg, ffmpeg)
     if system == "win32":
-        return needs + _windows(ffmpeg)
+        try:
+            return needs + _windows(ffmpeg)
+        except OSError as error:
+            return [Need("ffmpeg", False, _refusal(ffmpeg, error))]
     return needs + [Need(f"a capture module for {system}", False,
                          "JobOS records on Linux, macOS and Windows")]
 
@@ -415,8 +418,22 @@ _NOT_AT_LOGIN = "this terminal finds {}, and a program that starts at login does
 """What is said first of a program that this terminal finds and the recorder would not."""
 
 
+REFUSED = 4551
+"""ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION: Smart App Control, or a policy of the company that the
+computer belongs to, does not let Windows run a file."""
+
+
+def _refusal(ffmpeg: str, error: OSError) -> str:
+    """What is said of an ffmpeg that Windows does not run with this `error`."""
+    smart = (" Smart App Control does that with a file that it does not know yet, as with a new "
+             "version for some hours.") if app_control.state() == app_control.ON else ""
+    return (f"Windows does not run {ffmpeg}: {error.strerror}.{smart} Once it does, start the "
+            "recorder again with `jobos client autostart on`")
+
+
 def listed(ffmpeg: str | None, what: str) -> set[str]:
-    """The names in one of ffmpeg's lists: `encoders`, `devices` or `filters`.
+    """The names in one of ffmpeg's lists: `encoders`, `devices` or `filters`. Raises the `OSError`
+    with the number `REFUSED`, and no other.
 
     Every line of such a list is a column of flags and then the name.
     """
@@ -426,7 +443,9 @@ def listed(ffmpeg: str | None, what: str) -> set[str]:
         shown = subprocess.run([ffmpeg, "-hide_banner", f"-{what}"], stdin=subprocess.DEVNULL,
                                capture_output=True, encoding="utf-8", errors="replace",
                                timeout=30).stdout
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError) as error:
+        if getattr(error, "winerror", None) == REFUSED:
+            raise
         return set()
     return {fields[1] for line in shown.splitlines() if len(fields := line.split()) >= 2}
 

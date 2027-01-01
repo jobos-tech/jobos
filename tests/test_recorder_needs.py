@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 import tests
-from jobos import programs
+from jobos import app_control, programs
 from jobos.client.recorder import (front_x11, gnome_extension, linux, macos, macos_build,
                                    modules, needs)
 
@@ -438,6 +438,23 @@ class OnWindows(Computer):
         self.assertEqual(self.missing("win32"), [])
         self.assertTrue({"ffmpeg's ddagrab", "ffmpeg's gdigrab", "ffmpeg's libx264",
                          "ffmpeg's libopus"} <= set(found))
+
+    def test_one_that_windows_does_not_run_is_said_to_be_refused_and_not_to_lack_anything(self):
+        """The file is there, and none of its lists can be read. Whoever read that it lacks what the
+        recorder needs would look for another ffmpeg."""
+        refused = OSError(22, "An Application Control policy has blocked this file")
+        refused.winerror = 4551
+        for state, more in ((app_control.ON, " Smart App Control does that with a file that it does "
+                                             "not know yet, as with a new version for some hours."),
+                            (0, "")):
+            with self.subTest(state), mock.patch.object(app_control, "state", lambda: state), \
+                    mock.patch.object(needs.subprocess, "run", side_effect=refused):
+                found = needs.check(self.cfg, "win32")
+            self.assertEqual(found, [needs.Need("ffmpeg", False, (
+                "Windows does not run /usr/bin/ffmpeg: An Application Control policy has blocked "
+                f"this file.{more} Once it does, start the recorder again with `jobos client "
+                "autostart on`"))])
+            self.assertIn(" does not start ", needs.verdict(self.cfg, found)[0])
 
     def test_one_that_the_settings_name_and_that_is_not_there_names_winget_and_the_new_terminal(
             self):
