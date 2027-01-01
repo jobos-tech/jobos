@@ -754,7 +754,7 @@ def _woven(pieces: Sequence[Any], found: Sequence[Any], then: Any) -> list[Any]:
                 part.append(_part(piece, left))
     woven, last = [*front, *found, *behind], 0.0
     for part in woven:
-        if part.parted and last < part.end <= part.start:
+        if part.parted and part.end <= part.start:
             # The model gives some words no length, and what lies over no sound is left out of a
             # transcript (`transcribe.audible`). So this part takes the time of its first word. It
             # does not begin before the last word in front of it, as the turns of a transcript stand
@@ -763,6 +763,20 @@ def _woven(pieces: Sequence[Any], found: Sequence[Any], then: Any) -> list[Any]:
             part.start = max(last, part.end - _needs(first))
             part.words[0] = SimpleNamespace(start=part.start, end=first.end, word=_text(first))
         last = part.words[-1].start
+    return woven
+
+
+def _held(woven: Sequence[Any], before: Sequence[Any],
+          stretches: Sequence[Stretch]) -> Sequence[Any]:
+    """What was woven from the pieces `before`, where a transcript can take it. It goes through the
+    check of every engine's pieces (`pieces`), which later would cost all that the engine heard. The
+    pieces have to begin in their order, as the turns of a transcript do, and to hold no fewer words
+    than before. Raises `EngineError` where one of these is not so."""
+    begins = [part["start"] for part in pieces(
+        [part for piece in woven for part in _timed(piece, stretches)], "A further hearing")]
+    fewer = sum(len(_words(one)) for one in woven) < sum(len(_words(one)) for one in before)
+    if begins != sorted(begins) or fewer:
+        raise EngineError("What was heard again does not fit what was heard first.")
     return woven
 
 
@@ -1007,7 +1021,8 @@ class FasterWhisper:
             try:
                 for place in (_missed(samples, stretches, pieces, self.AT_ONCE)
                               if how.get("word_timestamps") else ()):
-                    pieces = self._again(model, sound, place, pieces, heard.language, told)
+                    woven = self._again(model, sound, place, pieces, heard.language, told)
+                    pieces = _held(woven, pieces, stretches)
             except Exception as error:
                 log.warning("the model could not hear again what it may have left out (%s), so its "
                             "words stand as it wrote them first", type(error).__name__)

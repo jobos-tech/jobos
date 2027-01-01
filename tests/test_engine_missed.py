@@ -235,7 +235,12 @@ class Missed(unittest.TestCase):
                 (self.voices, [first, [lacks]], before, "AttributeError"),
                 ([(10, 80)], [two, *found, [error]],
                  [QUESTION, SAID, between.text.strip(), "And", "Until then it stays as it is."],
-                 "RuntimeError")):
+                 "RuntimeError"),
+                ([(10, 80)], [two, *found, *twice(
+                    evenly(3, 5, "And I will send it"), evenly(0.6, 3, "on Friday."),
+                    follows=evenly(6, 12, "Until then it stays as it is."))],
+                 [QUESTION, SAID, between.text.strip(), "And", "Until then it stays as it is."],
+                 "EngineError")):
             with self.subTest(kind=kind, hears=len(hears)):
                 self.voices = voices
                 with self.assertLogs("jobos.server.engines", "WARNING") as logged:
@@ -243,6 +248,27 @@ class Missed(unittest.TestCase):
                 self.assertEqual([record.getMessage() for record in logged.records], [
                     f"the model could not hear again what it may have left out ({kind}), so its "
                     "words stand as it wrote them first"])
+
+    def test_what_came_out_is_held_against_what_a_transcript_needs(self):
+        """A piece that ends before it begins has the server refuse all that the engine heard, and
+        the turns of a transcript stand in the order of their beginning. A sentence that comes back
+        makes the words more. Where one of these does not hold, the words stay as they were."""
+        first = [ASKED, piece((24, 29.6, "I")), LAST]
+        before, woven = self.said(first), engines._woven
+        whole = evenly(0.6, 5.5, SAID)
+        for why, hears, weave in (
+                ("the second half stands in front of the first",
+                 twice(evenly(3, 5.5, "I will send it"), evenly(0.6, 3, "on Thursday.")), woven),
+                ("a piece ends before it begins",
+                 twice(evenly(0.6, 5, "I will send it on"), piece((5.2, 5.1, "Thursday."))), woven),
+                ("what follows is lost", twice(whole), lambda _, found, then: found)):
+            with self.subTest(why), mock.patch.object(engines, "_woven", weave):
+                with self.assertLogs("jobos.server.engines", "WARNING") as logged:
+                    self.assertEqual(self.said(first, *hears), before)
+                self.assertEqual([record.getMessage() for record in logged.records], [
+                    "the model could not hear again what it may have left out (EngineError), so "
+                    "its words stand as it wrote them first"])
+        self.assertIn(SAID, self.texts(first, *twice(whole)))
 
     # What counts of what the model writes there
 
@@ -475,19 +501,11 @@ class Missed(unittest.TestCase):
             self.said([evenly(21, 24, "When does it have to be there?"),
                        piece((24, 24, long), (24, 29.6, "I"), (29.6, 29.6, long)),
                        evenly(29.6, 31.6, rest, window=29.6), LAST],
-                      *twice(evenly(0.7, 5.5, SAID), piece((5.5, 5.9, long)),
-                             evenly(5.9, 7.9, rest))),
-            [(31, 34, "When does it have to be there?"), (33.57, 34, long), (34.7, 39.5, SAID),
-             (38.7, 39.6, long), (39.6, 41.6, rest), (43, 50, LATER)])
-
-    def test_such_a_word_stays_as_it_is_where_the_times_are_out_of_order(self):
-        """It would end before it begins, and an engine that gives such a piece is refused with all
-        that it heard."""
-        self.assertEqual(
-            self.said([ASKED, piece((24.2, 24.5, "Well.")), piece((24, 24, "So"), (24, 29.6, "I")),
-                       LAST], *twice(evenly(0.6, 5.5, SAID))),
-            [(31, 34, QUESTION), (34.2, 34.5, "Well."), (34, 34, "So"), (34.6, 39.5, SAID),
-             (43, 50, LATER)])
+                      *twice(evenly(0.7, 4.7, "I will send it on"), piece((4.7, 5.5, "Thursday.")),
+                             piece((5.5, 5.9, long)), evenly(5.9, 7.9, rest))),
+            [(31, 34, "When does it have to be there?"), (33.57, 34, long),
+             (34.7, 38.7, "I will send it on"), (38.7, 39.5, "Thursday."), (38.7, 39.6, long),
+             (39.6, 41.6, rest), (43, 50, LATER)])
 
     def test_what_follows_does_not_come_to_stand_before_the_end_of_the_sentence(self):
         """The model can time a word up to a second earlier the first time than the second time.
