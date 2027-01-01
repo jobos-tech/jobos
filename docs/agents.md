@@ -1304,8 +1304,8 @@ those that write something among them, put this into `~/.claude/settings.json`, 
 {"permissions": {"allow": ["mcp__jobos-acme"]}}
 ```
 
-`claude -p` asks nothing and uses no tool that is not allowed there or named behind
-`--allowedTools`.
+`claude -p` asks nothing, and uses a tool only where you have allowed it, as with `--allowedTools
+mcp__jobos-acme`.
 
 On a Windows with [Smart App Control](install.md#smart-app-control) on, an agent hands JobOS a text
 from a chat, a call or a page by these tools. Where it has to use a command for that, it runs the
