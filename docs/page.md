@@ -357,9 +357,11 @@ Press Enter, and your own agent answers from what was recorded, with JobOS's too
 ([Asking on the server's page](agents.md#asking-on-the-servers-page)). The question stands under the
 field, the newest one first, with what the agent has read so far and the button Stop, and then the
 answer. One question is answered at a time, for five minutes at the most. The agent knows the
-questions before it, so you can ask on. Before the first one some stand there to press. In a chat of
-its own Hermes puts a file or a page into a question that names it, as `@file:notes.txt` does. From
-here it puts in neither, because what you paste can be the words of somebody else.
+questions before it, so you can ask on. Where its model or its account gave no answer, the next
+question can begin a new chat, in which it does not know the earlier ones. Before the first one some
+stand there to press. In a chat of its own Hermes puts a file or a page into a question that names
+it, as `@file:notes.txt` does. From here it puts in neither, because what you paste can be the words
+of somebody else.
 
 Of an answer the page shows paragraphs, lists, bold words and code. Everything else stands there as
 text, also an address, which leads nowhere. One thing becomes a link: words that the agent has given
@@ -552,8 +554,8 @@ account that you logged in with.
 26.04, in Safari on macOS 27 and in Microsoft Edge on Windows 11. A day with its bars, the screen at
 a moment that was clicked, the recording played from there, the view Work, and Search for a word
 that had stood on the screen were used on each of them. A meeting with its transcript beside the
-player was used on Debian, on macOS 27.2 and on Windows. Ask was used on Debian and on Windows. The
-record of a meeting was read on both, and that of a day on Debian.
+player was used on Debian, on macOS 27.2 and on Windows. Ask was used on Debian, on macOS 27.3.1 and
+on Windows. The record of a meeting was read on Debian and on Windows, and that of a day on Debian.
 
 **Without a window,** in Chrome and in Firefox on Debian 13 and with records that were made for the
 test: a stretch that was dragged, typed, trimmed and watched to its end, a file of a stretch, the

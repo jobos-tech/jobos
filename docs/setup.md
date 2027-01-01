@@ -120,16 +120,16 @@ setup says what will appear and has the system asked, as `jobos client allow` do
 Wayland desktop covers the terminal, so the setup waits for Enter before it has the desktop open it.
 GNOME's says "An app wants to share your screen" and does not name JobOS, which that app is. With
 one screen that is chosen in it already, and Share is all it takes. With several, and with that
-extension, choose each one that is to be recorded. After Cancel nothing is recorded until `jobos
-client allow` has brought the dialog up again. [KDE Plasma](#kde-plasma) has a dialog of its own,
-and the setup describes that one there. macOS is asked about the helper application, which it
-calls JobOS. The setup waits for your answers there, for five minutes at most, and goes on as soon
-as the screen is allowed. macOS does not tell JobOS when you choose Deny for the screen: Ctrl-C ends
-the waiting then, and not the setup. After a Deny nothing is recorded, and macOS does not show that
-question again. Run `jobos setup` once more: it says so, and opens the list in System Settings in
-which you turn JobOS on. It asks for nothing that macOS has an answer to already, and where you
-refused the microphone, it says where that is turned on. Where you start the recorder yourself
-there, the setup names the line that has macOS ask about your terminal instead.
+extension, choose each one that is to be recorded. After Cancel nothing is recorded until the next
+`jobos setup`, or `jobos client allow`, has brought the dialog up again. [KDE Plasma](#kde-plasma)
+has a dialog of its own, and the setup describes that one there. macOS is asked about the helper
+application, which it calls JobOS. The setup waits for your answers there, for five minutes at most,
+and goes on as soon as the screen is allowed. macOS does not tell JobOS when you choose Deny for the
+screen: Ctrl-C ends the waiting then, and not the setup. After a Deny nothing is recorded, and macOS
+does not show that question again. Run `jobos setup` once more: it says so, and opens the list in
+System Settings in which you turn JobOS on. It asks for nothing that macOS has an answer to already,
+and where you refused the microphone, it says where that is turned on. Where you start the recorder
+yourself there, the setup names the line that has macOS ask about your terminal instead.
 
 Then the setup says what the recorder is doing, as `jobos client status` does. On a Mac with Chrome,
 Edge or Brave a question follows once it records: whether the private windows of these browsers stay
@@ -189,8 +189,8 @@ setup names the command that changes your answer.
 
 What you leave out, and what fails, is named with its command, and the setup goes on. This computer
 records by then, and nothing of this ends that. Where the server is another computer, none of it is
-asked, because the agent belongs beside the server. The install was tried on Debian 13 with Xfce and
-on Windows 11, and not yet on macOS.
+asked, because the agent belongs beside the server. The install of Hermes was tried on Debian 13
+with Xfce, on Windows 11 and on macOS 27.3.1, where it took seven minutes.
 
 At its end the setup sums up whether this computer records now, and why where it does not, what
 starts at login, and the commands you may need afterward, among them `jobos server timeline` and
@@ -219,7 +219,7 @@ recorder did not start. The next one has your system asked again, and once JobOS
 what a first setup asks then: on a Mac whether the private windows of some browsers stay out of the
 recording and whether to open the page for the banners of your other programs, and where the server
 is this computer, whether you want to look at your screen as it was recorded. What you have answered
-once it does not ask again.
+of this it does not ask again.
 
 On such a computer the setup also names what is missing, each with the command that brings it. It
 asks about two things: on a Windows without `winget`, whether to fetch an ffmpeg that is missing,
