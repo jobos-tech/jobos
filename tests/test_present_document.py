@@ -59,7 +59,9 @@ class TheGuides(Case):
                         "the recorded computer",
                   "which takes up to half a minute",
                   "While nothing is recorded, as during a pause, nothing is waited for",
-                  "up to this moment for the last 15 minutes or less")
+                  "up to this moment for the last 15 minutes or less",
+                  f"ask `jobos_activity` for the last {tools.LATELY // 60} minutes before it says "
+                  "that there is nothing")
         self.assertIn("The third sends the agent to the tools anew", read("docs/agents.md"))
         for schema in (schemas.ACTIVITY, schemas.SCREEN):
             self.assertIn("half a minute", schema["description"])

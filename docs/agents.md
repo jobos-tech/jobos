@@ -108,6 +108,16 @@ page](page.md#signing-a-browser-in), the address in it has a sign-in for you alo
 browser is signed in, for two minutes at the most, JobOS's tools give nothing of the screen from
 that moment on. They wait for up to ten seconds, and then have the agent tell you so.
 
+As a rule your agent finds what you wrote a minute ago, some 12 to 15 seconds after your question,
+also where that does not say that it was just now. `jobos_search` itself waits for nothing, because
+what was said in a call is seldom on a screen and each answer about a call would take longer. Where
+it finds nothing, its answer has the agent ask `jobos_activity` for the last 15 minutes before it
+says that there is nothing. A model can leave that out. Two of them were each asked for six notes
+that had been typed and closed a minute before. Sonnet 5.6 found five, after 11 to 14 seconds, and
+Haiku 5.5 four, after 14 to 17. Of the other three they said that they had found nothing. Where you
+say that it was just now, the agent asks for the last minutes at once: Sonnet was right five times
+out of five, after 10 seconds.
+
 `jobos_said` finds words in the transcripts of the meetings, and its `note` says how many of the
 meetings have none, and of how many some words are still to come. A meeting that may still be going
 on is searched as far as its words are there, and the note says up to when. An answer seldom has the

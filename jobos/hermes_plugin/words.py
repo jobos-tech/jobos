@@ -93,6 +93,13 @@ SEEN_ELSEWHERE = "What stood on the screens is not searched here: jobos_search f
 small model asked `jobos_said` and `jobos_recall` twice each for a number that the person had typed
 that morning, and had them say that it was not known."""
 
+ASK_FOR_THEM = ("Before you say that there is nothing, ask jobos_activity with `minutes` 15: it waits "
+                "for them.")
+"""What is told beside the words of the last minutes, which are still to come, where a search for
+words on the screens found nothing. A question can be about what the person wrote a minute ago and
+not say so. Models that were told alone that these words are still to come mostly said that there
+was nothing."""
+
 THE_REST = ("The `lines` of a place are only those with the words. For what else stood there give "
             "its `from` and `to` to jobos_activity.")
 """What is told beside the places that a search for words on the screens found. A large model took
@@ -525,7 +532,7 @@ def _note(reading: dict, names: dict[str, str], end: float | None, now: float, c
     if ((end is None or now - end < tools.LATELY) and not sentence and not lately
             and not all(one["skipped"] for one in computers)):
         said.append("The words of the last minutes come once their recording has arrived and is "
-                    "read.")
+                    "read." + (f" {ASK_FOR_THEM}" if found is False else ""))
     if found:
         said.append(NEXT_TO_THEM if around else THE_REST)
     return _fitting(said) or None

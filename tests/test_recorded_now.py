@@ -8,7 +8,7 @@ import unittest
 from jobos.hermes_plugin.words import SAID_ELSEWHERE
 from jobos.server import text_search, timeline
 from tests.test_hermes_plugin_words import BesideTheServer
-from tests.test_hermes_plugin_words_note import LAST
+from tests.test_hermes_plugin_words_note import ASK, LAST
 from tests.test_picture_to_come import report
 from tests.test_server_timeline import TimelineCase
 from tests.test_text_cli import CommandCase
@@ -288,7 +288,7 @@ class TheAgent(BesideTheServer):
                 self.assertEqual(answer["note"], first + LAST)
                 self.assertTrue(answer["text"].endswith(row), answer["text"])
                 found = self.tool("jobos_search", words="zebra", **{"from": moment(T0 + 7000)})
-                self.assertEqual(found["note"], f"{SAID_ELSEWHERE}\n{first}{LAST}")
+                self.assertEqual(found["note"], f"{SAID_ELSEWHERE}\n{first}{LAST} {ASK}")
 
 
 if __name__ == "__main__":

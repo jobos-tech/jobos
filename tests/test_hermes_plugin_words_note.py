@@ -20,6 +20,8 @@ NOW = END + HOUR
 OFF = "Text recognition is turned off: `screen_text.engine` is `off` in the server's settings."
 WHY = "The words of new recordings are not read. Tell the person why: "
 LAST = "The words of the last minutes come once their recording has arrived and is read."
+ASK = ("Before you say that there is nothing, ask jobos_activity with `minutes` 15: it waits for "
+       "them.")
 NAMES = {"c_1": "laptop", "c_2": "tower"}
 
 KINDS = {"unread": "The words of these times{} are not read: ",
@@ -140,6 +142,16 @@ class Remarks(unittest.TestCase):
         self.assertEqual(note(value, end=NOW - 899), LAST)
         self.assertEqual(note(value, end=None), LAST, "what has no end goes on up to now")
 
+    def test_a_search_that_found_nothing_has_the_agent_ask_the_tool_that_waits_for_them(self):
+        """A question can be about what the person wrote a minute ago and not say so."""
+        self.assertIn(f"`minutes` {tools.LATELY // 60}:", ASK, "for more that tool does not wait")
+        value = reading(computer())
+        self.assertTrue(note(value, end=None, found=False).endswith(f"\n{LAST} {ASK}"))
+        for more in ({"found": True}, {"found": None}, {"found": False, "end": NOW - 900},
+                     {"found": False, "lately": ["The screen is read up to now."]}):
+            with self.subTest(more=more):
+                self.assertNotIn(ASK, note(value, **{"end": None} | more))
+
     def test_they_do_not_come_where_new_recordings_are_not_read(self):
         """The sentence would have a person wait for what does not come."""
         for value in (reading(computer(), sentence=OFF), reading(computer(skipped=True)),
@@ -174,7 +186,7 @@ class Remarks(unittest.TestCase):
         self.assertEqual(note(reading(times()), end=None, deleted=True, found=False).split("\n"), [
             words.SAID_ELSEWHERE,
             *(begins.format("") + span(0, 60) + "." for begins in KINDS.values()),
-            f"The screen is read from {span(0, HOUR)}.", LAST])
+            f"The screen is read from {span(0, HOUR)}.", f"{LAST} {ASK}"])
         self.assertEqual(note(reading(times(skipped=True, recorded=[]), sentence=OFF), end=None,
                               deleted=True, found=False).split("\n"), [
             words.SAID_ELSEWHERE,
