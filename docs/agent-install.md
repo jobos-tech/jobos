@@ -55,6 +55,7 @@ The guide says more under [What is recorded, and where it goes](privacy.md). Add
 below makes this computer its own server, so the recordings stay on it until the person deletes
 them, and that JobOS starts at every login. The missing encryption matters for a server elsewhere.
 On GNOME with Wayland add that password managers are recorded until the person's next login.
+On a Mac add that it shows [no notifications](setup.md#notifications-on-a-mac) while JobOS records.
 
 Then ask, and wait for the answers. Ask the first by itself, with no answer marked as recommended:
 
@@ -114,9 +115,9 @@ share the screen, without naming JobOS. Tell them to press Share and nothing els
 is chosen already, and a click on it undoes that. Of several they choose those to record. macOS asks
 [for the microphone and for the screen](../helpers/macos/README.md#permissions). The command waits
 for the answer: let it run for ten minutes. After a no, or no answer, run `jobos client allow` once
-the person wants it. That asks again, and on a Mac after a Deny it opens the list in which they turn
-JobOS on. On macOS it does not wait without a terminal, and says what to answer. Then macOS asks for
-notifications at the top right: the mouse on it, Options, then Allow.
+the person wants it. That asks again, or on a Mac after a Deny opens the list in which they turn
+JobOS on. There it does not wait without a terminal, and says what to answer. After a minute or two
+of recording macOS asks for notifications, top right: the mouse on it, Options, then Allow.
 
 If they want the words read, run `jobos words install` next, for one of the two with `screens` or
 `calls` behind it. If it names a line with `winget`, the person runs it, because Windows asks for
@@ -151,9 +152,8 @@ Tell the person this, and that they type it in a terminal and how they open one.
 - `jobos update` brings JobOS up to date. JobOS can ask GitHub once a day whether there is a newer
   one. The setup has left that off: run `jobos update --look on` if the person agrees to it.
 - No agent uses the recordings yet: `--yes` gives them to none and installs none. What an agent
-  reads goes to the provider of its model. If the person asks for one, the guide says how for
-  [Hermes](agents.md#giving-a-hermes-agent-the-recordings) and for
-  [others](agents.md#giving-another-agent-the-recordings). The sign-in at the provider is theirs.
+  reads goes to the provider of its model. If the person asks for one, [the guide](agents.md) says
+  how for Hermes and for others. The sign-in at the provider is theirs.
 - Hermes can also write the record of each meeting and of each day by itself. For each its model
   reads the whole transcript, which counts toward the person's plan or key, and Hermes has to run in
   the background. Tell them so and ask. After a yes run `jobos hermes install acme --records on
