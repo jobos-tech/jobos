@@ -292,7 +292,11 @@ class OnAnotherSystem(AfterIt):
 
     def test_a_server_that_has_ended_is_named_and_ends_the_wait(self):
         self.does_not_start()
-        self.served = False
+
+        def ends():
+            self.served = False
+
+        self.clock.after(310, ends)     # the second setup begins after 300 and finds it there
         said = self.again(None, arrives=False)
         self.assertInOrder(said, [FIRST, f"The JobOS server does not answer at {self.url} any more",
                                   "`jobos server autostart on` starts it again"])

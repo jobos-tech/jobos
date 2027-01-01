@@ -207,12 +207,13 @@ screen at a time that the first recording has.
 
 A computer that is paired already stays paired as it is. Where its recorder does not run, the setup
 says so and takes the steps that start one: what the recorder needs, the question whether to start
-it now and at every login, and the wait until it records. It then ends with status 0 where the
-recorder runs, and with 1 where it does not. Where the recorder runs and you have switched its start
-at login off in the system's settings, the setup says that the next login does not start it, and
-asks. With `--yes`, or where nobody can answer, it stays off, and the setup names the command that
-switches it on. With `--join`, and with `--job` and the name of another job, nothing is started, and
-the setup says that `jobos client leave` ends that pairing first.
+it now and at every login, and the wait until it records. Where the recordings are kept on this
+computer and its server does not answer, the setup starts that one first, in the same way. It then
+ends with status 0 where both run, and with 1 where one does not. Where the recorder runs and you
+have switched its start at login off in the system's settings, the setup says that the next login
+does not start it, and asks. With `--yes`, or where nobody can answer, it stays off, and the setup
+names the command that switches it on. With `--join`, and with `--job` and the name of another job,
+nothing is started, and the setup says that `jobos client leave` ends that pairing first.
 
 Your first setup may have recorded nothing, because you said no to your system's question or the
 recorder did not start. The next one has your system asked again, and once JobOS records it asks

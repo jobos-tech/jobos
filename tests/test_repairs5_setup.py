@@ -237,6 +237,49 @@ class AComputerThatIsPairedAlready(stand_ins.Computer):
                 self.assertEqual((code, err), (0, ""))
                 self.assertEqual(out.splitlines()[-1], self.AS_BEFORE)
 
+    # The server of this computer has stopped, or was started by hand and is gone since a restart.
+    # What the recorder makes then stays on the computer, and its icon says that it records.
+
+    GONE = ("The JobOS server of this computer does not answer. What is recorded waits until it "
+            "does.")
+
+    def the_server_stops(self):
+        self.served = False
+        self.starts.roles.clear()
+
+    def comes_back(self):
+        self.served = True
+
+    def test_its_own_server_that_does_not_answer_is_started_as_in_a_first_run(self):
+        for state, options, answers in (("running", {"yes": True}, []),
+                                        ("stopped", {"terminal": False}, []),
+                                        ("running", {}, ["Yes"]), ("stopped", {}, ["Yes", "Yes"])):
+            with self.subTest(recorder=state, options=options), \
+                    mock.patch.object(self, "serve", self.comes_back):
+                self.the_server_stops()
+                self.recorder(state=state)
+                code, out, err = self.first_run(answers, **options)
+                self.assertEqual((code, err), (0, ""))
+                self.assertInOrder(out, [self.GONE, "The server is started and starts at every "
+                                                    "login, says the stand-in."])
+                self.assertEqual(self.starts.roles,
+                                 ["server", *(["client"] if state == "stopped" else [])])
+
+    def test_a_server_that_does_not_come_back_is_no_success(self):
+        self.the_server_stops()
+        self.starts.forgets.add("server")
+        code, out, err = self.first_run(yes=True)
+        self.assertEqual((code, self.starts.roles), (1, ["server"]))
+        self.assertIn("the server was started and does not answer", err)
+        self.assertNotIn("There is nothing", out)
+
+    def test_who_wants_to_leave_is_not_asked_about_the_server_either(self):
+        self.the_server_stops()
+        code, out, err = self.first_run(join="http://192.0.2.10:8760 AAAA-AAAA-AAAA")
+        self.assertEqual((code, err, out.splitlines()[-1]), (0, "", self.LEAVE))
+        self.assertNotIn(self.GONE, out)
+        self.assertEqual(self.starts.roles, [])
+
     # The person switches the recorder's entry off in the settings of Windows or of macOS while
     # the recorder runs. Nothing shows that before the day on which nothing is recorded.
 

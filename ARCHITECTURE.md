@@ -407,14 +407,18 @@ listen at that address. Where the server's settings kept `on` from starting the 
 ends with status 1 as well and waits for no server. Where the recorder's settings kept `on` from
 starting the recorder, the setup goes on and does not wait for it. A person who starts the server in
 another terminal instead reads the refusal there, and the setup waits for the server until its five
-minutes are over. On a computer that is paired already the setup looks whether the recorder runs.
+minutes are over. On a computer that is paired already the setup looks whether its own server
+answers, and starts it as in a first run where it does not. The server is its own where the address
+reaches only this computer and the records here have the job (`Setup.keeps_them`): another account's
+server and one behind a tunnel have such an address too. Then it looks whether the recorder runs.
 Where it does not, the setup looks at what the recorder needs, starts it and waits until it records,
 and takes no other step of a first run. With `--join`, and with `--job` and another job than that of
 the pairing, it starts nothing, because the screen would be recorded for the wrong one, and says
 that `jobos client leave` ends the pairing first. At its end it names what is missing, with the
-words of the commands that bring it: what the recorder needs, also beside one that runs, and on the
-server's computer what reads the words and an agent for the job. It asks nothing about them, except
-where there is no agent at all: there it offers one each time, as a first run does.
+words of the commands that bring it: what the recorder needs, also beside one that runs, which of
+the two roles no entry starts at the next login (`not_at_login`), and on the server's computer what
+reads the words and an agent for the job. It asks nothing about them, except where there is no agent
+at all: there it offers one each time, as a first run does.
 
 A second copy of JobOS on the account, set apart by `JOBOS_HOME` or by `jobos --home DIR`, has
 entries of its own. Their names carry the first eight hexadecimal digits of the SHA-256 of that

@@ -627,12 +627,13 @@ class Setup:
 
     def paired(self, known: pairing.Pairing) -> int:
         """Step 2, on a computer that is paired already. The pairing stays as it is. Where the
-        recorder does not run, the steps that start one in a first run are taken, and no other.
-        Where it runs and its entry is switched off in the system's settings, the person is
-        asked about the start at login, because nothing else shows it before the day on which
+        recorder does not run, the steps that start one in a first run are taken, and no other. The
+        same goes for the server where this computer has its own (`keeps_them`) and none answers.
+        Where the recorder runs and its entry is switched off in the system's settings, the person
+        is asked about the start at login, because nothing else shows it before the day on which
         nothing is recorded. An entry that is not there can be one that they have not wanted. So
         nobody is asked about it, and it is named with its command (`not_at_login`). Returns the
-        command's status, which is 1 where the recorder does not run after that.
+        command's status, which is 1 where one of the two does not run after that.
 
         Where it runs and the system keeps the screen from it, or macOS the microphone, that is said
         before the agents come, and the system is asked as in a first run (`kept_from_it`).
@@ -655,6 +656,13 @@ class Setup:
                           f"{client_cli._job(known)} and goes to {known.server}.")
         another = ("server" if self.join is not None else
                    "job" if self.job is not None and not _means(self.job, known.job) else "")
+        if not another and self.keeps_them():
+            self.url = known.server
+            if not self.answers():
+                self.terminal.say("The JobOS server of this computer does not answer. What is "
+                                  "recorded waits until it does.")
+                if not self.serve():
+                    return 1
         if not another and not self.recorder_runs():
             self.terminal.say("The recorder does not run, and nothing is recorded until it does.")
             if not self.check():
@@ -698,13 +706,17 @@ class Setup:
         self.terminal.say(f"{nothing}`jobos client status` says what the recorder is doing{other}.")
         return 0
 
+    def keeps_them(self) -> bool:
+        """Whether the server that this computer is paired with is its own. Its address reaches only
+        this computer, and the records here have the job. The server of another account has such an
+        address too, and so has one elsewhere at the end of a tunnel."""
+        return (run.reaches_only_this_computer(self.known.server)
+                and any(job["slug"] == self.slug for job in self.jobs()))
+
     def not_at_login(self) -> bool:
         """Name what no entry starts at the next login, as on a computer that somebody has set up by
-        hand, each with its command. The server counts where it is this computer. Returns whether
-        there was something."""
-        roles = ["client"]
-        if run.reaches_only_this_computer(self.known.server):
-            roles.insert(0, "server")
+        hand, each with its command. Returns whether there was something."""
+        roles = ["server", "client"] if self.keeps_them() else ["client"]
         roles = [role for role in roles if not self.starter.installed(role)]
         if not roles:
             return False

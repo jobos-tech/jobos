@@ -55,6 +55,12 @@ class Again(stand_ins.Computer):
     def no_agent(self):
         hermes.agents_file(self.dirs).unlink()
 
+    def keeps_them(self):
+        """Its records have the job, and its server answers. In the other tests the address is that
+        of another account's server, or of a tunnel."""
+        self.enterContext(mock.patch.multiple(setup.Setup, jobs=lambda _: [{"slug": "acme"}],
+                                              answers=lambda _: True))
+
     def says(self, *answers, status=0, **options):
         """What the setup says below who this computer records for, a line each."""
         code, out, self.err = self.first_run(answers, **options)
@@ -77,6 +83,7 @@ class WhereTheRecorderRuns(Again):
         """As where somebody has set the computer up by hand. A person can have wanted it so."""
         both = ("The next login does not start the server or the recorder: JobOS has no entry for "
                 "that. `jobos server autostart on` and `jobos client autostart on` change it.")
+        self.keeps_them()
         for there, says in (
                 ((), both),
                 (("client",), "The next login does not start the server: JobOS has no entry for "
