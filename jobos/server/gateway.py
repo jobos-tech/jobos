@@ -61,8 +61,12 @@ TAKES = 30.0
 """The longest time, in seconds, in which the gateway says that it has a question. Hermes's own
 clients wait as long."""
 
+NEAR = 5.0
+"""The longest time, in seconds, until the gateway's port on this computer takes a connection."""
+
 LOOK = 0.1
-"""How often, in seconds, is looked whether the question is to end."""
+"""How often, in seconds, is looked whether the question is to end. Every wait for the gateway looks
+so often, because one that hangs is to hold up no stop."""
 
 IMAGES = "cache/images", "image_cache"
 """The folders of an agent's home of which Hermes puts what it is sent into one. It takes the second
@@ -122,10 +126,9 @@ def ask(home: Path, said: str, chat: str, begins: Callable[[Line], dict],
     has deleted that chat, `begins` makes one (`begin`). `picture` is the ending of a picture's file
     and the picture. `over` gives an empty text for as long as the question may go on, and then the
     word with which it is to end. The gateway has `settles` seconds for that."""
-    ends, handed = time.monotonic() + PATIENCE, False
+    handed = False
     try:
-        with contextlib.closing(
-                Line(home, lambda: 0 if over() else ends - time.monotonic())) as line:
+        with contextlib.closing(Line(home, over, settles)) as line:
             its = _resumed(line, chat) or begins(line)
             chat = its["stored_session_id"]
             asked = {"session_id": chat, "text": said, "finite": True,
@@ -200,7 +203,8 @@ def _followed(line: Line, chat: str, number: str, over: Callable[[], str],
         if not how and (how := over()):
             ends = time.monotonic() + settles
         if how and not asked and turn is not None:
-            line.send("session.interrupt", session_id=chat, execution_generation=turn)
+            line.send("session.interrupt", _for(settles), session_id=chat,
+                      execution_generation=turn)
             asked = True
         if how and time.monotonic() >= ends:
             return Told(False, "", chat, how, True)
@@ -222,33 +226,38 @@ def _left(line: Line, its: dict) -> None:
     """Leave a chat as the command does when it ends. The answer is there already, so nothing is
     waited for, and where this fails the gateway closes the chat by itself."""
     with contextlib.suppress(*_FAILS):
-        line.send("session.detach", session_id=its["stored_session_id"],
+        line.send("session.detach", _for(NEAR), session_id=its["stored_session_id"],
                   subscription_id=its["subscription_id"], end_reason="cli_close")
 
 
 class Line:
-    """One connection to the gateway that serves the agent with this home. `left` gives the seconds
-    that there are until a chat has to be ready, and none once the question is over. Raises one of
-    `_FAILS` where there is no gateway."""
+    """One connection to the gateway that serves the agent with this home. Raises one of `_FAILS`
+    where there is no gateway, where no chat is ready after `PATIENCE`, and once `over` gives
+    something. What the gateway is at then has `settles` seconds to its end, because by its answer
+    alone is known what it has made."""
 
-    def __init__(self, home: Path, left: Callable[[], float]):
-        self._left = left
+    def __init__(self, home: Path, over: Callable[[], object], settles: float):
+        self._over, self._settles, self._patience = over, settles, _for(PATIENCE)
         self._held, self._parts = bytearray(), bytearray()
         self._events: collections.deque[dict] = collections.deque()
         self._number = 0
-        at, ticket = _let_in(home, left)
+        at, ticket = _let_in(home, self._left)
         address = urlsplit(at["ws_url"])
         host = address.hostname or ""
         if address.scheme != "ws" or at["ws_protocol"] != PROTOCOL \
                 or not (host == "localhost" or ipaddress.ip_address(host).is_loopback):
             raise ValueError("the gateway serves at an address of another kind")
-        self._socket = socket.create_connection((host, address.port), max(LOOK, left()))
+        self._socket = socket.create_connection((host, address.port), NEAR)
         try:
             self._socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             self._upgrade(address.netloc, address.path, at["ticket_protocol_prefix"] + ticket)
         except BaseException:
             self.close()
             raise
+
+    def _left(self) -> float:
+        """The seconds that are left until a chat has to be ready. None are once it is over."""
+        return 0.0 if self._over() else self._patience()
 
     def _upgrade(self, host: str, path: str, ticket: str) -> None:
         key = base64.b64encode(os.urandom(16)).decode("ascii")
@@ -267,20 +276,21 @@ class Line:
                 or told.get("sec-websocket-protocol") != PROTOCOL:
             raise ValueError("the gateway does not open a WebSocket")
 
-    def send(self, method: str, **params: object) -> int:
+    def send(self, method: str, left: Callable[[], float], /, **params: object) -> int:
         """Ask for something, and return the number under which the answer comes."""
         self._number += 1
         self._frame(1, json.dumps({"jsonrpc": "2.0", "id": self._number, "method": method,
-                                   "params": params}).encode("utf-8"))
+                                   "params": params}).encode("utf-8"), left)
         return self._number
 
-    def call(self, method: str, seconds: float | None = None, **params: object) -> dict:
+    def call(self, method: str, seconds: float | None = None, /, **params: object) -> dict:
         """Ask for something and wait for the answer, for `seconds`, or until the chat has to be
-        ready. That a question is over ends no such wait, because what the gateway has made by then
-        is known by the answer alone. Raises `Refused` where that is an error."""
-        if seconds is None and (seconds := self._left()) <= 0:
+        ready. Raises `Refused` where that is an error."""
+        if seconds is None and self._left() <= 0:
             raise TimeoutError("there is no time for the gateway")
-        number, left = self.send(method, **params), _for(seconds)
+        left = _settling(self._patience if seconds is None else _for(seconds),
+                         self._over, self._settles)
+        number = self.send(method, left, **params)
         while True:
             came = self._wait(self._taken, left)
             if came.get("method") == "event":
@@ -302,12 +312,12 @@ class Line:
 
     def close(self) -> None:
         with contextlib.suppress(OSError):
-            self._frame(8, (1000).to_bytes(2, "big"))
+            self._frame(8, (1000).to_bytes(2, "big"), _for(LOOK))
         self._socket.close()
 
     # The frames of a WebSocket (RFC 6455, 5)
 
-    def _frame(self, kind: int, data: bytes) -> None:
+    def _frame(self, kind: int, data: bytes, left: Callable[[], float]) -> None:
         size = len(data)
         head = bytes([0x80 | kind]) + (
             bytes([0x80 | size]) if size < 126 else
@@ -318,24 +328,22 @@ class Line:
         mask = os.urandom(4)
         over = (mask * (size // 4 + 1))[:size]
         hidden = int.from_bytes(data, "big") ^ int.from_bytes(over, "big")
-        self._socket.settimeout(TAKES)
-        self._socket.sendall(head + mask + hidden.to_bytes(size, "big"))
+        rest = memoryview(head + mask + hidden.to_bytes(size, "big"))
+        self._socket.settimeout(LOOK)
+        while rest:
+            if left() <= 0:
+                raise TimeoutError("the gateway takes nothing more")
+            with contextlib.suppress(TimeoutError):
+                rest = rest[self._socket.send(rest):]
 
     def _wait(self, found: Callable[[], Any], left: Callable[[], float]) -> Any:
         """Read on until `found` has something in what the gateway has sent, for as long as `left`
         gives seconds. Raises `TimeoutError` where that comes to nothing."""
-        while (seconds := left()) > 0:
-            if (it := found()) is not None:
-                return it
-            self._socket.settimeout(min(LOOK, seconds))
-            with contextlib.suppress(TimeoutError):
-                came = self._socket.recv(1 << 16)
-                if not came:
-                    raise ConnectionError("the gateway has closed the connection")
-                self._held += came
-                if len(self._held) + len(self._parts) > MOST:
-                    raise ValueError("the gateway sends too much")
-        raise TimeoutError("the gateway does not answer")
+        while (it := found()) is None:
+            self._held += _received(self._socket, left)
+            if len(self._held) + len(self._parts) > MOST:
+                raise ValueError("the gateway sends too much")
+        return it
 
     def _head(self) -> str | None:
         """What stands before the first frame, where all of it is here."""
@@ -360,7 +368,7 @@ class Line:
             if kind == 8:
                 raise ConnectionError("the gateway has closed the connection")
             if kind == 9:
-                self._frame(10, data)
+                self._frame(10, data, _for(NEAR))
             elif kind < 3:
                 self._parts += data
                 if last:
@@ -375,6 +383,31 @@ def _for(seconds: float) -> Callable[[], float]:
     """What gives the seconds that are left of so many from now on."""
     ends = time.monotonic() + seconds
     return lambda: ends - time.monotonic()
+
+
+def _settling(left: Callable[[], float], over: Callable[[], object],
+              settles: float) -> Callable[[], float]:
+    """What gives the seconds of `left`, and from when `over` gives something those of `settles` in
+    their place."""
+    more = None
+
+    def its() -> float:
+        nonlocal more
+        if more is None and over():
+            more = _for(settles)
+        return (more or left)()
+    return its
+
+
+def _received(line: socket.socket, left: Callable[[], float]) -> bytes:
+    """What comes next over a connection, for as long as `left` gives seconds."""
+    line.settimeout(LOOK)
+    while left() > 0:
+        with contextlib.suppress(TimeoutError):
+            if came := line.recv(1 << 16):
+                return came
+            raise ConnectionError("the gateway has closed the connection")
+    raise TimeoutError("the gateway does not answer")
 
 
 def _let_in(home: Path, left: Callable[[], float]) -> tuple[dict, str]:
@@ -402,44 +435,43 @@ def _let_in(home: Path, left: Callable[[], float]) -> tuple[dict, str]:
 
 def _control(room: Path, verb: str, params: dict, left: Callable[[], float]) -> dict:
     """Ask the gateway of a home something at its control socket, and return its answer."""
-    if (seconds := left()) <= 0:
+    if left() <= 0:
         raise TimeoutError("there is no time for the gateway")
     said = json.dumps({"protocol": 1, "id": 1, "verb": verb, "params": params}).encode("utf-8")
-    came = (_at_the_pipe if WINDOWS else _at_the_socket)(
-        room, said + b"\n", time.monotonic() + seconds)
+    came = (_at_the_pipe if WINDOWS else _at_the_socket)(room, said + b"\n", left)
     return json.loads(came)["result"]       # a refusal has none
 
 
-def _at_the_socket(room: Path, said: bytes, ends: float) -> bytes:
+def _at_the_socket(room: Path, said: bytes, left: Callable[[], float]) -> bytes:
     there, its = os.lstat(room), os.lstat(room / "gateway.sock")
     own = os.getuid()
     if (there.st_uid, its.st_uid) != (own, own) or there.st_mode & 0o022 or its.st_mode & 0o077:
         raise PermissionError("another account can have put this socket there")
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as line:
-        line.settimeout(max(LOOK, ends - time.monotonic()))
+        line.settimeout(LOOK)
         line.connect(str(room / "gateway.sock"))
         line.sendall(said)
-        return _one_line(lambda: line.recv(1 << 16))
+        return _one_line(lambda: _received(line, left))
 
 
-def _at_the_pipe(room: Path, said: bytes, ends: float) -> bytes:
+def _at_the_pipe(room: Path, said: bytes, left: Callable[[], float]) -> bytes:
     import _winapi
 
     from jobos import windows_rights
     name = hashlib.sha256(os.path.normcase(str(room)).encode("utf-8")).hexdigest()[:16]
     name = rf"\\.\pipe\hermes-gateway-{name}"
 
-    def left() -> int:
-        return max(1, int(1000 * (ends - time.monotonic())))
+    moment = int(1000 * LOOK)
 
     def done(begun) -> object:
-        """Wait for a step that the system does on the side, and call it off where it takes too
-        long."""
+        """Wait for a step that the system does on the side, and call it off once no time is
+        left."""
         step, _ = begun
-        if _winapi.WaitForSingleObject(step.event, left()) != _winapi.WAIT_OBJECT_0:
-            step.cancel()
-            step.GetOverlappedResult(True)
-            raise TimeoutError("the gateway does not answer")
+        while _winapi.WaitForSingleObject(step.event, moment) != _winapi.WAIT_OBJECT_0:
+            if left() <= 0:
+                step.cancel()
+                step.GetOverlappedResult(True)
+                raise TimeoutError("the gateway does not answer")
         step.GetOverlappedResult(True)
         return step
 
@@ -452,9 +484,10 @@ def _at_the_pipe(room: Path, said: bytes, ends: float) -> bytes:
                                       _winapi.FILE_FLAG_OVERLAPPED | 0x00110000, 0)
             break
         except OSError as error:
-            if error.winerror != _BUSY:
+            if error.winerror != _BUSY or left() <= 0:
                 raise
-            _winapi.WaitNamedPipe(name, left())
+            with contextlib.suppress(OSError):      # the next try tells whether it is taken still
+                _winapi.WaitNamedPipe(name, moment)
     try:
         if not windows_rights.is_ours(windows_rights.listens(held)):
             raise PermissionError("another account listens at this pipe")

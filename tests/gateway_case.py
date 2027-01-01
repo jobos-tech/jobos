@@ -34,7 +34,9 @@ class Gateway:
         self.serves = serves or [home]      # the homes of the agents that it answers for
         self.verdict, self.endpoint = {}, {}        # what it says otherwise than usual
         self.refuses = {}       # a method, and the error with which it answers
-        self.silent = set()     # the methods that get no answer
+        self.silent = set()     # the methods that get no answer, `GET` and the words of the control
+        self.slow = {}          # a method, and how many seconds its answer takes
+        self.full = set()       # the methods after whose answer it reads nothing more
         self.gives_tickets = True
         self.breaks = set()     # the methods at which the connection ends
         self.images = home / "cache" / "images"     # where it puts a picture that it is given
@@ -75,10 +77,14 @@ class Gateway:
 
     def patched(self):
         """For Windows: what would go through the pipe of a home comes here."""
-        def pipe(room, said, ends):
+        def pipe(room, said, left):
             if room != self.home.resolve():
                 raise FileNotFoundError("no such pipe")
-            return self.control(said)
+            while (answer := self.control(said)) is None and left() > 0:
+                time.sleep(0.05)
+            if answer is None:
+                raise TimeoutError("it does not answer")
+            return answer
         return mock.patch.object(gateway, "_at_the_pipe", pipe)
 
     def _serve(self, door, answers):
@@ -111,12 +117,17 @@ class Gateway:
         said = b""
         while not said.endswith(b"\n"):
             said += line.recv(65536)
-        line.sendall(self.control(said))
+        if (answer := self.control(said)) is None:
+            self.go.wait(30)
+        else:
+            line.sendall(answer)
 
     def control(self, said):
         asked = json.loads(said)
         self.controls.append(asked)
         verb, params = asked["verb"], asked["params"]
+        if verb in self.silent:
+            return None
         if verb == "resolve-profile":
             serves = Path(params["home"]) in [home.resolve() for home in self.serves]
             result = {"resolve_protocol": 1, "state": "ready" if serves else "inaccessible",
@@ -185,10 +196,13 @@ class Talk:
                 self.send({"jsonrpc": "2.0", "id": asked["id"],
                            "error": {"code": 4001, "message": refusal}})
                 continue
+            self.its.go.wait(self.its.slow.get(asked["method"], 0))
             answer = getattr(self, asked["method"].replace(".", "_"))(asked["params"])
             self.send({"jsonrpc": "2.0", "id": asked["id"], **(
                 {"error": {"code": 4001, "message": "not_found"}} if answer is None else
                 {"result": answer})})
+            if asked["method"] in self.its.full:
+                self.its.go.wait(30)
 
     # What it is asked
 

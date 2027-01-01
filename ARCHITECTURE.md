@@ -4465,7 +4465,8 @@ With the ticket the server opens a WebSocket at an address of this computer, mak
 until that has ended (`message.complete`). Python's own library is enough for all of it. One gateway
 can serve several agents, so the socket in the agent's own home is asked first and the one in the
 home above it second. A gateway loads much of itself for the first client after its start, so the
-server waits for up to a minute until the chat is there.
+server waits for up to a minute until the chat is there. A stop ends that wait at once, and within
+twelve seconds where the gateway is making something, because its answer alone says what that is.
 
 **The command `hermes`** is the other way, for where the gateway cannot be asked. The server writes
 the question to its standard input, because every account of a computer can read a command line:

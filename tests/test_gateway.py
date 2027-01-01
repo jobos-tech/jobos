@@ -43,9 +43,13 @@ class Case(unittest.TestCase):
         begins = partial(gateway.begin, where=self.where, source="tool",
                          toolsets=("jobos", "no_mcp"))
         ends = time.monotonic() + 20        # longer than any of these takes
-        return gateway.ask(
-            home or self.home, f"Asked: {text}", chat, begins, picture,
-            over or (lambda: self.how or ("too long" if time.monotonic() > ends else "")), settles)
+
+        def until():
+            if time.monotonic() > ends:
+                raise AssertionError("the question does not end")
+            return over() if over else self.how
+        return gateway.ask(home or self.home, f"Asked: {text}", chat, begins, picture, until,
+                           settles)
 
     def asked(self, *methods):
         """What the gateway was asked of these methods, in its order."""
@@ -98,7 +102,7 @@ class Questions(Case):
         self.assertNotEqual(first["request_id"], second["request_id"])
 
     def test_a_chat_is_made_with_a_title_of_its_own(self):
-        line = gateway.Line(self.home, lambda: 10)
+        line = gateway.Line(self.home, lambda: "", 1.0)
         self.addCleanup(line.close)
         made = gateway.begin(line, self.where, "cli", ["jobos"], "Acme: the report")
         self.assertEqual(self.asked("session.create")[0]["title"], "Acme: the report")
@@ -274,14 +278,64 @@ class Ends(Case):
     def test_nothing_is_asked_of_one_that_is_over(self):
         self.how = "stopped"
         self.assertEqual(self.ask("tell a", "local-1"), Told(False, "", "local-1", "stopped"))
-        self.assertEqual((self.its.controls, self.its.asked), ([], []))
+        self.how = ""
+        self.ask("tell b")      # so that what came before has been read by now
+        self.assertEqual([asked["verb"] for asked in self.its.controls],
+                         ["resolve-profile", "session-ticket"])
+        self.assertEqual(self.methods().count("session.resume"), 0)
+
+    def soon(self, told, *args, **more):
+        """A gateway hangs, and the question ends all the same soon after its stop."""
+        began = time.monotonic()
+        with mock.patch.object(gateway, "PATIENCE", 20):
+            self.assertEqual(self.ask(*args, **more), told)
+        self.assertLess(time.monotonic() - began, 5)
 
     def test_one_that_ends_on_the_way_in_waits_for_nothing(self):
-        self.its.silent = {"GET"}       # the WebSocket is not opened
-        began = time.monotonic()
-        told = self.ask("tell a", over=lambda: "stopped" if self.its.heads else "")
-        self.assertEqual(told, Told(False, "", "", "stopped"))
-        self.assertLess(time.monotonic() - began, 5)
+        for step in ("resolve-profile", "session-ticket", "GET"):
+            with self.subTest(step=step):
+                self.its.silent = {step}
+                self.its.controls.clear()
+
+                def over(step=step):
+                    at = {asked["verb"] for asked in self.its.controls}
+                    return "stopped" if step in at or step == "GET" and self.its.heads else ""
+                self.soon(Told(False, "", "", "stopped"), "tell a", settles=20, over=over)
+        self.assertEqual(self.its.asked, [])
+
+    def test_a_step_that_makes_something_has_the_time_to_end(self):
+        """What it has made is known by its answer alone."""
+        for step, picture in (("session.create", None), ("image.attach_bytes", (".png", b"a"))):
+            with self.subTest(step=step):
+                self.its.silent = {step}
+                self.its.asked.clear()
+                self.its.chats.clear()
+                began = time.monotonic()
+                with mock.patch.object(gateway, "PATIENCE", 20):
+                    told = self.ask("tell a", picture=picture, settles=0.5,
+                                    over=lambda step=step: "stopped" if self.asked(step) else "")
+                self.assertEqual(told, Told(False, "", "".join(self.its.chats), "stopped"))
+                self.assertTrue(0.5 <= time.monotonic() - began < 5)
+        self.its.silent, self.its.slow = set(), {"session.create": 0.5}
+        self.its.asked.clear()
+        self.its.chats.clear()
+        told = self.ask("tell a", over=lambda: "stopped" if self.asked("session.create") else "")
+        self.assertEqual(told, Told(False, "", "".join(self.its.chats), "stopped"))
+        self.assertNotEqual(told.chat, "")
+        self.assertEqual(self.asked("prompt.submit"), [])
+
+    def test_one_that_reads_nothing_more_is_given_up(self):
+        self.its.full = {"session.create"}
+        picture = ".png", b"a" * (24 << 20)     # more than waits on the way to it
+        ends = time.monotonic() + 1
+        self.soon(Told(False, "", mock.ANY, "stopped"), "tell a", picture=picture, settles=0.5,
+                  over=lambda: "stopped" if time.monotonic() > ends else "")
+        self.assertEqual(self.asked("image.attach_bytes"), [])
+
+    def test_one_that_says_nothing_of_the_question_may_be_at_work(self):
+        self.its.silent = {"prompt.submit"}
+        self.soon(Told(False, "", mock.ANY, "stopped", True), "tell a", settles=0.5,
+                  over=lambda: "stopped" if self.asked("prompt.submit") else "")
 
     def test_one_that_ends_while_its_chat_is_made_is_not_handed_over(self):
         for picture in (None, (".png", b"a")):
@@ -398,8 +452,10 @@ class HandedOver(Case):
 
     def test_it_does_not_say_that_it_has_the_question(self):
         self.its.silent = {"prompt.submit"}
+        began = time.monotonic()
         with mock.patch.object(gateway, "TAKES", 0.3):
             self.assertEqual(self.ask("tell a"), Told(False, "", next(iter(self.its.chats))))
+        self.assertLess(time.monotonic() - began, gateway.PATIENCE - 1)
 
     def test_more_comes_than_is_read(self):
         with mock.patch.object(gateway, "MOST", 4000):
@@ -440,7 +496,7 @@ class WayIn(Case):
         if files.WINDOWS:       # one pipe for each of the two
             rooms = {self.home: self.its, agent: own}
             patch = mock.patch.object(gateway, "_at_the_pipe",
-                                      lambda room, said, ends: rooms[room].control(said))
+                                      lambda room, said, left: rooms[room].control(said))
             patch.start()
             self.addCleanup(patch.stop)
         self.its.serves = [self.home, agent]
@@ -495,6 +551,11 @@ class Frames(Case):
         text = "tell " + "\u00e4" * 100_000
         self.assertEqual(self.ask(text).text, "\u00e4" * 100_000)
 
+    def test_a_large_picture(self):
+        picture = bytes(range(256)) * 40_000        # more than is taken at once on the way
+        told = self.ask("tell a", picture=(".png", picture))
+        self.assertEqual(self.its.chats[told.chat]["pictures"], [picture])
+
     def test_an_answer_that_comes_bit_by_bit(self):
         self.its.pieces = 5
         self.assertEqual(self.ask("much 40")[:2], (True, "much " * 40))
@@ -513,6 +574,7 @@ class Winapi(types.ModuleType):
         super().__init__("_winapi")
         self.its, self.busy, self.silent, self.missing = its, busy, silent, missing
         self.opened, self.waited, self.closed, self.canceled = [], [], [], []
+        self.looks = []     # how long is waited for a step at a time
         self.said, self.answer = b"", b""
 
     @staticmethod
@@ -532,6 +594,9 @@ class Winapi(types.ModuleType):
 
     def WaitNamedPipe(self, name, patience):        # noqa: N802
         self.waited.append((name, patience))
+        time.sleep(0.001)
+        if self.busy:
+            raise self.failed(121)      # it is still busy after that time
 
     def step(self, data=b""):
         outer = self
@@ -559,7 +624,9 @@ class Winapi(types.ModuleType):
         return self.step(part)
 
     def WaitForSingleObject(self, event, patience):     # noqa: N802
-        return 258 if self.silent else 0
+        self.looks.append(patience)
+        time.sleep(0.001)
+        return 258 if self.silent and len(self.looks) < 5000 else 0
 
     def CloseHandle(self, held):        # noqa: N802
         self.closed.append(held)
@@ -593,9 +660,13 @@ class Pipe(Case):
     def test_it_is_busy_for_a_moment(self):
         windows = self.with_pipe(busy=2)
         self.assertTrue(self.ask("tell a").answered)
-        self.assertEqual(len(windows.waited), 2)
-        self.assertTrue(all(0 < patience <= 1000 * gateway.PATIENCE
-                            for _, patience in windows.waited))
+        self.assertEqual([patience for _, patience in windows.waited], 2 * [1000 * gateway.LOOK])
+
+    def test_it_stays_busy(self):
+        windows = self.with_pipe(busy=5000)
+        with mock.patch.object(gateway, "PATIENCE", 0.3):
+            self.assertIsNone(self.ask("tell a"))
+        self.assertGreater(windows.busy, 0)
 
     def test_there_is_none(self):
         windows = self.with_pipe(missing=True)
@@ -609,8 +680,17 @@ class Pipe(Case):
 
     def test_it_does_not_answer(self):
         windows = self.with_pipe(silent=True)
-        self.assertIsNone(self.ask("tell a"))
+        with mock.patch.object(gateway, "PATIENCE", 0.3):
+            self.assertIsNone(self.ask("tell a"))
         self.assertEqual((len(windows.canceled), windows.closed), (1, [77]))
+
+    def test_a_question_ends_while_it_does_not_answer(self):
+        windows = self.with_pipe(silent=True)
+        with mock.patch.object(gateway, "PATIENCE", 10 ** 6):
+            self.assertEqual(self.ask("tell a", over=lambda: "stopped" if windows.said else "").how,
+                             "stopped")
+        self.assertEqual((len(windows.canceled), windows.closed), (1, [77]))
+        self.assertEqual(set(windows.looks), {1000 * gateway.LOOK})
 
     @unittest.skipUnless(files.WINDOWS, "only Windows has such pipes")
     def test_a_pipe_of_this_account(self):
