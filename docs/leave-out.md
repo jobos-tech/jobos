@@ -178,8 +178,8 @@ left out by its title, and not by which words.
 A desktop that tells JobOS no windows tells it no titles either. The first line says so there.
 
 If you want a whole site left out for sure, open it in a private window that [JobOS
-knows](#private-windows-of-browsers), or keep one browser for such pages and put that browser on the
-list.
+knows](#private-windows-of-browsers) and close that window afterward, or keep one browser for such
+pages and put that browser on the list.
 
 ## Private windows of browsers
 
@@ -222,10 +222,13 @@ recorded until a newer JobOS knows these.
 
 A private window that JobOS knows is treated like a window of an application on the list. On a Mac
 it is missing from the picture, and the rest of the screen is recorded. On Windows and on Linux the
-whole picture is plain gray while any part of it can be seen, so minimize or close it when you have
-what you need. Ordinary windows of the same browser are recorded as ever.
+whole picture is plain gray while any part of it can be seen, so close it when you have what you
+need. Ordinary windows of the same browser are recorded as ever.
 
 - **The sound goes on,** on a Mac as well. What a private window plays is recorded.
+- **The title of its page is recorded where the desktop shows it,** such as on the button that a
+  minimized window has in the task bar. On a Mac the Dock has a small picture of the window then. So
+  close a private window, and do not only minimize it.
 - **When a browser opens a window, the picture can stand still for up to a second.** JobOS waits
   until the window has said what it is, so that nothing of a private one gets into a picture. A
   browser needs longer than that where it hangs or the computer is very busy. On Windows the picture
