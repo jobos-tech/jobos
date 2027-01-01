@@ -47,8 +47,10 @@ gateway serves all agents. If it still answers without the tools, start it again
 default gateway restart`, or with `hermes -p NAME gateway restart` where that agent has a gateway of
 its own. Where Hermes has no service for its gateway, as after an install of Hermes with
 `--no-gateway-service`, that command does not come back on Linux and macOS: it is the gateway from
-there on, and ends with its terminal. JobOS says so where it names the command. `hermes -p default
-gateway install` makes the service. A session started afterward has eighteen tools:
+there on, and ends with its terminal. JobOS says so where it names the command. With a service it
+needs no terminal: type `hermes -p default gateway stop`, then `hermes -p default gateway install`,
+which starts it again. The second one alone leaves a gateway that runs as it is, without the tools.
+A session started afterward has eighteen tools:
 
 | Tool | What the agent learns |
 |---|---|
@@ -236,8 +238,9 @@ remembers](#what-the-agent-knows-and-remembers)). The daily pass wrote the recor
 of days, which were true to the transcripts, sent nothing on a day with nothing recorded, and said
 so where no JobOS server ran.
 
-On Windows 11 the agent was given JobOS and answered, with a program in the place of the model. With
-`gpt-6.2-sol` it read one week of a calendar there, all 12 meetings of it right, prepared one
+On Windows 11 the agent was given JobOS and answered, with a program in the place of the model, and
+so did Hermes's signed application where [Smart App Control](install.md#smart-app-control) was on.
+With `gpt-6.2-sol` it read one week of a calendar there, all 12 meetings of it right, prepared one
 meeting, suggested three replies in one call with the screen beside them, worked tasks that were
 handed to it ([What was tried](autopilot.md#what-was-tried)), and wrote the records of two calls and
 of a day by itself. A question on the server's page was not tried there with a model.
@@ -253,8 +256,8 @@ new chat, what to say to a question whose answer stood in the calls of that day.
 the recognizer had misheard a word of the question, and Haiku looked for the word as it was written
 down and found nothing. Its records of four meetings and of a day were true to the transcripts.
 
-Not tried: a message that Hermes sends through a real messenger, and Hermes's Desktop and Web
-applications.
+Not tried: a message that Hermes sends through a real messenger, and a chat in Hermes's Desktop or
+Web application.
 
 ### Signing the agent in to your plan
 
@@ -1307,6 +1310,15 @@ those that write something among them, put this into `~/.claude/settings.json`, 
 `claude -p` asks nothing, and uses a tool only where you have allowed it, as with `--allowedTools
 mcp__jobos-acme`.
 
+Codex asks nothing before a tool that only reads. Before one that writes it asks you, and "Always
+allow" holds for that one tool. `codex exec` asks nothing and refuses a tool that writes, until
+Codex's `config.toml` allows it. "Always allow" puts these lines there, and you can do it yourself:
+
+```
+[mcp_servers.jobos-acme.tools.jobos_remember]
+approval_mode = "approve"
+```
+
 On a Windows with [Smart App Control](install.md#smart-app-control) on, an agent hands JobOS a text
 from a chat, a call or a page by these tools. Where it has to use a command for that, it runs the
 Python that `jobos mcp acme` prints, by its whole path and with `-P -m jobos` before the words of the
@@ -1439,8 +1451,7 @@ Five things are not as with the plugin in Hermes:
   that the agent gives its programs, as a rule the system's.
 - The program has the job's name, its description, your names and the brief ready for the agent.
   Whether the agent asks for them, how long it keeps them, and whether its model sees them, is up to
-  the agent. Claude Code and Gemini CLI gave them to their model whole, and Codex the first 250
-  characters.
+  the agent. Claude Code, Codex and Gemini CLI gave them to their model whole.
 - There is no daily pass, which is a cron job of Hermes. The agent can write the same records with
   `jobos_remember` when you ask it to, and the statements of a meeting with `jobos_add_statements`.
   The server takes statements from it for meetings alone, and the agent reads that of the tool: what
@@ -1464,14 +1475,21 @@ recordings rightly, in 6 to 30 seconds and for 3 to 22 cents each: what was agre
 was done in a stretch of a day, and what stood on the screen at a given second. None of those on
 Debian named JobOS, and the model found the tools by itself. The three requests gave what was
 recorded there, and a fact was kept when that was asked for. The small Haiku 5.5 found one of two
-things: it looked for what had been said in a call among the words on the screens. What Claude Code
-asks you in its own window was seen with a program in the place of the model.
+things: it looked for what had been said in a call among the words on the screens.
 
-Codex 0.180.0 and Gemini CLI 0.74.1 were installed on Debian as their makers say, and not signed in:
-`jobos connect` entered a job into each, each started the program from its entry and had its tools,
-and `jobos disconnect` took the entries out. No model of theirs was asked. Not tried with any model:
-a reply to a colleague and the names of a day's work. The entries for the Claude application, Cursor
-and VS Code are made as their makers' documentation says, and have not been tried.
+Codex 0.171.0 with `gpt-6.2-astra` and a ChatGPT plan, by `codex exec` on Debian 13. It answered all
+five questions rightly, in 11 to 27 seconds each: four of the same kind, two of them with pictures
+of the screen, and where the recordings are. None named JobOS. A fact was kept once its tool was
+allowed. Codex ran on another computer than JobOS for this, and reached JobOS's program over a
+connection made for the trial.
+
+What Claude Code 2.1.358 and Codex 0.180.0 ask you in their own windows was seen with a program in
+the place of the model. `jobos connect` entered a job into both and into Gemini CLI 0.74.1 on
+Debian, each started the program from its entry and had its tools, and `jobos disconnect` took the
+entries out. No model was asked in Gemini CLI. Not tried with any model: the list of tasks, a reply
+to a colleague, the names of a day's work, a week of the calendar, and the statements of a meeting.
+The entries for the Claude application, Cursor and VS Code are made as their makers' documentation
+says, and have not been tried.
 
 ## What your agents have read
 
