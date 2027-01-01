@@ -1772,9 +1772,10 @@ class SmartAppControl(PowerShellStage):
         self.stand_in("jobos", self.exchanged)
         # No system can start it, so a script that does ends with an error.
         (self.refused / "jobos.exe").write_bytes(b"what uv has written")
+        # Windows gives each process that it starts the `ProgramFiles` that `ProgramW6432` names.
         self.env.update({"LOCALAPPDATA": str(local), "STAND_IN_SCRIPTS": str(self.scripts),
                          "STAND_IN_EXCHANGED": str(self.exchanged),
-                         "PROGRAMFILES" if WINDOWS else "ProgramFiles": str(programs)})
+                         "PROGRAMW6432" if WINDOWS else "ProgramFiles": str(programs)})
 
     def on(self):
         """It is on, and refuses each `jobos.exe` that uv writes from now on."""
