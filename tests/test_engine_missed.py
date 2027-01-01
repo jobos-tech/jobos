@@ -85,6 +85,9 @@ class Missed(unittest.TestCase):
         environment.start()
         self.addCleanup(environment.stop)
         self.engine = engines.FasterWhisper({})
+        # An error where a place is heard again is caught, and the words stay right. So the log has
+        # to say nothing, unless a test waits for it.
+        self.enterContext(self.assertNoLogs("jobos.server.engines", "WARNING"))
 
     def detected(self, samples, options):
         self.looked.append((len(samples) / RATE, options))
@@ -470,16 +473,22 @@ class Missed(unittest.TestCase):
 
     def test_the_word_that_closes_the_place_begins_behind_the_sentence(self):
         """The model timed it over all that it had lost. Its end can lie before that of the word
-        that now stands in front of it. Then it begins with that word."""
+        that now stands in front of it. Then it begins with that word, or where it ends itself if
+        its piece goes on."""
+        again = twice(piece(*((0.6 + at * 0.8, 1.4 + at * 0.8, word) for at, word in
+                              enumerate("I will send it on Thursday".split()))))
         for ends, window, begins in ((29.6, 29.6, 28.6), (28.5, 29, 27.8)):
             with self.subTest(ends=ends):
                 self.assertEqual(
                     self.said([ASKED, piece((24, ends, "Thursday")),
-                               evenly(33, 40, LATER, window=window)],
-                              *twice(piece(*((0.6 + at * 0.8, 1.4 + at * 0.8, word) for at, word in
-                                             enumerate("I will send it on Thursday".split()))))),
+                               evenly(33, 40, LATER, window=window)], *again),
                     [(31, 34, QUESTION), (34.6, 38.6, "I will send it on"),
                      (10 + begins, 10 + ends, "Thursday"), (43, 50, LATER)])
+        self.assertEqual(
+            self.said([ASKED, piece((24, 28.5, "Thursday"), (28.5, 29.4, "then.")),
+                       evenly(33, 40, LATER, window=29)], *again),
+            [(31, 34, QUESTION), (34.6, 38.6, "I will send it on"), (38.5, 39.4, "Thursday then."),
+             (43, 50, LATER)])
 
     def test_a_word_without_a_length_gets_one_where_it_stands_alone(self):
         """The model gives some words none. One that stands by itself then would lie over no sound,
