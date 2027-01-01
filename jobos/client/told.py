@@ -11,6 +11,10 @@ Each of these is said once, however often JobOS is updated. A file in the state 
 it as a digest for each, which tells nobody what is recorded here, and what a newer JobOS adds is
 said by itself. Whoever words a sentence anew has it said once more to everybody. The file also
 remembers what the setup of a Mac says of the banners (`banners_mac`), which no update says.
+
+What the setup asks a person is remembered in the same way, so nobody who has answered is asked
+again. What was said while nothing could be recorded yet is not: the person may have chosen Deny a
+moment before, and the next setup asks them then.
 """
 
 from __future__ import annotations
@@ -102,11 +106,16 @@ def of_private_windows(names: list[str]) -> Thing:
     return Thing(private_mac.recorded(names), private_mac.recorded(every))
 
 
-def tell(dirs: paths.Dirs, several: bool, say: Callable[[str], None]) -> None:
+def tell(dirs: paths.Dirs, several: bool, say: Callable[[str], None],
+         records: bool = True) -> None:
     """Say at the end of an update what the person was not told yet, and remember it. `several` is
     whether a recorder from before the update had noted that it records several screens. The JobOS
     that brought this file did not find it there, and goes by that note once: the person was told of
     their screens then, by an earlier update, the setup or the status.
+
+    `records` is False where macOS does not let the recorder have the screen. Of the private windows
+    nothing is said then, because nothing is recorded: the next setup asks about them, or an update
+    says it once JobOS records.
 
     Nothing is said and nothing remembered where a settings file cannot be read, which the status
     says, and on Linux while nobody is logged in at the screen: which desktop it will be, and what
@@ -119,7 +128,7 @@ def tell(dirs: paths.Dirs, several: bool, say: Callable[[str], None]) -> None:
     knows |= known or set()
     every = [*found.windows, *found.screens, *found.left_out]
     with contextlib.suppress(ValueError):
-        if names := private_mac.unasked(dirs):
+        if records and (names := private_mac.unasked(dirs)):
             every.append(of_private_windows(names))
     news = [one.text for one in every if not one.chosen and _digest(one.known_by) not in knows]
     for line in news and [FIRST if known is None else CHANGED, *news]:
@@ -133,12 +142,9 @@ def remember(dirs: paths.Dirs, things: Iterable[Thing]) -> None:
     _remember(dirs, known, (known or set()) | {_digest(one.known_by) for one in things})
 
 
-def for_the_first_time(dirs: paths.Dirs, sentence: str) -> bool:
-    """Whether the person was not told this sentence yet. It is remembered, so whoever asks says
-    it now or never."""
-    new = _digest(sentence) not in (_remembered(dirs) or set())
-    remember(dirs, [Thing(sentence, sentence)])
-    return new
+def knows(dirs: paths.Dirs, thing: Thing) -> bool:
+    """Whether the person was told this, or asked about it."""
+    return _digest(thing.known_by) in (_remembered(dirs) or set())
 
 
 def _remember(dirs: paths.Dirs, known: set[str] | None, knows: set[str]) -> None:

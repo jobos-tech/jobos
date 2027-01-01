@@ -25,14 +25,20 @@ WHERE = ("In System Settings, under Notifications, set \"when mirroring or shari
          "screen.")
 
 
-def at_the_setup(dirs: paths.Dirs, terminal, asks: bool) -> None:
+def at_the_setup(dirs: paths.Dirs, terminal, asks: bool, records: bool = True) -> bool:
     """Say it to a person who was not told yet, and where they change it. With `asks` they are asked
-    whether the page opens now. `terminal` is the one of the setup."""
+    whether the page opens now. Before anything is recorded (`records`) it is said and not
+    remembered, so the next setup asks. `terminal` is the one of the setup. Returns whether there
+    was anything to say."""
     from jobos.client.recorder import macos
 
-    if not told.for_the_first_time(dirs, HELD_BACK):
-        return
+    this = told.Thing(HELD_BACK, HELD_BACK)
+    if told.knows(dirs, this):
+        return False
+    if records:
+        told.remember(dirs, [this])
     terminal.say(HELD_BACK)
     if asks and terminal.choose("Open the page where you allow it?", ["Yes.", "Not now."]) == 0:
         macos.show_settings(PAGE)
     terminal.say(WHERE)
+    return True

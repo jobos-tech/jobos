@@ -366,6 +366,17 @@ class PrivateWindowsOnAMac(OnAMac, Telling):
         self.assertEqual(said, [private_mac.recorded(FOUR)])
         self.assertEqual(self.says(), [CHANGED, WINDOWS, MANAGERS])
 
+    def test_before_macos_lets_it_record_the_screen_it_is_left_open(self):
+        """Nothing is recorded then. The next setup asks about them, or a later update says it."""
+        said = []
+        private_mac.at_the_setup(self.dirs, mock.Mock(say=said.append), False, records=False)
+        self.assertEqual(said, [private_mac.recorded(FOUR)])
+        told.tell(self.dirs, False, said.append, records=False)
+        self.assertEqual(said[1:], [FIRST, WINDOWS, MANAGERS])
+        self.assertTrue(private_mac.is_open(self.dirs))
+        self.assertEqual(self.says(), [CHANGED, private_mac.recorded(FOUR)])
+        self.assertFalse(private_mac.is_open(self.dirs))
+
     def test_an_agent_that_runs_the_command_has_told_nobody(self):
         with mock.patch.object(setup.Terminal, "interactive", lambda _: False):
             private_mac.at_the_command(self.dirs, leave_out.told(self.dirs, 0))

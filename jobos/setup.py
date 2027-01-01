@@ -3,7 +3,8 @@
 One command takes a person from an installed JobOS to a computer that records: it says what
 JobOS does here, asks where the recordings go, pairs this computer, starts the recorder and,
 where the recordings stay on this computer, shows the first one as a picture of the screen. On a
-computer that is paired already it starts the recorder where none runs, names what is missing, and
+computer that is paired already it starts the recorder where none runs, has the system asked again
+that keeps the screen from it, asks what an earlier setup could not ask, names what is missing, and
 offers an AI agent again where there is none.
 
 The steps are methods of `Setup`, in the order in which `run` takes them. `Setup` is handed
@@ -66,6 +67,10 @@ recorder whose first picture comes after the first of them closes its first reco
 second. The wait lasts until this long after the second, by the clock. Measured from its
 beginning it would run out before that recording has arrived whenever it began early in a
 period."""
+
+SEEN = told.Thing("", "The person was shown their first recording.")
+"""What is remembered (`told`) of whoever was shown it, so that no later setup offers it again. The
+recordings cannot tell that alone: they can be gone by then, as after a long absence."""
 
 ON_ITS_WAY_SECONDS = 30
 """For how long after its end the wait for the first recording says that one is on its way to
@@ -482,6 +487,9 @@ class Setup:
         # Without a terminal nobody can answer, and with --yes nobody is to be asked: an
         # offer is then taken as its default.
         self.asks = terminal.interactive() and not yes
+        # The command that has macOS asked about the screen again. The next setup goes on from
+        # there, but where nobody can be asked it asks nobody either.
+        self.goes_on = SETUP if self.asks else client_cli.ALLOW
         self.started: dict[str, str] = {}   # role: "login", "hand" or "before"
         self.kept: set[str] = set()         # the roles whose entry is there and was not started
         self.slug = ""                      # the job's short name
@@ -617,13 +625,18 @@ class Setup:
         nobody is asked about it. Returns the command's status, which is 1 where the recorder
         does not run after that.
 
-        Where it runs on a Mac and macOS keeps the screen or the microphone from it, that is said
-        before the agents come, and macOS is asked as in a first run (`kept_by_macos`).
+        Where it runs and the system keeps the screen from it, or macOS the microphone, that is said
+        before the agents come, and the system is asked as in a first run (`kept_from_it`).
 
         Whoever named a server with --join, or another job with --job, wants this computer to
         record for that one. They are told how to end this pairing first, and no recorder is
-        started for a pairing that they want to leave, nor macOS asked for it: it would record the
-        screen of the one job for the other.
+        started for a pairing that they want to leave, nor the system asked for it: it would record
+        the screen of the one job for the other.
+
+        The first setup of this computer may have recorded nothing, after a no to the system's
+        question or because the recorder did not start, and could not ask then what it asks once
+        something is recorded. This one does, as soon as the recorder records (`left_open`,
+        `first_look`).
 
         At its end it names what is missing on this computer, and says that there is
         nothing to set up only where that is nothing. One thing it offers instead of naming it: an
@@ -640,8 +653,9 @@ class Setup:
             self.extension()
             self.notifications()
             self.record()
-            self.banners(self.recording())
+            self.left_open(self.recording())
             self.icon()
+            self.first_look()
             self.missing_beside()
             return 0 if self.recorder_runs() else 1
         more = ""
@@ -662,7 +676,10 @@ class Setup:
         lacks = self.missing_needs()
         if lacks is None:
             return 1
-        lacks = self.kept_by_macos(self.asks and not another) or lacks
+        lacks = self.kept_from_it(self.asks and not another) or lacks
+        if not another:
+            lacks = self.left_open(self.look()[0]) or lacks
+            self.first_look()
         lacks = self.missing_beside(not another) or lacks or leave_out.extension_is_off(self.dirs)
         other = another and (", and `jobos client leave` ends this pairing first where this "
                              f"computer is to record for another {another}")
@@ -670,25 +687,63 @@ class Setup:
         self.terminal.say(f"{nothing}`jobos client status` says what the recorder is doing{other}.")
         return 0
 
-    def kept_by_macos(self, asks: bool) -> bool:
-        """Whether macOS keeps the screen or the microphone from the recorder that runs, as after a
-        Deny. What `jobos client status` says is said then. With `asks`, macOS is asked as in a
-        first run, and where it lets the recorder have the screen now, the recorder is waited for.
-        Behind a lock nobody can answer macOS, and the status names the command for later."""
-        if self.system != "darwin":
-            return False
-        status = self.status()
+    def kept_from_it(self, asks: bool) -> bool:
+        """Whether the system keeps the screen from the recorder that runs, as after a no to its
+        question, or macOS the microphone. What `jobos client status` says is said then. With
+        `asks`, the system is asked as in a first run, and where it lets the recorder have the
+        screen now, the recorder is waited for. Behind a lock nobody can answer macOS, and the
+        status names the command for later. A desktop that does not answer the recorder has no
+        question either."""
+        status, mac = self.status(), self.system == "darwin"
         screen = _gate(status) == "consent_needed"
-        locked = _gate(status) == "locked" and status["capture"].get("consent") == "needed"
-        voice = describe.allowed(status).microphone != "granted"
+        locked = mac and _gate(status) == "locked" and status["capture"].get("consent") == "needed"
+        voice = mac and describe.allowed(status).microphone != "granted"
         if not (screen or locked or voice):
             return False
         self.started["client"] = "login" if self.starter.installed("client") else "hand"
         for line in self.look()[1]:
             self.terminal.say(line)
-        if asks and not locked and self.allow() and screen:
+        if asks and not locked and not describe.portal_is_silent(status["capture"]) \
+                and self.allow() and screen:
             self.recording(asked=True)
         return True
+
+    def left_open(self, recording: bool) -> bool:
+        """On a Mac that is paired already and records: what a first run asks behind step 8, of a
+        person whom no setup has asked since JobOS records. Whoever has answered is not asked again,
+        nor whoever was told where nobody could be asked. Returns whether there was anything to
+        ask or to say."""
+        if self.system != "darwin" or not recording:
+            return False
+        if "client" not in self.started:
+            self.started["client"] = "login" if self.starter.installed("client") else "hand"
+        asked = private_mac.is_open(self.dirs) and self.other_private_windows(recording)
+        return self.banners(recording) or asked
+
+    def first_look(self) -> None:
+        """Step 10 on a computer that is paired already: where this setup has seen the recorder
+        begin, and the server has no recording of this pairing from before, the first one is waited
+        for and shown as in a first run, unless the person was shown one already. How they look at
+        the recordings later is said behind it, which a first run has in its last lines.
+
+        The server of this computer can be another account's, whose records are not here."""
+        records_here = run.store_path(self.dirs)
+        if not (self.first_picture and run.reaches_only_this_computer(self.known.server)
+                and records_here.exists()) or told.knows(self.dirs, SEEN):
+            return
+        store = Store(records_here)
+        try:
+            before = store.segments(self.slug, end=int(self.began), track=ring.VIDEO)
+        finally:
+            store.close()
+        if any(segment["client"] == self.known.client for segment in before):
+            return
+        self.url = self.known.server
+        self.started["server"] = "before"
+        self.first_recording()
+        self.terminal.say("`jobos server page --open` shows the recordings of a day in your "
+                          "browser.")
+        self.the_icon_opens_it()
 
     def missing_needs(self) -> bool | None:
         """Name what the recorder needs and lacks on a computer that is set up, as `jobos client
@@ -1162,25 +1217,28 @@ class Setup:
         closes = ring.period_end(int(self.first_picture))
         return closes if closes - ends <= supervisor.NEAR_A_CUT_SECONDS else ends
 
-    def other_private_windows(self, recording: bool) -> None:
+    def other_private_windows(self, recording: bool) -> bool:
         """After step 8, on a Mac: whether JobOS leaves out the private windows of Chrome, Edge and
         Brave, which it asks the browsers about. macOS then has the person click once for each of
         them, and Enter is a yes. That Safari's are recorded is said, with the command that asks
         about them (`private_mac`). Where nobody is asked, or nothing is recorded yet, that command
-        is named for all of them.
+        is named for all of them. Returns whether there was anything to say.
 
         A recorder that the person started in a terminal has the terminal's permissions, and nothing
         is said there."""
-        if self.system == "darwin" and self.started.get("client") != "hand":
-            private_mac.at_the_setup(self.dirs, self.terminal, self.asks and recording)
+        return (self.system == "darwin" and self.started.get("client") != "hand"
+                and private_mac.at_the_setup(self.dirs, self.terminal, self.asks and recording,
+                                             recording))
 
-    def banners(self, recording: bool) -> None:
+    def banners(self, recording: bool) -> bool:
         """After step 9 as well, on a Mac: that macOS holds back the banners of the other programs
         while JobOS records, and where the person changes that. Whoever started the recorder,
         nothing is held back before it runs. Until macOS lets it record, the page of that
-        permission is in front of the person, so nobody is asked to open another one."""
-        if self.system == "darwin" and self.recorder_runs():
-            banners_mac.at_the_setup(self.dirs, self.terminal, self.asks and recording)
+        permission is in front of the person, so nobody is asked to open another one. Returns
+        whether there was anything to say."""
+        return (self.system == "darwin" and self.recorder_runs()
+                and banners_mac.at_the_setup(self.dirs, self.terminal, self.asks and recording,
+                                             recording))
 
     def icon(self) -> None:
         """After step 9: JobOS's icon, which comes and goes with what starts the recorder at login.
@@ -1268,7 +1326,7 @@ class Setup:
             if self.asks:
                 self.terminal.line("Press Enter to see the dialog:")
         return client_cli._allow(argparse.Namespace(explained=True, then="the setup goes on",
-                                                    again=SETUP)) == 0
+                                                    again=self.goes_on)) == 0
 
     def with_words(self, local: bool, recording: bool | None = None) -> None:
         """The words, and around their install the steps after step 9: it goes on while they are
@@ -1462,6 +1520,7 @@ class Setup:
         finally:
             store.close()
         self.shown = at, ended
+        told.remember(self.dirs, [SEEN])
         taken = f"This is your screen as it was recorded at {_shown(at, '%H:%M:%S')}"
         if self.looked_at(at, taken):
             return
@@ -1689,7 +1748,7 @@ class Setup:
         where = "this computer" if local else f"the server at {self.known.server}"
         job = client_cli._job(self.known)
         self.terminal.say()
-        recording, lines = self.look(client_cli.MACOS_GOES_ON.format(SETUP))
+        recording, lines = self.look(client_cli.MACOS_GOES_ON.format(self.goes_on))
         if recording:
             self.terminal.say(f"This computer records for {job}, and the recordings are kept on "
                               f"{where}.")
@@ -1725,13 +1784,18 @@ class Setup:
         width = max(len(command) for command, _ in commands)
         for command, use in commands:
             self.terminal.say(f"  {command:{width}}  {use}")
-        if local and self.starter.icon_shown():
-            self.terminal.say("The page opens from JobOS's icon as well: click on it and choose "
-                              "\"Open the page of today\".")
-        if not local:
+        if local:
+            self.the_icon_opens_it()
+        else:
             self.terminal.say(f"On the server, `jobos server timeline {slug}` shows when the "
                               "job was recorded, and `jobos server page` shows the recordings "
                               "of a day in a browser.")
+
+    def the_icon_opens_it(self) -> None:
+        """Say that the server's page opens from JobOS's icon too, where the person sees one."""
+        if self.starter.icon_shown():
+            self.terminal.say("The page opens from JobOS's icon as well: click on it and choose "
+                              "\"Open the page of today\".")
 
     def look_for_newer(self) -> None:
         """Step 13: whether JobOS shall look for a newer one, which is asked once. It comes last,

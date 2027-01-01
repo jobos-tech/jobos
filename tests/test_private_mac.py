@@ -554,9 +554,9 @@ class TheSetup(OnAMac, test_setup.Computer):
         these windows."""
         asked = []
 
-        def at_the_setup(dirs, terminal, asks):
+        def at_the_setup(dirs, terminal, asks, records):
             asked.append(asks)
-            return THE_REAL_ONE(dirs, terminal, asks)
+            return THE_REAL_ONE(dirs, terminal, asks, records)
 
         with mock.patch.object(private_mac, "at_the_setup", at_the_setup):
             code, out, err = self.first_run(**options)
@@ -632,9 +632,18 @@ class TheSetup(OnAMac, test_setup.Computer):
                 flow.other_private_windows(recording)
                 self.assertIs(said.call_args.args[2], recording)
 
+    def test_whoever_was_asked_is_told_what_is_so_and_not_asked_again(self):
+        """As in the setup for another job on the same Mac."""
+        said = []
+        private_mac.at_the_setup(self.dirs, types.SimpleNamespace(
+            say=lambda *_: None, choose=lambda *_: 1), True)
+        self.assertTrue(private_mac.at_the_setup(
+            self.dirs, types.SimpleNamespace(say=said.append), True))
+        self.assertEqual(said, [RECORDED.format(FOUR)])
+
     def test_settings_that_cannot_be_read_end_no_setup(self):
         with mock.patch.object(leave_out, "how", side_effect=ValueError("no settings")):
-            self.assertIsNone(private_mac.at_the_setup(self.dirs, None, True))
+            self.assertFalse(private_mac.at_the_setup(self.dirs, None, True))
 
 
 THE_REAL_ONE = private_mac.at_the_setup

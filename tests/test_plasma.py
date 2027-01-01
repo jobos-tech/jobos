@@ -213,7 +213,7 @@ class TheSetup(Plasma, setups.Computer):
         self.runs(None, "No.", None)
         self.recorder_says = None       # it has ended, and its last report grows old
         self.clock.now += 3600
-        code, out, _ = self.first_run([None, None])
+        code, out, _ = self.first_run([None, None], wait=False)
         self.assertInOrder(" ".join(out.split()), ["The recorder does not run",
                                                    "Switch the rule off?", "The rule is off"])
         self.assertEqual((code, self.rule()), (0, "false"))

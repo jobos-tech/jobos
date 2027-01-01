@@ -934,7 +934,7 @@ class _Finish:
             print(_stays_at(fixed))
         if self.whole:
             self.tell_of_the_icon()
-        self.tell_what_is_recorded()
+        self.tell_what_is_recorded(not (refused or self.questions))
         if has_server and withheld is None:
             # It opens the records. Those that could not be copied stay in their older form.
             self.tell_of_lost_words()
@@ -954,6 +954,8 @@ class _Finish:
         if self.questions:
             lets = self.has_macos_ask()
             asked, refused = lets is not None, not lets
+            if lets:
+                self.tell_what_is_recorded()        # what was left out above
         if refused:
             sys.stdout.flush()
             print(client_cli.MACOS_REFUSES.format(client_cli.ALLOW)
@@ -1221,13 +1223,14 @@ class _Finish:
         if recorder.entry and not recorder.other:
             print(f"JobOS has an icon now. It {NOT_THERE}")
 
-    def tell_what_is_recorded(self) -> None:
+    def tell_what_is_recorded(self, records: bool = True) -> None:
         """Nobody is asked at an update, and this JobOS can record more than the one before it. So
         the person whose computer records is told what they were not told yet (`told.tell`), also
         where the recorder runs by hand or does not run: it records so once it is started again. One
-        of another JobOS records what that one does."""
+        of another JobOS records what that one does. `records` is False where macOS keeps the screen
+        from the recorder, or has yet to be asked about it."""
         if pairing.load(self.dirs) is not None and not self.found.roles["client"].other:
-            told.tell(self.dirs, self.several, print)
+            told.tell(self.dirs, self.several, print, records)
 
     def tell_of_lost_words(self) -> None:
         """An install over JobOS can have removed what reads the words, and everything runs as

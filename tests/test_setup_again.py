@@ -277,11 +277,14 @@ class OnAMacThatKeepsSomethingFromIt(Again):
         self.assertEqual(self.allowed, [])
 
     def test_nothing_of_it_is_said_where_macos_keeps_nothing_and_on_another_system(self):
-        for kept in (self.lacks_the_microphone, lambda: self.recorder("consent_needed")):
-            kept()
-            for system in ("linux", "win32"):
-                with self.subTest(system):
-                    self.assertEqual(self.says(system=system), [NOTHING])
+        self.recorder("locked")
+        self.recorder_says["capture"]["consent"] = "needed"
+        self.recorder_writes()
+        self.assertEqual(self.says(system="linux"), [NOTHING])
+        self.lacks_the_microphone()
+        for system in ("linux", "win32"):
+            with self.subTest(system):
+                self.assertEqual(self.says(system=system), [NOTHING])
         for gate in ("recording", "locked", "dark"):
             self.recorder(gate)
             self.checked.clear()

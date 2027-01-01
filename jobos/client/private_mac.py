@@ -208,23 +208,33 @@ def in_the_status(told: Mapping[str, str] | None) -> list[str]:
 
 def _knows(dirs: paths.Dirs) -> None:
     """The person is told whose private windows are recorded, or asked about it, so that no update
-    says it to them any more."""
+    says it to them any more and no setup asks them again."""
     from jobos.client import told           # which has the sentence from here
 
     told.remember(dirs, [told.of_private_windows([SAFARI, *BY_EVENT])])
 
 
-def at_the_setup(dirs: paths.Dirs, terminal, asks: bool) -> None:
+def is_open(dirs: paths.Dirs) -> bool:
+    """Whether nobody has asked the person about these windows yet, nor told them of them since
+    JobOS records."""
+    from jobos.client import told
+
+    return not told.knows(dirs, told.of_private_windows([SAFARI, *BY_EVENT]))
+
+
+def at_the_setup(dirs: paths.Dirs, terminal, asks: bool, records: bool = True) -> bool:
     """Ask the person about the browsers that JobOS may ask by an Apple Event, and say whose
-    private windows are recorded all the same. Without `asks` nobody is asked."""
+    private windows are recorded all the same. Without `asks` nobody is asked, and whoever was asked
+    once is not asked again. Before anything is recorded (`records`) it is said and not remembered,
+    so the next setup asks. Returns whether there was anything to say."""
     try:
         told = _told(dirs)
     except ValueError:          # the setup has said what is wrong with the settings
-        return
+        return False
     if told is None:
-        return
-    lacks = leave_out.recorded(told)
-    if lacks:
+        return False
+    lacks, asks = leave_out.recorded(told), asks and is_open(dirs)
+    if lacks and records:
         _knows(dirs)
     new = [name for name in lacks if name in _where(told, UNASKED)]
     if new and asks:
@@ -232,6 +242,7 @@ def at_the_setup(dirs: paths.Dirs, terminal, asks: bool) -> None:
         told = {**told, **dict.fromkeys(new, OPEN)}     # what came of it has been said
     for sentence in _what_is_recorded(told):
         terminal.say(sentence)
+    return bool(lacks)
 
 
 def at_the_command(dirs: paths.Dirs, told: Mapping[str, str] | None) -> list[str]:

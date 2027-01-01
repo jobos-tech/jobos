@@ -16,6 +16,7 @@ from unittest import mock
 
 from jobos import files, update
 from jobos.client import cli as client_cli
+from jobos.client import pairing
 from jobos.client.recorder import macos, macos_build
 from tests.care_update_support import NEW, OLD
 from tests.test_care_update_finish import GOES_ON as FINISH
@@ -269,6 +270,32 @@ class ALaterUpdate(OnAMac):
     def test_a_recorder_that_does_not_run_is_not_what_macos_keeps_from_the_screen(self):
         self.ends("client")
         self.finish()
+
+
+class ThePrivateWindows(OnAMac):
+    """An update says that those of some browsers are recorded (`told.tell`), and not before macOS
+    lets JobOS record the screen: the setup asks about them then."""
+
+    def setUp(self):
+        super().setUp()
+        pairing.save(self.dirs, pairing.Pairing(
+            server="http://192.0.2.10:8760", client="c_0123456789ab", token="a token",
+            job={"slug": "acme", "name": "Acme Ltd"}))
+
+    def told_of(self):
+        """Whether they are among what an update says, each time that it says something."""
+        with mock.patch.object(update.told, "tell") as tell:
+            self.run_command("--finish")
+        return [call.args[3] for call in tell.call_args_list]
+
+    def test_they_come_behind_the_answer_that_allows_the_screen(self):
+        self.assertEqual(self.told_of(), [False, True])
+        self.assertEqual(self.told_of(), [True], "nothing is built, and macOS allows it")
+
+    def test_they_do_not_come_where_it_is_refused(self):
+        self.mac.change(allows=[])
+        self.assertEqual(self.told_of(), [False], "behind the question")
+        self.assertEqual(self.told_of(), [False], "and in a later update, which asks nothing")
 
 
 class TheSameBuild(OnAMac):

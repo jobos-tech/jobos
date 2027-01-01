@@ -1282,8 +1282,8 @@ class WhereTheSystemHasToBeAsked(Computer):
         self.assertEqual(self.allowed, ["consent_needed"])
         self.assertIn("the dialog was closed", err)
         self.assertIn("The recorder runs, but macOS does not let it record the screen. To allow "
-                      "the screen, run `jobos setup` at the Mac. macOS asks about it only once: ",
-                      out)
+                      "the screen, run `jobos client allow` at the Mac. macOS asks about it only "
+                      "once: ", out)
         self.assertEqual(self.clock.now, NOW,
                          "no waiting for a recorder that waits for the person")
 

@@ -59,7 +59,7 @@ and asks where the recordings are kept:
   record within a minute of its start or of your answer to the system's question, for one because no
   picture of the screen has been written yet, and where you did not allow the recording, the setup
   says what the recorder is doing, names `jobos client status` and `jobos client check` for later,
-  and does not wait for a first recording.
+  and does not wait for a first recording. The next `jobos setup` does, once JobOS records.
 - **On a JobOS server on another computer.** The setup asks for the line that `jobos server
   invite JOB` printed there ([More computers](#more-computers)), pairs this computer with that
   server and offers to start the recorder.
@@ -209,6 +209,13 @@ at login off in the system's settings, the setup says that the next login does n
 asks. With `--yes`, or where nobody can answer, it stays off, and the setup names the command that
 switches it on. With `--join`, and with `--job` and the name of another job, nothing is started, and
 the setup says that `jobos client leave` ends that pairing first.
+
+Your first setup may have recorded nothing, because you said no to your system's question or the
+recorder did not start. The next one has your system asked again, and once JobOS records it asks
+what a first setup asks then: on a Mac whether the private windows of some browsers stay out of the
+recording and whether to open the page for the banners of your other programs, and where the server
+is this computer, whether you want to look at your screen as it was recorded. What you have answered
+once it does not ask again.
 
 On such a computer the setup also names what is missing, each with the command that brings it. It
 asks about two things: on a Windows without `winget`, whether to fetch an ffmpeg that is missing,

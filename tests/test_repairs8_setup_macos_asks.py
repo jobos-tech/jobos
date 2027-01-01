@@ -29,8 +29,9 @@ THE_COMMAND = ("`jobos client allow` has macOS ask them: for the microphone (cho
 
 KEPT = "The recorder runs, but macOS does not let it record the screen."
 SETUP_GOES_ON = GOES_ON.replace("jobos client allow", "jobos setup")
-REFUSES = client_cli.MACOS_REFUSES.format("jobos setup")
-"""What the setup says behind a wait that ended without the permission for the screen."""
+REFUSES = client_cli.MACOS_REFUSES.format("jobos client allow")
+"""What a setup that can ask nobody says behind a wait that ended without the permission for the
+screen."""
 
 
 class Launchd(autostart._Launchd):
@@ -139,23 +140,32 @@ class TheSetup(OnAMac):
         self.assertEqual(err, f"{REFUSES}\n")
         self.assertTrue(err.endswith(f" {NO_RESTART}\n"), err)
 
-    def test_after_a_deny_a_ctrl_c_ends_the_wait_and_the_setup_goes_on(self):
-        """macOS tells the application nothing of that Deny, so the person ends the wait. A line
-        above it says so, and what the setup says after it is what it says after five minutes. It
-        names the one command that goes on with the setup, behind the wait and at its end."""
+    def after_a_deny(self, command, *answers, **options):
+        """macOS tells the application nothing of a Deny, so the person ends the wait. A line above
+        it says so, and what the setup says after it is what it says after five minutes. It names
+        the one `command` that goes on, behind the wait and at its end. Returns all that."""
         told = {"screen": False, "microphone": "denied"}
         with mock.patch.object(macos, "allowed", lambda app: told), \
                 mock.patch.object(macos, "ask", side_effect=KeyboardInterrupt):
-            code, out, err = self.first_run(job="Acme Ltd", yes=True, wait=False)
-        self.assertEqual((code, err), (0, f"{REFUSES}\n"))
+            code, out, err = self.first_run(answers, job="Acme Ltd", wait=False, **options)
+        self.assertEqual((code, err), (0, f"{client_cli.MACOS_REFUSES.format(command)}\n"))
         self.assertInOrder(out, [
             "macOS asks about the application JobOS now",
             f".\n{WAITS.format('the setup goes on')}\n\n{KEPT}\n`jobos client status` says later",
             f"This computer is set up for Acme Ltd and is not recording now. What it records is "
-            f"kept on this computer.\n{KEPT} {SETUP_GOES_ON}\n"])
+            f"kept on this computer.\n{KEPT} {GOES_ON.replace('jobos client allow', command)}\n"])
         behind = out[out.index(KEPT):] + err
-        for other in ("open already", "jobos client allow", "jobos client run` has"):
+        for other in ("open already", "jobos client run` has"):
             self.assertNotIn(other, behind)
+        return behind
+
+    def test_after_a_deny_a_ctrl_c_ends_the_wait_and_the_setup_goes_on(self):
+        behind = self.after_a_deny("jobos setup", None, None)
+        self.assertNotIn("jobos client allow", behind, "a second command for the same")
+
+    def test_a_setup_that_can_ask_nobody_names_the_command_that_has_macos_ask_all_the_same(self):
+        """The next setup would ask nobody either."""
+        self.after_a_deny("jobos client allow", yes=True)
 
     def test_a_recorder_in_a_terminal_is_said_to_need_that_terminals_permission(self):
         """The list in System Settings is of no use to it. The setup says what the status says."""
