@@ -28,7 +28,7 @@ from unittest import mock
 
 from jobos import files, ring
 from jobos.client import recorder
-from jobos.client.recorder import (devices_linux, gnome, gnome_extension, linux, shared,
+from jobos.client.recorder import (devices_linux, gnome, gnome_extension, linux, monitors, shared,
                                    supervisor)
 from jobos.client.recorder.permissions import Permissions
 
@@ -1362,6 +1362,9 @@ class PortalSession(Desktop):
         self.dbus.Dictionary.side_effect = lambda values, signature: values
         self.bus = self.dbus.SessionBus.return_value
         self.bus.get_unique_name.return_value = ":1.23"
+        # The kernel tells of no monitor, whatever this computer has: on Plasma a dark one is waited
+        # for.
+        self.enterContext(mock.patch.object(monitors, "CONNECTORS", self.root / "none"))
         # GNOME's answer about the screens that are on: one, at the left end of the desktop.
         self.bus.call_blocking.return_value = 1, [], [
             (0, 0, 1.0, 0, True, [("DP-1", "maker", "model", "0x01")], {})], {}
