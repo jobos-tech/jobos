@@ -257,7 +257,12 @@ Three of Claude's models suggested replies on Debian 13, with a key: each was as
 new chat, what to say to a question whose answer stood in the calls of that day. Opus 5.6 and Sonnet
 5.6 were right each time, after 4 to 20 seconds. Haiku 5.5 was right nine times. In the other two
 the recognizer had misheard a word of the question, and Haiku looked for the word as it was written
-down and found nothing. Its records of four meetings and of a day were true to the transcripts.
+down and found nothing. Since then JobOS says in the answer to such a search that a word can be
+misheard, and Haiku was right in 13 of 20 chats on that question, where it had been in 6 of 20. In
+one of the 20 it had the person promise what somebody else in the call had promised, where it had
+been in three. So choose another model than Haiku for what you say in a call: to the same question
+Sonnet was right in 8 of 8 chats, Opus in 2 of 2, and OpenAI's `gpt-6-luna` in 26 of 27. The records
+that Haiku and Sonnet wrote of four meetings and of a day were true to the transcripts.
 
 Not tried: a message that Hermes sends through a real messenger, and a chat in Hermes's Desktop or
 Web application.
@@ -1477,8 +1482,10 @@ one and ends. Sonnet 5.6, and on the Mac Opus 5.6, answered all eleven questions
 recordings rightly, in 6 to 30 seconds and for 3 to 22 cents each: what was agreed in a call, what
 was done in a stretch of a day, and what stood on the screen at a given second. None of those on
 Debian named JobOS, and the model found the tools by itself. The three requests gave what was
-recorded there, and a fact was kept when that was asked for. The small Haiku 5.5 found one of two
-things: it looked for what had been said in a call among the words on the screens.
+recorded there, and a fact was kept when that was asked for. The small Haiku 5.5 was asked ten times
+for a day that had only been named in a call, and never found it: it looked on the screens, in the
+notes and in the calendar. Since then JobOS's answer to a search that finds nothing there says where
+to look for what was said, and Haiku was right in nine of ten.
 
 Codex 0.171.0 with `gpt-6.2-astra` and a ChatGPT plan, by `codex exec` on Debian 13. It answered all
 five questions rightly, in 11 to 27 seconds each: four of the same kind, two of them with pictures
